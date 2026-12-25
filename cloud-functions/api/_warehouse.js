@@ -1,0 +1,921 @@
+/* 按仓库读取 12 个上传模块并合成看板数据。
+   数据源：GitHub 仓库 data/store/<warehouse>/<module>/<ts>.json（不可变快照，可安全缓存）。
+   每个接口只加载所需模块；模块缺失时返回 null，由调用方回退到内置基础数据。
+   列定位优先按表头文字匹配，未知列才回退到源文件固定列位，避免列顺序微调导致错位。 */
+
+const MODULE_OF = {
+  dashboard: ["store-business-daily", "dept-summary", "supervisor-areas"],
+  "store-analysis": ["abc-analysis", "region-stock", "store-goods", "supervisor-areas", "store-business-daily"],
+  shortage: ["order-check", "guiyang-stock", "guiyang-audit", "wholesale-orders", "goods-summary"],
+  "inventory-analysis": ["order-check", "goods-summary"],
+  "supplier-stock": ["order-check"]
+};
+
+const text = v => (v === undefined || v === null ? "" : String(v).trim());
+const num = v => {
+  const s = String(v === undefined || v === null ? "" : v).replace(/[,%\s]/g, "");
+  if (!s || s === "-" || s === "—") return 0;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+};
+const r1 = n => Math.round((Number(n) || 0) * 10) / 10;
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const ceil = n => (Number.isFinite(n) ? Math.ceil(n) : 0);
+const pct = (a, b) => (b > 0 ? r1(a / b * 100) : 0);
+const normCode = v => text(v).replace(/\.0+$/, "").replace(/\s+/g, "");
+const median = values => {
+  if (!values.length) return 0;
+  const a = values.slice().sort((x, y) => x - y), m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+};
+function stamp() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000), p = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+function toYmd(v) {
+  if (v === undefined || v === null || v === "") return "";
+  if (typeof v === "number" && Number.isFinite(v)) {
+    if (v > 20000000) {
+      const s = String(Math.round(v));
+      return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    }
+    return new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000).toISOString().slice(0, 10);
+  }
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  m = s.match(/^(\d{4})(\d{2})(\d{2})$/);
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+}
+function dayDiff(a, b) {
+  if (!a || !b) return null;
+  const [ay, am, ad] = a.split("-").map(Number), [by, bm, bd] = b.split("-").map(Number);
+  if (![ay, am, ad, by, bm, bd].every(Number.isFinite)) return null;
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+function normalizeCategory(v) {
+  const s = text(v).split("|").pop().trim();
+  if (!s || s === "-" || s === "未分类") return "未分类";
+  if (s === "休食") return "休食";
+  if (s === "门店耗材设备") return "百货";
+  if (s.startsWith("酒水")) return "酒水";
+  if (s.startsWith("粮油")) return "粮油";
+  if (s.startsWith("日化")) return "日化";
+  if (s.startsWith("百货")) return "百货";
+  if (s.includes("牛奶")) return "牛奶";
+  if (s.startsWith("散称")) return "散称食品";
+  if (s.startsWith("食品") || s === "定量食品") return "休食";
+  return "未分类";
+}
+function col(header, labels, fallback = -1) {
+  const list = (Array.isArray(labels) ? labels : [labels]).map(text).filter(Boolean);
+  for (const label of list) {
+    const exact = header.findIndex(h => text(h) === label);
+    if (exact >= 0) return exact;
+  }
+  for (const label of list) {
+    const like = header.findIndex(h => text(h).includes(label));
+    if (like >= 0) return like;
+  }
+  return fallback;
+}
+function findSheet(snap, candidates) {
+  if (!snap || !snap.sheets || typeof snap.sheets !== "object") return null;
+  const names = Object.keys(snap.sheets);
+  for (const cand of candidates) {
+    if (typeof cand === "string") {
+      const hit = names.find(n => n === cand) || names.find(n => n.includes(cand));
+      if (hit) return snap.sheets[hit];
+    } else {
+      const hit = names.find(n => cand.test(n));
+      if (hit) return snap.sheets[hit];
+    }
+  }
+  return null;
+}
+function sheetWithHeader(snap, headerRow, candidates) {
+  const rows = findSheet(snap, candidates);
+  if (!Array.isArray(rows) || rows.length <= headerRow) return null;
+  const header = (rows[headerRow] || []).map(text);
+  return { header, rows, data: rows.slice(headerRow + 1) };
+}
+function isStoreName(name) {
+  const s = text(name);
+  return !!s && !s.includes("配送中心") && !["门店名称", "调往门店名称", "配送门店名称"].includes(s);
+}
+function storeParts(name) {
+  const s = text(name), m = s.match(/^(\d+)-(.*)$/);
+  return { code: m ? m[1] : "", name: m ? m[2] : s };
+}
+function storeKey(name, code) {
+  const p = storeParts(name), c = text(code) || p.code;
+  return c ? "C:" + c : "N:" + p.name;
+}
+
+/* ---------- 极简 XLSX 写出（用于按仓库导出备货表/预警表） ---------- */
+function xmlEsc(s) {
+  return String(s === undefined || s === null ? "" : s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;"
+  }[c]));
+}
+function colName(i) {
+  let s = "";
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+function makeXlsx(rows, zipFiles) {
+  const body = (rows || []).map((r, ri) =>
+    `<row r="${ri + 1}">${(r || []).map((v, ci) => {
+      const ref = `${colName(ci)}${ri + 1}`;
+      if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+    }).join("")}</row>`).join("");
+  const files = [
+    { name: "[Content_Types].xml", data: Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>') },
+    { name: "_rels/.rels", data: Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') },
+    { name: "xl/workbook.xml", data: Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="数据" sheetId="1" r:id="rId1"/></sheets></workbook>') },
+    { name: "xl/_rels/workbook.xml.rels", data: Buffer.from('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>') },
+    { name: "xl/worksheets/sheet1.xml", data: Buffer.from(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${body}</sheetData></worksheet>`) }
+  ];
+  return zipFiles(files);
+}
+
+export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/store", snapshotTtlMs = 60000 }) {
+  const snapshotCache = new Map();
+
+  async function loadBundle(wh, keys) {
+    const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "" };
+    try {
+      const manifest = await ghGetFile(`${storePrefix}/${wh}/manifest.json`);
+      if (manifest && manifest.modules) result.manifest = manifest;
+    } catch (e) {
+      result.error = e.message || "无法读取仓库目录";
+      return result;
+    }
+    const list = keys || Object.keys(MODULE_OF).flatMap(k => MODULE_OF[k]);
+    await Promise.all([...new Set(list)].map(async key => {
+      const ts = result.manifest?.modules?.[key]?.current?.ts;
+      if (!ts) return;
+      const ck = `${wh}|${key}|${ts}`;
+      let snap = snapshotCache.get(ck);
+      if (!snap) {
+        snap = await ghGetFile(`${storePrefix}/${wh}/${key}/${ts}.json`);
+        if (snap && snapshotCache.size < 120) {
+          snapshotCache.set(ck, snap);
+          setTimeout(() => snapshotCache.delete(ck), snapshotTtlMs).unref?.();
+        }
+      }
+      if (snap && snap.sheets) result.modules[key] = snap;
+    }));
+    result.hasUploads = Object.keys(result.modules).length > 0;
+    result.updatedAt = result.manifest?.updatedAt || "";
+    return result;
+  }
+
+  function info(bundle, kind) {
+    return {
+      warehouse: bundle.warehouse,
+      source: bundle.hasUploads ? "uploaded" : "builtin",
+      updatedAt: bundle.updatedAt,
+      modules: Object.keys(bundle.modules)
+    };
+  }
+
+  /* ---------- 供应商备货计划：源《1、自动订货表-底表》表头第2行 ---------- */
+  function buildSupplierStock(bundle, base) {
+    const sh = sheetWithHeader(bundle.modules["order-check"], 1, ["1、自动订货表-底表", /自动订货表-底表/]);
+    if (!sh) return null;
+    const C = {
+      code: col(sh.header, "商品编码", 1), barcode: col(sh.header, "商品条码", 2),
+      name: col(sh.header, "商品名称", 3), spec: col(sh.header, "规格型号", 4),
+      unit: col(sh.header, "采购单位", 6), factor: col(sh.header, "采购系数", 7),
+      category: col(sh.header, "大类", 18), monthAvg: col(sh.header, "月度配送量", 33),
+      aj: col(sh.header, "批发端月配送量", 35), supplier: col(sh.header, "供应商", 77)
+    };
+    if (C.code < 0 || C.factor < 0 || C.monthAvg < 0 || C.aj < 0) return null;
+    const items = [];
+    for (const r of sh.data) {
+      const code = text(r[C.code]);
+      if (!code) continue;
+      const factor = num(r[C.factor]);
+      const ai = ceil(factor > 0 ? num(r[C.monthAvg]) / factor : 0);
+      const aj = ceil(factor > 0 ? num(r[C.aj]) / factor : 0);
+      const monthlyPlan = ai + aj;
+      if (monthlyPlan <= 0) continue;
+      items.push({
+        code, barcode: text(r[C.barcode]), name: text(r[C.name]) || code,
+        spec: text(r[C.spec]), unit: text(r[C.unit]), factor,
+        category: text(r[C.category]) || "未分类", supplier: text(r[C.supplier]) || "未匹配供应商",
+        ai, aj, monthlyPlan
+      });
+    }
+    items.sort((a, b) => a.supplier.localeCompare(b.supplier, "zh-CN") || b.monthlyPlan - a.monthlyPlan || a.code.localeCompare(b.code));
+    return {
+      ...base,
+      asOf: toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
+      sourceFile: bundle.modules["order-check"].filename || "",
+      updatedAt: bundle.updatedAt || stamp(),
+      suppliers: [...new Set(items.map(x => x.supplier))].sort((a, b) => a.localeCompare(b, "zh-CN")),
+      rows: items
+    };
+  }
+
+  /* ---------- 配送计划：门店-营业日汇总 + 部门汇总 + 督导片区对照 ---------- */
+  function buildDashboard(bundle, base) {
+    const daySnap = bundle.modules["store-business-daily"];
+    const deptSnap = bundle.modules["dept-summary"];
+    if (!daySnap && !deptSnap) return null;
+    const daily = { ...(base.daily || {}) };
+    const stores = (base.stores || []).map(s => ({ ...s }));
+    const storeMap = new Map(stores.map((s, i) => [`${s.date}|${s.name}`, i]));
+    const dayAct = new Map(), dayPlan = new Map(), catAct = new Map(), regionOf = new Map();
+
+    const areaRows = findSheet(bundle.modules["supervisor-areas"], [/片区|督导/]) || [];
+    for (const r of areaRows.slice(1)) {
+      const store = text(r[1] || r[0]), region = text(r[2] || r[1]);
+      if (store && region) regionOf.set(store, region);
+    }
+    (base.storeRegions || []).forEach(r => { if (r.name && r.region) regionOf.set(r.name, r.region); });
+
+    if (daySnap) {
+      const sh = sheetWithHeader(daySnap, 2, [/工作表0|营业日|门店-营业日/]);
+      if (sh) {
+        const C = {
+          date: col(sh.header, ["日期", "营业日期"], 4),
+          store: col(sh.header, ["门店名称", "调往门店名称"], 7),
+          plan: col(sh.header, ["计划额(元)", "计划金额"], 14),
+          act: col(sh.header, ["实际额(元)", "实际金额", "销售额"], 15)
+        };
+        for (const r of sh.data) {
+          const date = toYmd(r[C.date]), name = text(r[C.store]);
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isStoreName(name)) continue;
+          const act = num(r[C.act]), plan = num(r[C.plan]);
+          dayAct.set(date, (dayAct.get(date) || 0) + act);
+          if (plan > 0) dayPlan.set(name, Math.max(dayPlan.get(name) || 0, plan));
+          const key = `${date}|${name}`;
+          if (storeMap.has(key)) {
+            const rec = stores[storeMap.get(key)];
+            rec.act = r2(act);
+            if (plan > 0) rec.plan = r2(plan);
+            if (!rec.region && regionOf.get(name)) rec.region = regionOf.get(name);
+          } else {
+            storeMap.set(key, stores.length);
+            stores.push({ date, name, region: regionOf.get(name) || "未分配", plan: r2(plan), act: r2(act) });
+          }
+        }
+      }
+    }
+    for (const [date, sum] of dayAct) daily[date] = [r1(daily[date]?.[0] || 0), r1(sum / 10000)];
+
+    if (deptSnap) {
+      const sh = sheetWithHeader(deptSnap, 3, [/工作表0|部门汇总/]);
+      if (sh) {
+        const C = { dept: col(sh.header, ["部门", "大类", "品类"], 4), amount: col(sh.header, ["实际额", "销售金额", "金额"], 13) };
+        for (const r of sh.data) {
+          const dept = text(r[C.dept]);
+          if (dept && dept !== "整体") catAct.set(dept, (catAct.get(dept) || 0) + num(r[C.amount]) / 10000);
+        }
+      }
+    }
+    const dates = [...new Set(stores.map(s => s.date))].sort();
+    const latest = dates[dates.length - 1] || "";
+    let categories = (base.categories || []).map(c => ({ ...c }));
+    if (catAct.size) {
+      const byName = new Map(categories.map((c, i) => [c.name, i]));
+      for (const [name, amount] of catAct) {
+        if (byName.has(name)) categories[byName.get(name)].act = r2(amount);
+        else { byName.set(name, categories.length); categories.push({ date: latest, name, plan: 0, act: r2(amount) }); }
+      }
+      categories = categories.filter(c => !latest || !c.date || c.date === latest);
+    }
+    const regionMap = new Map((base.regions || []).map(r => [r.name, { plan: num(r.plan), act: 0 }]));
+    for (const s of stores) {
+      const reg = s.region || regionOf.get(s.name) || "未分配";
+      if (!regionMap.has(reg)) regionMap.set(reg, { plan: 0, act: 0 });
+      regionMap.get(reg).act += (num(s.act) || 0) / 10000;
+    }
+    for (const [name, plan] of dayPlan) {
+      const reg = regionOf.get(name) || "未分配";
+      if (!regionMap.has(reg)) regionMap.set(reg, { plan: 0, act: 0 });
+      regionMap.get(reg).plan = r2(regionMap.get(reg).plan + plan / 10000);
+    }
+    const regions = [...regionMap.entries()].map(([name, v]) => ({ name, plan: r2(v.plan), act: r2(v.act) }));
+    return {
+      ...base,
+      daily, stores, categories, regions,
+      storeRegions: [...new Set(stores.map(s => `${s.name}|${s.region || "未分配"}`))]
+        .map(x => { const [name, region] = x.split("|"); return { name, region }; }),
+      updatedAt: bundle.updatedAt || stamp()
+    };
+  }
+
+  /* ---------- 库存结构分析：核验表当日库存表 + 商品汇总（配送/出库） ---------- */
+  function buildInventory(bundle, base) {
+    const invSnap = bundle.modules["order-check"], delSnap = bundle.modules["goods-summary"];
+    if (!invSnap || !delSnap) return null;
+    const shInv = sheetWithHeader(invSnap, 0, ["基础数据-当日库存表-日更新", /当日库存表/]);
+    const shDel = sheetWithHeader(delSnap, 2, [/工作表0|商品汇总/]) || sheetWithHeader(delSnap, 0, [/工作表0|商品汇总/]);
+    if (!shInv || !shDel) return null;
+    const shAbc = sheetWithHeader(invSnap, 1, ["1、自动订货表-底表", /自动订货表-底表/]);
+    const abcMap = new Map();
+    if (shAbc) {
+      const cCode = col(shAbc.header, "商品编码", 1), cAbc = col(shAbc.header, "贵铜配ABC", 22);
+      if (cCode >= 0 && cAbc >= 0) for (const r of shAbc.data) {
+        const code = normCode(r[cCode]);
+        if (code && !abcMap.has(code)) abcMap.set(code, text(r[cAbc]).charAt(0).toUpperCase() || "未标");
+      }
+    }
+    const I = {
+      code: col(shInv.header, "商品代码", 8), barcode: col(shInv.header, "商品条码", 10),
+      name: col(shInv.header, "商品名称", 9), topCat: col(shInv.header, "顶级大类", 6),
+      subCat: col(shInv.header, "商品类别", 12), brand: col(shInv.header, "品牌", 44),
+      unit: col(shInv.header, "库存单位", 14), qty: col(shInv.header, "库存数量", 15),
+      amount: col(shInv.header, "含税库存金额", 34), available: col(shInv.header, "可用库存", 22),
+      occupied: col(shInv.header, "占用库存", 23), lastIn: col(shInv.header, "最近收货日期", 37),
+      prod: col(shInv.header, "生产日期", 19), exp: col(shInv.header, "过期日期", 20),
+      shelf: col(shInv.header, "有效天数", 40), store: col(shInv.header, "门店名称", 2)
+    };
+    const D = {
+      code: col(shDel.header, "商品代码", 7), barcode: col(shDel.header, "商品条码", 8),
+      name: col(shDel.header, "商品名称", 9), topCat: col(shDel.header, "顶级类别名称", 4),
+      subCat: col(shDel.header, "商品类别", 6), brand: col(shDel.header, "品牌", 11),
+      qty: col(shDel.header, "基本数量", 36), amount: col(shDel.header, "配送金额", 22),
+      store: col(shDel.header, "配送门店名称", 3), gross: col(shDel.header, "毛利", 13)
+    };
+    if (I.code < 0 || I.amount < 0 || D.code < 0 || D.amount < 0) return null;
+    const asOf = toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10));
+    const skus = new Map();
+    function ensureSku(code) {
+      let rec = skus.get(code);
+      if (!rec) {
+        rec = { code, barcode: "", name: "", category: "未分类", subCategory: "", brand: "", unit: "",
+          invQty: 0, invAmount: 0, available: 0, occupied: 0, deliveryQty: 0, deliveryAmount: 0,
+          lastIn: "", prod: "", exp: "", shelfDays: 0, ageDays: null, abcTag: abcMap.get(code) || "未标" };
+        skus.set(code, rec);
+      }
+      return rec;
+    }
+    for (const r of shInv.data) {
+      const code = normCode(r[I.code]) || normCode(r[I.barcode]);
+      if (!code) continue;
+      const rec = ensureSku(code);
+      if (!rec.barcode) rec.barcode = text(r[I.barcode]);
+      if (!rec.name) rec.name = text(r[I.name]);
+      if (!rec.subCategory) rec.subCategory = text(r[I.subCat]);
+      if (!rec.brand) rec.brand = text(r[I.brand]);
+      if (!rec.unit) rec.unit = text(r[I.unit]);
+      if (!rec.lastIn) rec.lastIn = toYmd(r[I.lastIn]);
+      if (!rec.prod) rec.prod = toYmd(r[I.prod]);
+      if (!rec.exp) rec.exp = toYmd(r[I.exp]);
+      if (!rec.shelfDays) rec.shelfDays = num(r[I.shelf]);
+      if (rec.category === "未分类") rec.category = normalizeCategory(r[I.topCat]);
+      rec.invQty += num(r[I.qty]); rec.invAmount += num(r[I.amount]) / 10000;
+      rec.available += num(r[I.available]); rec.occupied += num(r[I.occupied]);
+    }
+    for (const r of shDel.data) {
+      const code = normCode(r[D.code]) || normCode(r[D.barcode]);
+      if (!code) continue;
+      const rec = ensureSku(code);
+      if (!rec.barcode) rec.barcode = text(r[D.barcode]);
+      if (!rec.name) rec.name = text(r[D.name]);
+      if (!rec.subCategory) rec.subCategory = text(r[D.subCat]);
+      if (!rec.brand) rec.brand = text(r[D.brand]);
+      if (rec.category === "未分类") rec.category = normalizeCategory(r[D.topCat]);
+      rec.deliveryQty += num(r[D.qty]); rec.deliveryAmount += num(r[D.amount]) / 10000;
+    }
+    const all = [...skus.values()];
+    if (!all.length) return null;
+    let totalInv = 0, totalDel = 0, negSku = 0, zeroSku = 0, ageSum = 0, ageCnt = 0, healthyCnt = 0;
+    for (const x of all) {
+      x.ageDays = x.lastIn ? dayDiff(x.lastIn, asOf) : null;
+      x.turnoverDays = x.deliveryAmount > 0 ? x.invAmount / x.deliveryAmount : null;
+      x.health = x.invQty <= 0 ? "零/负库存" : x.deliveryAmount <= 0 ? "无出库积压"
+        : x.turnoverDays < 0.3 ? "偏紧" : x.turnoverDays <= 1.5 ? "健康" : x.turnoverDays <= 3 ? "偏慢" : "积压";
+      totalInv += x.invAmount; totalDel += x.deliveryAmount;
+      if (x.invQty < 0) negSku++;
+      if (x.invQty === 0) zeroSku++;
+      if (x.ageDays !== null) { ageSum += x.ageDays; ageCnt++; }
+      if (x.health === "健康") healthyCnt++;
+    }
+    const abcLevels = ["A", "B", "C", "未标"];
+    const abcMeta = Object.fromEntries(abcLevels.map(l => [l, { sku: 0, amount: 0, deliveryAmount: 0 }]));
+    for (const x of all) {
+      const level = abcLevels.includes(x.abcTag) ? x.abcTag : "未标";
+      abcMeta[level].sku++; abcMeta[level].amount += x.invAmount; abcMeta[level].deliveryAmount += x.deliveryAmount;
+    }
+    const abc = abcLevels.filter(l => abcMeta[l].sku > 0).map(level => {
+      const m = abcMeta[level];
+      return { level, sku: m.sku, amount: r2(m.amount), amountShare: pct(m.amount, totalInv),
+        deliveryAmount: r2(m.deliveryAmount), deliveryShare: pct(m.deliveryAmount, totalDel) };
+    });
+    const buckets = [
+      { label: "0-7天", min: 0, max: 7 }, { label: "8-15天", min: 8, max: 15 },
+      { label: "16-30天", min: 16, max: 30 }, { label: "31-60天", min: 31, max: 60 },
+      { label: "61-90天", min: 61, max: 90 }, { label: "90天以上", min: 91, max: Infinity }
+    ];
+    const agingRows = [...buckets.map(b => ({ ...b, sku: 0, amount: 0, deliveryAmount: 0 })),
+      { label: "无收货日期", sku: 0, amount: 0, deliveryAmount: 0 }].map(b => {
+      for (const x of all) {
+        const hit = b.min !== undefined ? (x.ageDays !== null && x.ageDays >= b.min && x.ageDays <= b.max) : x.ageDays === null;
+        if (hit) { b.sku++; b.amount += x.invAmount; b.deliveryAmount += x.deliveryAmount; }
+      }
+      return { label: b.label, sku: b.sku, amount: r2(b.amount), amountShare: pct(b.amount, totalInv), deliveryAmount: r2(b.deliveryAmount) };
+    }).filter(x => x.sku > 0);
+    const healthOrder = ["偏紧", "健康", "偏慢", "积压", "无出库积压", "零/负库存"];
+    const health = healthOrder.map(label => {
+      const items = all.filter(x => x.health === label)
+        .map(x => ({ code: x.code, name: x.name, category: x.category, subCategory: x.subCategory,
+          invAmount: r2(x.invAmount), deliveryAmount: r2(x.deliveryAmount),
+          turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), abc: x.abcTag }))
+        .sort((a, b) => b.invAmount - a.invAmount);
+      const amount = items.reduce((s, x) => s + x.invAmount, 0);
+      return { label, sku: items.length, amount: r2(amount), amountShare: pct(amount, totalInv),
+        deliveryAmount: r2(items.reduce((s, x) => s + x.deliveryAmount, 0)), items };
+    }).filter(x => x.sku > 0);
+    const catMap = new Map();
+    for (const x of all) {
+      const cat = x.category || "未分类";
+      if (!catMap.has(cat)) catMap.set(cat, { name: cat, sku: 0, negative: 0, zero: 0, invAmount: 0, deliveryAmount: 0, subs: new Map() });
+      const c = catMap.get(cat);
+      c.sku++; c.invAmount += x.invAmount; c.deliveryAmount += x.deliveryAmount;
+      if (x.invQty < 0) c.negative++;
+      if (x.invQty === 0) c.zero++;
+      const sub = x.subCategory || "未分类";
+      c.subs.set(sub, (c.subs.get(sub) || 0) + x.invAmount);
+    }
+    const categories = [...catMap.values()].sort((a, b) => b.invAmount - a.invAmount).map(c => {
+      const allSubs = [...c.subs.entries()].sort((a, b) => b[1] - a[1])
+        .map(([name, amount]) => ({ name, invAmount: r2(amount), invShare: pct(amount, c.invAmount) }));
+      return { name: c.name, sku: c.sku, negative: c.negative, zero: c.zero,
+        invAmount: r2(c.invAmount), invShare: pct(c.invAmount, totalInv),
+        deliveryAmount: r2(c.deliveryAmount), deliveryShare: pct(c.deliveryAmount, totalDel),
+        turnoverDays: c.deliveryAmount > 0 ? r1(c.invAmount / c.deliveryAmount) : null,
+        subcategories: allSubs.slice(0, 8), allSubcategories: allSubs };
+    });
+    const salesSkus = all.filter(x => x.deliveryAmount > 0 || x.deliveryQty > 0);
+    const stockSkus = all.filter(x => x.invQty > 0 || x.invAmount > 0);
+    const psSubs = new Map(), psCats = new Map();
+    function psSlot(map, key, cat, sub, level) {
+      if (!map.has(key)) map.set(key, { level, category: cat, subCategory: sub, salesSku: 0, stockSku: 0, salesAmount: 0, invAmount: 0 });
+      return map.get(key);
+    }
+    for (const x of all) {
+      const cat = x.category || "未分类", sub = x.subCategory || "未分类";
+      const hasSales = x.deliveryAmount > 0 || x.deliveryQty > 0, hasStock = x.invQty > 0 || x.invAmount > 0;
+      if (!hasSales && !hasStock && x.deliveryAmount === 0) continue;
+      for (const o of [psSlot(psSubs, `${cat}\u0000${sub}`, cat, sub, "sub"), psSlot(psCats, cat, cat, "小计", "category")]) {
+        if (hasSales) o.salesSku++;
+        o.salesAmount += x.deliveryAmount;
+        if (hasStock) { o.stockSku++; o.invAmount += x.invAmount; }
+      }
+    }
+    const psRow = o => {
+      const sSku = pct(o.salesSku, salesSkus.length), kSku = pct(o.stockSku, stockSkus.length);
+      const sAmt = pct(o.salesAmount, totalDel), kAmt = pct(o.invAmount, totalInv);
+      const gap = r1(sSku - kSku), amtGap = r1(sAmt - kAmt);
+      const reason = `SKU占比差 ${gap > 0 ? "+" : ""}${gap.toFixed(1)}pp，金额占比差 ${amtGap > 0 ? "+" : ""}${amtGap.toFixed(1)}pp`;
+      let judgement = "结构基本匹配", suggestion = "维持并观察", missing = "否";
+      if (o.salesSku > 0 && o.stockSku === 0) { judgement = "库存缺项"; suggestion = "建议拓品/补货"; missing = "是"; }
+      else if (o.stockSku > 0 && o.salesSku === 0) { judgement = "动销不足"; suggestion = "建议缩品/清理"; }
+      else if (gap >= 3 || amtGap >= 5) { judgement = "销售强于库存"; suggestion = "建议拓品"; missing = gap >= 3 ? "是" : "否"; }
+      else if (gap <= -3 || amtGap <= -5) { judgement = "库存强于销售"; suggestion = "建议缩品"; }
+      return { level: o.level, category: o.category, subCategory: o.subCategory,
+        salesSku: o.salesSku, stockSku: o.stockSku, salesSkuShare: sSku, stockSkuShare: kSku, skuShareGap: gap,
+        salesAmount: r2(o.salesAmount), salesShare: sAmt, invAmount: r2(o.invAmount), invShare: kAmt,
+        amountShareGap: amtGap, turnoverDays: o.salesAmount > 0 ? r1(o.invAmount / o.salesAmount) : null,
+        judgement, suggestion, missing, reason };
+    };
+    const psCatRows = [...psCats.values()].map(psRow).sort((a, b) => b.salesAmount - a.salesAmount || b.invAmount - a.invAmount);
+    const psSubRows = [...psSubs.values()].map(psRow).sort((a, b) => a.category.localeCompare(b.category, "zh-CN") || b.salesAmount - a.salesAmount);
+    const productStructure = { basis: base.productStructure?.basis || "销售与库存结构对比", totals: {
+      salesSku: salesSkus.length, stockSku: stockSkus.length, salesAmount: r2(totalDel), invAmount: r2(totalInv)
+    }, rows: [] };
+    for (const c of psCatRows) { productStructure.rows.push(c); productStructure.rows.push(...psSubRows.filter(x => x.category === c.category)); }
+
+    const marginMap = new Map();
+    function marginSlot(type, name) {
+      const key = `${type}\u0000${name}`;
+      if (!marginMap.has(key)) marginMap.set(key, { type, name, deliveryAmount: 0, grossProfit: 0, invAmount: 0 });
+      return marginMap.get(key);
+    }
+    for (const r of shDel.data) {
+      if (!normCode(r[D.code])) continue;
+      const amount = num(r[D.amount]) / 10000, gross = num(r[D.gross]) / 10000, cat = normalizeCategory(r[D.topCat]);
+      marginSlot("category", cat).deliveryAmount += amount;
+      marginSlot("category", cat).grossProfit += gross;
+      const store = text(r[D.store]);
+      if (store && !store.includes("配送中心")) {
+        marginSlot("store", store).deliveryAmount += amount;
+        marginSlot("store", store).grossProfit += gross;
+      }
+    }
+    for (const r of shInv.data) {
+      if (!normCode(r[I.code])) continue;
+      const amount = num(r[I.amount]) / 10000;
+      if (amount <= 0) continue;
+      const cat = normalizeCategory(r[I.topCat]), store = text(r[I.store]);
+      marginSlot("category", cat).invAmount += amount;
+      if (store && !store.includes("配送中心")) marginSlot("store", store).invAmount += amount;
+    }
+    const rankMarginRows = rows => {
+      [...rows].sort((a, b) => b.deliveryAmount - a.deliveryAmount || a.name.localeCompare(b.name, "zh-CN"))
+        .forEach((x, i) => { x.deliveryRank = i + 1; });
+      [...rows].sort((a, b) => b.margin - a.margin || b.deliveryAmount - a.deliveryAmount || a.name.localeCompare(b.name, "zh-CN"))
+        .forEach((x, i) => { x.marginRank = i + 1; });
+      return rows.sort((a, b) => a.deliveryRank - b.deliveryRank);
+    };
+    const toMargin = x => ({ name: x.name, deliveryAmount: r2(x.deliveryAmount),
+      margin: r2(x.grossProfit / x.deliveryAmount * 100), invAmount: r2(x.invAmount) });
+    const deliveryMargin = {
+      basis: base.deliveryMargin?.basis || "配送额与毛利取商品汇总配送数据，库存金额取当日库存表含税金额。",
+      category: rankMarginRows([...marginMap.values()].filter(x => x.type === "category" && x.deliveryAmount > 0).map(toMargin)),
+      store: rankMarginRows([...marginMap.values()].filter(x => x.type === "store" && x.deliveryAmount > 0).map(toMargin)),
+      product: {}, subCategory: {}, subCategoryCategories: [], productCategories: []
+    };
+    const tInv = median(all.map(x => x.invAmount)), tDel = median(all.map(x => x.deliveryAmount));
+    const qDefs = [
+      { label: "高库存高出库", test: x => x.invAmount >= tInv && x.deliveryAmount >= tDel },
+      { label: "高库存低出库", test: x => x.invAmount >= tInv && x.deliveryAmount < tDel },
+      { label: "低库存高出库", test: x => x.invAmount < tInv && x.deliveryAmount >= tDel },
+      { label: "低库存低出库", test: x => x.invAmount < tInv && x.deliveryAmount < tDel }
+    ];
+    const qrows = qDefs.map(q => {
+      const items = all.filter(q.test);
+      const amount = items.reduce((s, x) => s + x.invAmount, 0);
+      return { label: q.label, sku: items.length, invAmount: r2(amount),
+        deliveryAmount: r2(items.reduce((s, x) => s + x.deliveryAmount, 0)),
+        invShare: pct(amount, totalInv),
+        items: items.map(x => ({ code: x.code, name: x.name })) };
+    });
+    const points = all.slice().sort((a, b) => (b.invAmount + b.deliveryAmount) - (a.invAmount + a.deliveryAmount))
+      .slice(0, 900).map(x => ({ x: r2(x.deliveryAmount), y: r2(x.invAmount), n: x.name }));
+    const topInventory = all.slice().sort((a, b) => b.invAmount - a.invAmount).slice(0, 20)
+      .map(x => ({ name: x.name, code: x.code, category: x.category, invAmount: r2(x.invAmount),
+        deliveryAmount: r2(x.deliveryAmount), turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), health: x.health }));
+    const topDelivery = all.slice().sort((a, b) => b.deliveryAmount - a.deliveryAmount).slice(0, 20)
+      .map(x => ({ name: x.name, code: x.code, category: x.category, deliveryAmount: r2(x.deliveryAmount),
+        invAmount: r2(x.invAmount), turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), health: x.health }));
+    return {
+      ...base,
+      asOf, sourceFile: invSnap.filename || "", updatedAt: bundle.updatedAt || stamp(),
+      summary: { skuCount: all.length, inventorySku: all.filter(x => x.invQty > 0).length,
+        deliverySku: all.filter(x => x.deliveryQty > 0).length, matchedSku: all.filter(x => x.invQty > 0 && x.deliveryQty > 0).length,
+        zeroOrNegativeSku: negSku + zeroSku, negativeSku: negSku, zeroSku,
+        noDeliverySku: all.filter(x => x.deliveryQty <= 0).length,
+        invAmount: r2(totalInv), deliveryAmount: r2(totalDel),
+        turnoverDays: totalDel > 0 ? r1(totalInv / totalDel) : null,
+        healthyRate: pct(healthyCnt, all.length), avgAgeDays: ageCnt ? r1(ageSum / ageCnt) : 0 },
+      abc: { basis: base.abc?.basis || "底表 W列“贵铜配ABC”", rows: abc },
+      aging: { basis: base.aging?.basis || "库龄＝分析日−最近收货日期", rows: agingRows },
+      health: { basis: base.health?.basis || "", rows: health },
+      categories, productStructure,
+      quadrants: { basis: base.quadrants?.basis || "按含税库存金额与出库金额中位数分界",
+        thresholdInv: r2(tInv), thresholdOut: r2(tDel), rows: qrows, points },
+      deliveryMargin, topInventory, topDelivery,
+      warehouse: { sku: categories.reduce((s, c) => s + c.sku, 0), amount: r2(totalInv),
+        negativeSku: negSku, zeroSku,
+        categories: categories.map(c => ({ name: c.name, sku: c.sku, amount: c.invAmount, negative: c.negative, zero: c.zero })) }
+    };
+  }
+
+  /* ---------- 门店经营分析：ABC分析 + 全区库存查询 + 门店商品汇总 ---------- */
+  function buildStoreAnalysis(bundle, base, dash, inv) {
+    const shInv = sheetWithHeader(bundle.modules["region-stock"], 2, [/工作表0|库存查询/]);
+    const shDel = sheetWithHeader(bundle.modules["store-goods"], 2, [/工作表0|门店商品汇总/]);
+    const shSales = sheetWithHeader(bundle.modules["abc-analysis"], 2, [/^data$|ABC分析/]);
+    if (!shInv || !shDel || !shSales) return null;
+    const I = { store: col(shInv.header, ["门店名称"], 2), code: col(shInv.header, ["门店编号"], 1),
+      prodCode: col(shInv.header, ["商品代码"], 8), prodName: col(shInv.header, ["商品名称"], 9),
+      dept: col(shInv.header, ["商品类别"], 12), qty: col(shInv.header, ["库存数量"], 15) };
+    const D = { store: col(shDel.header, ["调往门店名称", "门店名称"], 6), code: col(shDel.header, ["门店编号"], 5),
+      prodCode: col(shDel.header, ["商品代码"], 10), prodName: col(shDel.header, ["商品名称"], 11),
+      qty: col(shDel.header, ["配送数量"], 23), amt: col(shDel.header, ["配送金额"], 26) };
+    const S = { store: col(shSales.header, ["门店名称"], 3), code: col(shSales.header, ["门店编号"], 2),
+      prodCode: col(shSales.header, ["商品代码"], 14), prodName: col(shSales.header, ["商品名称"], 16),
+      dept: col(shSales.header, ["产品部门", "商品部门"], 19), qty: col(shSales.header, ["销售数量"], 11),
+      amt: col(shSales.header, ["销售金额"], 4) };
+    if ([I.prodCode, D.prodCode, S.prodCode].some(i => i < 0)) return null;
+    const regionOf = new Map(((dash || {}).storeRegions || []).map(r => [r.name, r.region || "未分配"]));
+    const storeMap = new Map(), invMap = new Map(), delMap = new Map(), salesMap = new Map(), catSales = new Map();
+    function slot(name, code) {
+      const k = storeKey(name, code), p = storeParts(name);
+      if (!storeMap.has(k)) storeMap.set(k, { name, code: text(code) || p.code, salesQty: 0, salesAmt: 0,
+        deliveryQty: 0, inventoryQty: 0, skuCodes: new Set() });
+      return storeMap.get(k);
+    }
+    for (const r of shInv.data) {
+      const name = text(r[I.store]), pCode = normCode(r[I.prodCode]);
+      if (!isStoreName(name) || !pCode) continue;
+      const b = slot(name, r[I.code]), qty = num(r[I.qty]);
+      b.inventoryQty += qty; b.skuCodes.add(pCode);
+      if (qty < 0) {
+        const k = storeKey(name, r[I.code]) + "|" + pCode;
+        if (!invMap.has(k) || Math.abs(qty) > Math.abs(invMap.get(k).qty))
+          invMap.set(k, { storeName: name, storeCode: text(r[I.code]), code: pCode,
+            prodName: text(r[I.prodName]), dept: text(r[I.dept]), qty: r2(qty) });
+      }
+    }
+    for (const r of shDel.data) {
+      const name = text(r[D.store]), pCode = normCode(r[D.prodCode]);
+      if (!isStoreName(name) || !pCode) continue;
+      const b = slot(name, r[D.code]), qty = num(r[D.qty]);
+      b.deliveryQty += qty; b.skuCodes.add(pCode);
+      if (qty <= 50) continue;
+      const k = storeKey(name, r[D.code]) + "|" + pCode;
+      if (!delMap.has(k) || qty > delMap.get(k).qty)
+        delMap.set(k, { prodName: text(r[D.prodName]), qty: r2(qty), amt: r2(num(r[D.amt])) });
+    }
+    for (const r of shSales.data) {
+      const name = text(r[S.store]), pCode = normCode(r[S.prodCode]);
+      if (!isStoreName(name) || !pCode) continue;
+      const b = slot(name, r[S.code]), amt = num(r[S.amt]), dept = text(r[S.dept]);
+      b.salesQty += num(r[S.qty]); b.salesAmt += amt; b.skuCodes.add(pCode);
+      const sk = storeKey(name, r[S.code]);
+      catSales.set(sk + "|" + dept, (catSales.get(sk + "|" + dept) || 0) + amt);
+      const k = sk + "|" + pCode;
+      if (!salesMap.has(k)) salesMap.set(k, { prodName: text(r[S.prodName]), dept, salesQty: r2(num(r[S.qty])), salesAmt: r2(amt) });
+      else { salesMap.get(k).salesQty = r2(salesMap.get(k).salesQty + num(r[S.qty]));
+        salesMap.get(k).salesAmt = r2(salesMap.get(k).salesAmt + amt); }
+    }
+    const deliveryAmtMap = new Map();
+    ((dash || {}).stores || []).forEach(s => {
+      const name = text(s.name);
+      if (name && !name.includes("配送中心")) deliveryAmtMap.set(name, (deliveryAmtMap.get(name) || 0) + num(s.act));
+    });
+    const violations = [];
+    for (const [k, iv] of invMap) {
+      const d = delMap.get(k); if (!d) continue;
+      const s = salesMap.get(k), dept = (s && s.dept) || iv.dept || "未分类";
+      const catKey = storeKey(iv.storeName, iv.storeCode) + "|" + dept, denom = catSales.get(catKey) || 0;
+      const selfAmt = d.amt || 0, p = storeParts(iv.storeName);
+      violations.push({ store: iv.storeName, region: regionOf.get(iv.storeName) || regionOf.get(p.name) || "未分配",
+        code: iv.code, name: iv.prodName || d.prodName || (s && s.prodName) || iv.code, dept,
+        salesQty: s ? s.salesQty : 0, salesAmt: s ? s.salesAmt : 0,
+        deliveryQty: d.qty, inventoryQty: iv.qty, selfAmt: r2(selfAmt),
+        selfAmtRatio: r2(denom) > 0 ? r1(selfAmt / denom * 100) : null });
+    }
+    violations.sort((a, b) => b.deliveryQty - a.deliveryQty || Math.abs(b.inventoryQty) - Math.abs(a.inventoryQty));
+    const stores = [...storeMap.values()].map(b => {
+      const p = storeParts(b.name);
+      return { name: b.name, code: b.code, region: regionOf.get(b.name) || regionOf.get(p.name) || "未分配",
+        salesQty: r2(b.salesQty), salesAmt: r2(b.salesAmt), deliveryQty: r2(b.deliveryQty),
+        deliveryAmt: r2(deliveryAmtMap.get(b.name) || 0), inventoryQty: r2(b.inventoryQty), skuCodes: b.skuCodes };
+    }).sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+    const mD = median(stores.map(s => s.deliveryQty)), mI = median(stores.map(s => s.inventoryQty));
+    stores.forEach(s => {
+      const hiD = s.deliveryQty >= mD, hiI = s.inventoryQty >= mI;
+      s.sellThrough = s.deliveryQty + Math.max(0, s.inventoryQty) > 0
+        ? r2(s.deliveryQty / (s.deliveryQty + Math.max(0, s.inventoryQty))) : 0;
+      s.quadrant = hiD ? (hiI ? "高配送高库存" : "高配送低库存") : (hiI ? "低配送高库存" : "低配送低库存");
+    });
+    const quadrants = ["高配送高库存", "高配送低库存", "低配送高库存", "低配送低库存"].map(name => {
+      const group = stores.filter(s => s.quadrant === name), codes = new Set();
+      group.forEach(s => (storeMap.get(storeKey(s.name, s.code))?.skuCodes || new Set()).forEach(c => codes.add(c)));
+      return { name, count: codes.size, barcodeCount: codes.size, storeCount: group.length };
+    });
+    const top = stores.slice().sort((a, b) => b.deliveryAmt - a.deliveryAmt).slice(0, 20);
+    const wh = (inv || {}).warehouse || base.warehouseCategories || [];
+    return {
+      ...base, updatedAt: bundle.updatedAt || stamp(),
+      deliveryAmountPeriod: base.deliveryAmountPeriod || "",
+      summary: { warehouseSku: wh.sku || 0, warehouseAmount: wh.amount || 0,
+        warehouseNegativeSku: wh.negativeSku || 0, warehouseZeroStock: wh.zeroSku || 0,
+        storeCount: stores.length, topDeliveryQty: r2(top.reduce((s, x) => s + x.deliveryQty, 0)),
+        topDeliveryAmt: r2(top.reduce((s, x) => s + x.deliveryAmt, 0) / 10000),
+        violationCount: violations.length, violationStoreCount: new Set(violations.map(r => r.store)).size,
+        categoryCount: (wh.categories || wh.length || 0) },
+      warehouseCategories: wh.categories || wh.map(c => ({ name: c.name, sku: c.sku, amount: c.amount, negative: c.negative, zero: c.zero })),
+      quadrants, top, violations, stores
+    };
+  }
+
+  /* ---------- 缺货预警：底表 + 贵阳可用库存 + 日期审核淘汰 + 批发订单明细 ---------- */
+  function buildShortage(bundle, base) {
+    const shOrder = sheetWithHeader(bundle.modules["order-check"], 1, ["1、自动订货表-底表", /自动订货表-底表/]);
+    if (!shOrder) return null;
+    const C = {
+      code: col(shOrder.header, "商品编码", 1), barcode: col(shOrder.header, "商品条码", 2),
+      name: col(shOrder.header, "商品名称", 3), spec: col(shOrder.header, "规格型号", 4),
+      dept: col(shOrder.header, "大类", 18), category: col(shOrder.header, "商品类别", 19),
+      abc: col(shOrder.header, "贵铜配ABC", 22), stock: col(shOrder.header, "当前库存", 37),
+      threshold: col(shOrder.header, "配送系数", 52), supplier: col(shOrder.header, "供应商", 77),
+      aw: col(shOrder.header, "理论大仓库存数量", 48)
+    };
+    if (C.code < 0 || C.stock < 0 || C.threshold < 0) return null;
+    const rows = [];
+    for (const r of shOrder.data) {
+      const code = normCode(r[C.code]);
+      if (!code) continue;
+      const stock = num(r[C.stock]), threshold = num(r[C.threshold]);
+      rows.push({ statDate: toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
+        code, barcode: text(r[C.barcode]), name: text(r[C.name]), spec: text(r[C.spec]),
+        dept: text(r[C.dept]), category: normalizeCategory(r[C.dept]),
+        isA: text(r[C.abc]).charAt(0).toUpperCase() === "A",
+        available: stock, threshold, supplier: text(r[C.supplier]) || "未匹配供应商",
+        aw: C.aw >= 0 ? num(r[C.aw]) : null });
+    }
+    if (!rows.length) return null;
+    const catMap = new Map();
+    for (const r of rows) {
+      const cat = r.category || "未分类";
+      if (!catMap.has(cat)) catMap.set(cat, { category: cat, totalSku: 0, shortage: 0, shortageRate: 0, aTotalSku: 0, aShortage: 0, aShortageRate: 0 });
+      const c = catMap.get(cat);
+      c.totalSku++;
+      if (r.isA) c.aTotalSku++;
+      if (r.threshold > 0 && r.available < r.threshold) {
+        c.shortage++;
+        if (r.isA) c.aShortage++;
+      }
+    }
+    const trCategories = [...catMap.values()].map(c => ({ ...c,
+      shortageRate: pct(c.shortage, c.totalSku), aShortageRate: pct(c.aShortage, c.aTotalSku) }))
+      .sort((a, b) => b.shortage - a.shortage || a.category.localeCompare(b.category, "zh-CN"));
+    const trAList = rows.filter(r => r.isA && r.threshold > 0 && r.available < r.threshold)
+      .map(r => ({ code: r.code, barcode: r.barcode, name: r.name, category: r.category, dept: r.dept,
+        threshold: r.threshold, available: r.available, supplier: r.supplier }))
+      .sort((a, b) => a.available - b.available || a.category.localeCompare(b.category));
+    const minDeliveryList = rows.filter(r => r.available > 0 && r.available < r.threshold)
+      .map(r => ({ code: r.code, barcode: r.barcode, name: r.name, category: r.category, dept: r.dept,
+        stock: r.available, minQty: r.threshold, gap: r1(r.threshold - r.available),
+        isA: r.isA, supplier: r.supplier }))
+      .sort((a, b) => b.gap - a.gap || b.stock - a.stock).map((r, i) => ({ ...r, seq: i + 1 }));
+    const shortageList = rows.filter(r => r.threshold > 0 && r.available < r.threshold)
+      .map(r => ({ ...r, transit: 0, gyStock: 0, reason: "", arrival: "" }));
+
+    const gySnap = sheetWithHeader(bundle.modules["guiyang-stock"], 0, [/贵阳可用库存/, /工作表0/]);
+    const gyItems = [];
+    if (gySnap) {
+      const G = { code: col(gySnap.header, ["商品代码"], 1), name: col(gySnap.header, ["商品名称"], 2),
+        available: col(gySnap.header, ["可用库存", "可用数量"], 10), threshold: col(gySnap.header, ["配送系数"], 15),
+        supplier: col(gySnap.header, ["供应商"], 11), dept: col(gySnap.header, ["商品部门", "大类"], 12),
+        abc: col(gySnap.header, ["总部畅销商品", "贵阳ABC分类", "ABC"], -1) };
+      if (G.code >= 0 && G.available >= 0) {
+        const byCode = new Map(rows.map(r => [r.code, r]));
+        for (const r of gySnap.data) {
+          const code = normCode(r[G.code]);
+          if (!code || gyItems.some(x => x.code === code)) continue;
+          const meta = byCode.get(code);
+          const threshold = G.threshold >= 0 ? num(r[G.threshold]) : (meta?.threshold || 1);
+          gyItems.push({ code, name: text(r[G.name]) || meta?.name || code,
+            category: text(r[G.dept]) || meta?.category || "未分类",
+            available: num(r[G.available]), threshold: threshold || 1,
+            supplier: text(r[G.supplier]) || meta?.supplier || "未匹配供应商",
+            isA: G.abc >= 0 ? text(r[G.abc]).charAt(0).toUpperCase() === "A" : !!meta?.isA });
+        }
+      }
+    }
+    const gyCatMap = new Map();
+    for (const x of gyItems) {
+      const cat = x.category || "未分类";
+      if (!gyCatMap.has(cat)) gyCatMap.set(cat, { category: cat, totalSku: 0, shortage: 0, shortageRate: 0, aTotalSku: 0, aShortage: 0, aShortageRate: 0 });
+      const c = gyCatMap.get(cat);
+      c.totalSku++;
+      if (x.isA) c.aTotalSku++;
+      if (x.available < x.threshold) { c.shortage++; if (x.isA) c.aShortage++; }
+    }
+    const gyCategories = [...gyCatMap.values()].map(c => ({ ...c,
+      shortageRate: pct(c.shortage, c.totalSku), aShortageRate: pct(c.aShortage, c.aTotalSku) }))
+      .filter(c => c.shortage > 0).sort((a, b) => b.shortage - a.shortage);
+    const gyAList = gyItems.filter(x => x.isA && x.available < x.threshold)
+      .map(x => ({ code: x.code, name: x.name, category: x.category, available: x.available, supplier: x.supplier }))
+      .sort((a, b) => a.available - b.available);
+
+    const trTotal = trCategories.reduce((s, c) => s + c.shortage, 0);
+    const trA = trCategories.reduce((s, c) => s + c.aShortage, 0);
+    const trTotalSku = trCategories.reduce((s, c) => s + c.totalSku, 0);
+    const trATotalSku = trCategories.reduce((s, c) => s + c.aTotalSku, 0);
+    const gyTotal = gyItems.filter(x => x.available < x.threshold).length;
+    const gyTotalSku = gyCatMap.size ? [...gyCatMap.values()].reduce((s, c) => s + c.totalSku, 0) : gyItems.length;
+    const gyATotalSku = [...gyCatMap.values()].reduce((s, c) => s + c.aTotalSku, 0);
+
+    /* 临期 / 滞销 / 促销 / AW 清单：优先从核验表同名 Sheet 读取（列按表头匹配，兜底源表固定列位） */
+    const warnRows = (cands, headerRow, mapper) => {
+      const sh = sheetWithHeader(bundle.modules["order-check"], headerRow, cands);
+      return sh ? sh.data.map((r, i) => mapper(r, sh.header, i)).filter(Boolean) : [];
+    };
+    const expiryList = warnRows([/临期商品预警/], 0, (r, h) => {
+      const C = { warn: col(h, "安得是否预警", 0), seq: col(h, "序号", 1), type: col(h, "类型", 2),
+        category: col(h, "品类", 3), subCategory: col(h, "商品类别", 4), code: col(h, "商品代码", 5),
+        barcode: col(h, "商品条码", 6), name: col(h, "商品名称", 7), unit: col(h, "单位", 8),
+        qty: col(h, "数量", 9), amount: col(h, "金额", 10), producedAt: col(h, "生产日期", 11),
+        expiredAt: col(h, "过期日期", 12), shelfDays: col(h, "保质期天数", 13), remainDays: col(h, "剩余天数", 14) };
+      const name = text(r[C.name]); if (!name) return null;
+      return { andeWarning: text(r[C.warn]), seq: r[C.seq], type: text(r[C.type]), category: text(r[C.category]),
+        subCategory: text(r[C.subCategory]), code: text(r[C.code]), barcode: text(r[C.barcode]), name,
+        unit: text(r[C.unit]), qty: num(r[C.qty]), amount: num(r[C.amount]),
+        producedAt: text(r[C.producedAt]), expiredAt: text(r[C.expiredAt]),
+        shelfDays: num(r[C.shelfDays]), remainDays: num(r[C.remainDays]) };
+    });
+    const slowList = warnRows([/滞销商品预警/], 0, (r, h) => {
+      const C = { seq: col(h, "序号", 0), category: col(h, "品类", 1), subCategory: col(h, "商品类别", 2),
+        code: col(h, "商品代码", 3), barcode: col(h, "商品条码", 4), name: col(h, "商品名称", 5),
+        unit: col(h, "单位", 6), qty: col(h, "数量", 7), amount: col(h, "金额", 8),
+        lastInbound: col(h, "最后入库时间", 9), inDays: col(h, "入库天数", 10), delivery30: col(h, "月均配送数量", 11) };
+      const name = text(r[C.name]); if (!name) return null;
+      return { seq: r[C.seq], category: text(r[C.category]), subCategory: text(r[C.subCategory]),
+        code: text(r[C.code]), barcode: text(r[C.barcode]), name, unit: text(r[C.unit]),
+        qty: num(r[C.qty]), amount: num(r[C.amount]), lastInbound: text(r[C.lastInbound]),
+        inDays: num(r[C.inDays]), delivery30: num(r[C.delivery30]) };
+    });
+    const promotionList = warnRows([/促销进度跟进/], 0, (r, h) => {
+      const C = { code: col(h, "商品代码", 1), barcode: col(h, "商品条码", 2),
+        name: col(h, "商品名称", 3), spec: col(h, "商品规格", 4), unit: col(h, "单位", 5),
+        stopped: col(h, "是否中止", 6), limit: col(h, "促销库存控制上限", 7), delivered: col(h, "已配送出库数量", 8),
+        remaining: col(h, "剩余需促销数量", 9), progress: col(h, "促销进展", 10), hasRecord: col(h, "配送记录", 11) };
+      const name = text(r[C.name]); if (!name) return null;
+      const stopFlag = text(r[C.stopped]), recFlag = text(r[C.hasRecord]);
+      return { code: text(r[C.code]), barcode: text(r[C.barcode]), name, spec: text(r[C.spec]), unit: text(r[C.unit]),
+        limit: num(r[C.limit]), delivered: num(r[C.delivered]), remaining: num(r[C.remaining]),
+        progress: num(r[C.progress]), hasRecord: recFlag === "有" || (!recFlag && num(r[C.progress]) > 0),
+        stopped: stopFlag === "是" || stopFlag === "中止" };
+    });
+    const awList = rows.filter(r => r.aw !== null && r.aw <= 0 && r.isA)
+      .map(r => ({ category: r.category, code: r.code, barcode: r.barcode, name: r.name, stock: r.aw, supplier: r.supplier }));
+    const awCatMap = new Map();
+    for (const r of rows) {
+      const cat = r.category || "未分类";
+      if (!awCatMap.has(cat)) awCatMap.set(cat, { category: cat, total: 0, shortage: 0, aShortage: 0 });
+      const c = awCatMap.get(cat);
+      c.total++;
+      if (r.aw !== null && r.aw <= 0) { c.shortage++; if (r.isA) c.aShortage++; }
+    }
+    const awShortage = { total: rows.filter(r => r.aw !== null && r.aw <= 0).length,
+      aTotal: awList.length, aSkuTotal: rows.filter(r => r.isA).length,
+      categories: [...awCatMap.values()], aList: awList };
+    const md = toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)).slice(5);
+    const date = md.replace(/^0/, "").replace("-0", "-");
+    const summary = {
+      tongrenTotal: trTotal, tongrenA: trA, tongrenARate: pct(trA, trTotal),
+      tongrenTotalSku: trTotalSku, tongrenOverallRate: pct(trTotal, trTotalSku),
+      tongrenATotalSku: trATotalSku, tongrenAOverallRate: pct(trA, trATotalSku),
+      guiyangTotal: gyTotal, guiyangA: gyAList.length, guiyangARate: pct(gyAList.length, gyTotal),
+      guiyangTotalSku: gyTotalSku, guiyangOverallRate: pct(gyTotal, gyTotalSku),
+      guiyangATotalSku: gyATotalSku, guiyangAOverallRate: pct(gyAList.length, gyATotalSku),
+      matchRate: pct(shortageList.filter(r => gyItems.some(g => g.code === r.code)).length, shortageList.length),
+      supplierMatchRate: pct(trAList.filter(r => r.supplier !== "未匹配供应商").length, trAList.length),
+      expiryTotal: expiryList.length, expiryLong: expiryList.filter(x => x.type === "长保临期").length,
+      expiryShort: expiryList.filter(x => x.type === "短保临期").length,
+      slowTotal: slowList.length, promotionTotal: promotionList.length,
+      promotionWithRecord: promotionList.filter(x => x.hasRecord).length,
+      minDeliveryTotal: minDeliveryList.length,
+      awTotal: awShortage.total, awA: awShortage.aTotal,
+      awTotalSku: awCatMap.size ? [...awCatMap.values()].reduce((s, c) => s + c.total, 0) : rows.length,
+      awOverallRate: pct(awShortage.total, rows.length),
+      awASkuTotal: awShortage.aSkuTotal, awAOverallRate: pct(awShortage.aTotal, awShortage.aSkuTotal)
+    };
+    const dayData = {
+      date, importedAt: stamp(), threshold: 1, summary,
+      tongren: { categories: trCategories, aList: trAList },
+      guiyang: { categories: gyCategories, aList: gyAList },
+      minDelivery: { total: minDeliveryList.length, list: minDeliveryList },
+      expiry: { total: expiryList.length, long: summary.expiryLong, short: summary.expiryShort, list: expiryList },
+      slow: { total: slowList.length, list: slowList },
+      promotion: { total: promotionList.length, withRecord: summary.promotionWithRecord, list: promotionList },
+      awShortage, shortageList,
+      notes: ["按仓库上传模块实时合成：主仓缺货取底表“当前库存”<“配送系数”，贵阳缺货取《贵阳可用库存》可用数量<配送系数。"]
+    };
+    return {
+      ...base, date, currentDate: date, importedAt: dayData.importedAt,
+      updatedAt: bundle.updatedAt || stamp(), summary,
+      tongren: dayData.tongren, guiyang: dayData.guiyang,
+      minDelivery: dayData.minDelivery, expiry: dayData.expiry, slow: dayData.slow,
+      promotion: dayData.promotion, awShortage, shortageList,
+      days: { [date]: dayData }, notes: dayData.notes
+    };
+  }
+
+  /* ---------- 按仓库导出：供应商备货表（每供应商独立 xlsx）与预警表 ---------- */
+  function warehouseSupplierExport(bundle, supplierData, wanted) {
+    const rows = (supplierData?.rows || []).filter(r => !wanted.length || wanted.includes(r.supplier));
+    const bySupplier = new Map();
+    for (const r of rows) {
+      if (!bySupplier.has(r.supplier)) bySupplier.set(r.supplier, []);
+      bySupplier.get(r.supplier).push(r);
+    }
+    const head = ["商品代码", "商品条码", "商品名称", "商品规格", "采购单位", "采购系数", "大类", "月均配送量", "批发端月配送量", "月计划需求量", "供应商"];
+    const files = [];
+    let i = 1;
+    for (const [supplier, list] of bySupplier) {
+      const safe = String(supplier).replace(/[\\/?*\[\]:]/g, "_").slice(0, 40) || "供应商";
+      files.push({ name: `${String(i++).padStart(3, "0")}_${safe}_${supplierData.asOf || "当日"}_备货需求表.xlsx`,
+        data: makeXlsx([head, ...list.map(r => [r.code, r.barcode, r.name, r.spec, r.unit, r.factor, r.category, r.ai, r.aj, r.monthlyPlan, r.supplier])], zipFiles) });
+    }
+    return { files, asOf: supplierData.asOf || "", basis: supplierData.basis || "", count: bySupplier.size };
+  }
+  function warehouseWarningExport(shortageData, type) {
+    const list = type === "expiry" ? (shortageData?.expiry?.list || []) : (shortageData?.slow?.list || []);
+    const head = type === "expiry"
+      ? ["安得是否预警", "序号", "类型", "品类", "商品类别", "商品代码", "商品条码", "商品名称", "单位", "数量", "金额", "生产日期", "过期日期", "保质期天数", "剩余天数"]
+      : ["序号", "品类", "商品类别", "商品代码", "商品条码", "商品名称", "单位", "数量", "金额", "最后入库时间", "入库天数", "月均配送数量（90天÷3）"];
+    const rows = list.map(r => type === "expiry"
+      ? [r.andeWarning, r.seq, r.type, r.category, r.subCategory, r.code, r.barcode, r.name, r.unit, r.qty, r.amount, r.producedAt, r.expiredAt, r.shelfDays, r.remainDays]
+      : [r.seq, r.category, r.subCategory, r.code, r.barcode, r.name, r.unit, r.qty, r.amount, r.lastInbound, r.inDays, r.delivery30]);
+    return makeXlsx([head, ...rows], zipFiles);
+  }
+
+  return {
+    MODULE_OF, loadBundle, info, makeXlsx,
+    buildSupplierStock, buildDashboard, buildInventory, buildStoreAnalysis, buildShortage,
+    warehouseSupplierExport, warehouseWarningExport
+  };
+}

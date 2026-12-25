@@ -1,0 +1,75 @@
+name: Validate dashboard data
+
+# 推送到 main/master 时校验数据文件完整性；EdgeOne Pages 通过 Git 集成或独立部署工作流发布。
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.18.0'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check required files
+        run: |
+          set -e
+          for f in edgeone.json "cloud-functions/api/[[default]].js" "cloud-functions/api/_modules.generated.js" lib/exports.js scripts/build-edgeone.js; do
+            if [ ! -s "$f" ]; then echo "MISSING or EMPTY: $f"; exit 1; fi
+          done
+          for f in data/seed.json data/shortage.json data/store-analysis.json data/inventory-analysis.json data/supplier-stock-plan.json; do
+            if [ ! -s "$f" ]; then echo "MISSING or EMPTY: $f"; exit 1; fi
+            node -e "JSON.parse(require('fs').readFileSync('$f','utf8'))"
+            echo "OK: $f"
+          done
+
+      - name: Verify JSON↔JS data parity
+        run: |
+          set -e
+          node -e '
+            const fs = require("fs");
+            const pairs = [
+              ["data/seed.json", "data/seed.js", "SEED_DATA"],
+              ["data/shortage.json", "data/shortage.js", "SHORTAGE_DATA"],
+              ["data/store-analysis.json", "data/store-analysis.js", "STORE_ANALYSIS"],
+              ["data/inventory-analysis.json", "data/inventory-analysis.js", "INVENTORY_DATA"]
+            ];
+            for (const [jf, jsf, varName] of pairs) {
+              if (!fs.existsSync(jsf)) { console.log("SKIP (no js copy):", jsf); continue; }
+              const a = JSON.stringify(JSON.parse(fs.readFileSync(jf, "utf8")));
+              const txt = fs.readFileSync(jsf, "utf8");
+              const b = JSON.stringify(JSON.parse(txt.slice(txt.indexOf("=") + 1).replace(/;\s*$/, "")));
+              if (a !== b) { console.error("OUT OF SYNC:", jf, "<->", jsf); process.exit(1); }
+              console.log("PARITY OK:", jf, "<->", jsf);
+            }
+          '
+
+      - name: Check EdgeOne function syntax
+        run: |
+          set -e
+          node --input-type=module --check < "cloud-functions/api/[[default]].js"
+          node --input-type=module --check < "cloud-functions/api/_modules.generated.js"
+          node --input-type=module --check < "cloud-functions/api/_warehouse.js"
+
+      - name: Build EdgeOne artifacts
+        run: |
+          set -e
+          npm run build:edgeone
+          node --input-type=module --check < "cloud-functions/api/_auth.generated.js"
+          test -s dist/index.html
+          test -s dist/vendor/xlsx.full.min.js
+          test -s "dist/cloud-functions/api/[[default]].js"
+          test -s "dist/cloud-functions/api/_auth.generated.js"
+          test -s "dist/cloud-functions/api/_modules.generated.js"
+          test -s exports/expiry.xlsx
+          test -s exports/slow.xlsx
+          test -s exports/supplier-export-manifest.json
+          echo "Online-only build validated"

@@ -1,0 +1,18 @@
+{
+  "name": "tr-yjc-delivery-plan-dashboard",
+  "version": "1.1.0",
+  "private": true,
+  "description": "铜仁云聚仓配送计划看板：配送进度、门店经营分析、违规自采与品类缺货分析融合看板",
+  "scripts": {
+    "build": "node scripts/build-edgeone.js",
+    "build:edgeone": "node scripts/build-edgeone.js",
+    "deploy:edgeone": "npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "xlsx": "^0.18.5",
+    "xlsx-js-style": "^1.2.0"
+  }
+}

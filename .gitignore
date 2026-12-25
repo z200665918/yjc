@@ -1,0 +1,47 @@
+# ---- Node 依赖 ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# ---- 运行时/本地二进制 ----
+node.exe
+
+# ---- 大体积 Excel（在线只读版由 data/*.json 提供，本地版脚本可再生成）----
+*.xlsx
+*.xlsm
+!data/**/*.xlsx        # 保留分析源数据（如大仓库存报表）如需要可放开
+
+# ---- 发布包 ----
+*.zip
+
+# ---- 鉴权凭据（含密码哈希，勿提交；用 auth.default.json 生成）----
+auth.json
+auth.preserve.tmp.json
+
+# ---- 临时文件 ----
+*.tmp
+*.tmp.*
+_*.js
+# 12 模块目录为云函数静态依赖，需随仓库提交；其余 _*.generated.js 由构建生成
+!cloud-functions/api/_modules.generated.js
+!dist/cloud-functions/api/_modules.generated.js
+# 仓库数据读取模块为手写源文件，需随仓库提交
+!cloud-functions/api/_warehouse.js
+!dist/cloud-functions/api/_warehouse.js
+*.import.*.tmp.xlsx
+build-out.txt
+
+# ---- 历史归档（旧版独立看板，非当前工程）----
+铜仁云聚仓缺货看板/
+snapshot/
+
+# ---- 旧的 online/ 副本（已改为根目录一套代码双启动，不再维护）----
+online/
+
+# ---- IDE / 系统 ----
+.codebuddy/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -1,0 +1,19 @@
+{
+  "enabled": true,
+  "users": [
+    {
+      "username": "yjccg",
+      "displayName": "管理员",
+      "role": "admin",
+      "salt": "yjccg-2026",
+      "passwordHash": "74172a9e975028e262a067b3040a57b38af6d22d8a6b3808b10baa3f93c9a248"
+    },
+    {
+      "username": "yjc",
+      "displayName": "查看用户",
+      "role": "viewer",
+      "salt": "yjc-2026",
+      "passwordHash": "a92e83ae1cde5c56c646ea8e0c190896cd1c018c26e59f005c8ca1283c9e7c7c"
+    }
+  ]
+}

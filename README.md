@@ -1,0 +1,167 @@
+# 铜仁云聚仓配送计划看板（纯在线版）
+
+整合配送计划、缺货预警、缺货清单、还原后缺货率、库存结构分析、供应商备货计划的一体化看板。
+**仅保留在线部署版本**：前端为单页应用 `index.html`，后端为腾讯云 EdgeOne Pages 云函数 `cloud-functions/api/[[default]].js`；不保留本地服务版本，不启动 `server.js`。
+
+## 架构
+
+- **前端**：`index.html`（同源 `/api/*` 为唯一数据服务），浏览器端用 `vendor/xlsx.full.min.js` 解析上传的 Excel。
+- **后端**：EdgeOne Pages Cloud Functions（Node.js 20），真实账号登录 + HMAC 无状态会话令牌，按仓库隔离数据。
+- **持久存储**：以 GitHub 仓库为唯一持久层（`GITHUB_TOKEN` / `GITHUB_REPO` / `GITHUB_BRANCH` 环境变量）。
+  - 每次上传通过 Git Data API 单次原子提交，写入 `data/store/<tongren|chongqing>/<module>/<YYYYMMDD_HHMMSS>.json` 快照并更新 `manifest.json`。
+  - 每次上传自动保存带时间戳的不可变历史版本，同一模块最多保留最近 60 个版本，支持历史倒查与恢复；恢复同样是新增当前版本，原历史全部保留。
+  - **代码更新/重新部署不会改动 `data/store/` 中的历史数据**；铜仁云聚仓与重庆云聚仓数据独立存放、互不干扰。
+- **内置基础数据**：构建时把 `data/*.json` 按接口拆分为 `_seed.generated.js`、`_store.generated.js`、`_shortage.generated.js`、`_inventory.generated.js`、`_supplier.generated.js` 与 `_exports.generated.js`，云函数按请求动态 import 所需分片并启用 gzip 压缩，运行时不依赖本地文件系统。
+
+## 12 个独立上传模块
+
+上传一个模块即只更新该模块，不影响其他模块与历史数据。管理员账号 `yjccg` 可上传/恢复，只读账号 `yjc` 仅可查看。
+
+| 频率 | 模块 |
+| --- | --- |
+| 每日（10 项） | ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、铜仁云聚仓订货数据日常核验 |
+| 每月（2 项） | 门店销售计划、督导片区划分对照表 |
+
+目录定义见 `cloud-functions/api/_modules.generated.js`。
+
+## 登录与权限
+
+| 账号 | 角色 | 权限 |
+| --- | --- | --- |
+| `yjccg` | 管理员 | 查看全部看板、导出报表、12 模块独立上传更新、历史倒查与恢复、切换仓库 |
+| `yjc` | 只读用户 | 查看全部看板、导出报表、查看历史版本记录、切换仓库 |
+
+账号配置优先读取 `auth.json`，否则回退 `scripts/auth.default.json`，构建时生成 `_auth.generated.js` 供云函数校验。`AUTH_SECRET` 可选，未设置时由账号哈希派生，保证多实例冷启动会话一致。
+
+## 从 GitHub 仓库到腾讯云 EdgeOne Pages 部署 SOP
+
+本看板为纯在线版：代码与内置基础数据托管在 GitHub，腾讯云 EdgeOne Pages 负责构建、托管前端与运行云函数，12 个源文件上传的历史数据则持久化在同一个 GitHub 仓库的 `data/store/` 目录。按下列步骤从零完成发布。
+
+### 第 0 步：准备条件
+
+- 一个 GitHub 账号与仓库（本例默认 `z200665918/YJC`，可用 `GITHUB_REPO` 覆盖）。
+- 一个腾讯云账号（已开通 EdgeOne Pages，需实名认证）。
+- 本地 Node.js 18+（本目录自带 `node.exe`，无系统 Node 时可用 `./node.exe`）。
+- 一个具备该 GitHub 仓库 **Contents 读写权限** 的 Personal Access Token（PAT）：
+  1. GitHub → 右上角头像 → `Settings` → `Developer settings` → `Personal access tokens` → `Tokens (classic)`（或 Fine-grained tokens）。
+  2. `Generate new token` → 勾选 `repo`（Classic）或为 Fine-grained token 授予该仓库 `Contents: Read and write`。
+  3. 生成后**立即复制保存**（只显示一次），后续填到 EdgeOne 的 `GITHUB_TOKEN`。
+
+### 第 1 步：把项目代码上传到 GitHub 仓库
+
+在项目根目录执行（首次推送；如已有远端仓库可跳过 `git init`/`remote`）：
+
+```bash
+git init
+git add .
+git commit -m "init: online dashboard"
+git branch -M main
+git remote add origin https://github.com/z200665918/YJC.git
+git push -u origin main
+```
+
+注意：
+- `.gitignore` 已忽略 `auth.json`、`node_modules/`、`node.exe`、`*.xlsx`、`*.zip`，**不要**用 `git add -f` 把这些文件提交进仓库。
+- 账号配置由 `scripts/auth.default.json` 提供（构建时生成 `_auth.generated.js`）；如需改账号，在本地运行 `node scripts/create-auth.js --user yjccg --pass 新密码 --role admin` 更新根目录 `auth.json`，再执行 `npm run build:edgeone` 使其生效；`auth.json` 不入库。
+- 以后每次改完代码，执行 `git add . && git commit -m "说明" && git push` 即可触发 EdgeOne 自动重新部署；由于历史数据存于仓库 `data/store/`，**代码更新不会影响历史数据**。
+
+### 第 2 步：在腾讯云 EdgeOne Pages 创建项目并绑定 GitHub
+
+1. 登录腾讯云控制台 → 搜索「EdgeOne Pages」→ 进入「Pages 服务」→ 「新建项目」。
+2. 来源选择 **Git 仓库** → 授权并绑定第 1 步的 GitHub 仓库（`z200665918/YJC`），分支选 `main`。
+3. 框架预设选择「其他 / 自定义」，构建配置按 `edgeone.json` 填写（多数情况会自动读取）：
+   - 安装命令：`npm install`
+   - 构建命令：`npm run build:edgeone`
+   - 输出目录：`./dist`
+   - Node 版本：`20.18.0`
+4. `cloud-functions/api/[[default]].js` 会被自动识别并映射为 `/api/*` 路由，云函数超时在 `edgeone.json` 中设为 `60` 秒。
+
+### 第 3 步：配置 EdgeOne 环境变量（关键）
+
+在项目「设置 → 环境变量 / Environment variables」中添加：
+
+| 变量名 | 是否必填 | 说明 |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | 必填 | 第 0 步生成的 PAT，用于上传/恢复历史写入仓库；不填则上传面板会提示“云端尚未配置”，但看板仍可只读浏览 |
+| `GITHUB_REPO` | 可选 | 默认 `z200665918/YJC`，格式 `owner/repo` |
+| `GITHUB_BRANCH` | 可选 | 默认 `main` |
+| `AUTH_SECRET` | 可选 | 会话令牌签名密钥；不填时由账号哈希派生，多实例冷启动一致。建议设为一个固定随机串 |
+
+保存后触发一次重新部署（或等待 Git 推送自动部署）。
+
+### 第 4 步：验证部署
+
+1. 打开 EdgeOne 分配的域名，应出现登录页（微信内打开会显示「请在浏览器中打开」引导）。
+2. 用 `yjccg / 52511314`（管理员）登录 → 选择仓库 → 应能进入看板。
+3. 访问 `https://<你的域名>/api/health`，返回 `storage: "github"` 表示凭据已生效（若为 `unconfigured` 请检查 `GITHUB_TOKEN`）。
+4. 点击右上角「数据上传与历史」→ 选择某模块上传一个 Excel → 确认提示“历史版本已自动保存”→ 切到「历史版本倒查」可查看/预览/恢复；此时 GitHub 仓库 `data/store/<tongren|chongqing>/<module>/` 下会出现带时间戳的快照 json，`manifest.json` 同步更新。
+5. 用 `yjc / 12346`（只读）登录，确认上传/恢复按钮不可用，仅可查看与导出。
+
+### 备选方式：GitHub Actions 自动部署
+
+若不使用 EdgeOne Git 集成，可在 GitHub 仓库 `Settings → Secrets and variables → Actions` 添加 `EDGEONE_API_TOKEN`（腾讯云 EdgeOne CLI Token），推送到 `main`/`master` 后 `.github/workflows/deploy-edgeone.yml` 会执行：
+
+```bash
+npm install
+npm run build:edgeone
+npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t "$EDGEONE_API_TOKEN"
+```
+
+也可在本地手动部署：`npm install && npm run build:edgeone && npm run deploy:edgeone`。
+
+> Git 集成与 GitHub Actions 二选一，不要同时启用，避免重复发布。
+
+### 常见问题
+
+- **上传面板提示“云端尚未配置 GITHUB_TOKEN”**：EdgeOne 未配置 `GITHUB_TOKEN` 或该 PAT 无仓库写权限，回到第 0/3 步检查。
+- **上传报 413 超过 32MB**：单模块解析后 JSON 上限 32MB，请精简表格列/行后重试。
+- **微信内打开被拦截**：页面已内置微信 UA 引导，按提示点右上角「···」→「在浏览器中打开」。
+- **登录失效 / 反复回到登录页**：检查 `AUTH_SECRET` 是否稳定、浏览器是否禁用了 Cookie；令牌同时支持 HttpOnly Cookie 与 `Authorization: Bearer`，会话有效期 12 小时。
+
+## API
+
+| 路径 | 说明 |
+| --- | --- |
+| `GET /api/health` | 健康检查（含 `storage: github \| unconfigured`） |
+| `GET /api/session` | 返回当前登录用户与 `authRequired` |
+| `POST /api/login` / `POST /api/logout` | 登录签发会话令牌 / 退出 |
+| `GET /api/modules` | 12 模块上传状态与历史数量（`warehouse`） |
+| `GET /api/history` | 某模块历史版本列表（`warehouse`、`module`） |
+| `GET /api/snapshot` | 读取某历史版本内容（`warehouse`、`module`、`ts`） |
+| `POST /api/upload` | 管理员上传并更新单模块（自动保存历史） |
+| `POST /api/restore` | 管理员恢复某历史版本（生成新当前版本） |
+| `GET /api/dashboard` | 配送计划数据 |
+| `GET /api/store-analysis` | 门店经营分析 |
+| `GET /api/shortage` | 缺货与预警数据 |
+| `GET /api/inventory-analysis` | 库存结构分析 |
+| `GET /api/supplier-stock` | 供应商备货计划 |
+| `GET /api/export-supplier-stock` | 按筛选供应商导出 ZIP |
+| `GET /api/export-warning/expiry` | 临期商品预警 Excel |
+| `GET /api/export-warning/slow` | 滞销商品预警 Excel |
+
+## 数据维护
+
+`看板数据.xlsx` / `缺货看板数据.xlsx` 为用户维护的权威数据源，构建与部署脚本不会修改或清空这两个工作簿。看板内置基础数据统一来自 `data/*.json`；日常数据更新通过页面「数据上传与历史」按 12 个模块独立上传完成，历史数据存于 GitHub 仓库，代码更新不影响历史数据。
+
+## GitHub Actions
+
+- `.github/workflows/validate.yml`：校验数据、JSON↔JS 一致性、云函数语法与构建产物。
+- `.github/workflows/deploy-edgeone.yml`：构建并部署到 EdgeOne Pages（需要 `EDGEONE_API_TOKEN`）。
+
+## 目录说明
+
+- `index.html` — 前端单页应用
+- `cloud-functions/api/[[default]].js` — EdgeOne Pages 在线唯一后端
+- `cloud-functions/api/_modules.generated.js` — 12 个独立上传模块与仓库目录
+- `cloud-functions/api/_auth.generated.js` — 登录校验配置
+- `edgeone.json` — EdgeOne Pages 构建与云函数配置
+- `scripts/build-edgeone.js` — 构建 `dist/` 与预生成导出文件
+- `data/` — 内置看板数据（JSON 为权威数据源）
+- `lib/exports.js` — 构建阶段共用的 Excel 导出逻辑
+- `lib/zip.js` — 轻量 ZIP 打包器
+- `.github/workflows/` — GitHub Actions 校验与部署流程
+
+## 安全
+
+- `auth.json` 含账号密码哈希，已加入 `.gitignore`；发布包不含明文凭据文件，改由 `scripts/auth.default.json` 生成 `_auth.generated.js`。
+- 上传与恢复接口需管理员会话令牌，只读账号返回 403；所有写操作以原子提交方式记录到 GitHub，可追溯提交人、时间与 SHA。

@@ -1,0 +1,12 @@
+{
+  "name": "tongren-yunjucang-dashboard",
+  "buildCommand": "npm run build:edgeone",
+  "installCommand": "npm install",
+  "outputDirectory": "./dist",
+  "nodeVersion": "20.18.0",
+  "cloudFunctions": {
+    "nodejs": {
+      "maxDuration": 60
+    }
+  }
+}

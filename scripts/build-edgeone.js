@@ -1,0 +1,175 @@
+/* 构建 EdgeOne Pages 部署产物。
+   只读取 data/*.json，不修改 看板数据.xlsx / 缺货看板数据.xlsx。
+   输出：
+   - cloud-functions/api/_*.generated.js：按接口拆分的内置数据模块，避免单入口解析全部数据
+   - dist/：可直接用 edgeone pages deploy 上传的静态产物 + cloud-functions */
+const fs = require("node:fs");
+const path = require("node:path");
+const { warningWorkbook, supplierStockSheet } = require("../lib/exports");
+
+const ROOT = path.join(__dirname, "..");
+const DIST = path.join(ROOT, "dist");
+const EXPORTS = path.join(ROOT, "exports");
+const CF_API = path.join(ROOT, "cloud-functions", "api");
+const DATA_FILES = [
+  "seed.json", "seed.js",
+  "store-analysis.json", "store-analysis.js",
+  "shortage.json", "shortage.js",
+  "inventory-analysis.json", "inventory-analysis.js",
+  "supplier-stock-plan.json",
+  "shortage-reasons.json"
+];
+/* 12 个独立上传模块与仓库目录：云函数静态导入 _modules.generated.js，构建时必须生成该文件 */
+const WAREHOUSES = {
+  tongren: "铜仁云聚仓",
+  chongqing: "重庆云聚仓"
+};
+const MODULES = [
+  { key: "abc-analysis", name: "ABC分析", freq: "每日", desc: "门店销售 ABC 分类明细" },
+  { key: "dept-summary", name: "部门汇总", freq: "每日", desc: "门店销售按部门汇总" },
+  { key: "guiyang-stock", name: "贵阳可用库存", freq: "每日", desc: "贵阳仓可用库存明细" },
+  { key: "guiyang-audit", name: "贵阳日期审核淘汰", freq: "每日", desc: "贵阳仓日期审核与淘汰清单" },
+  { key: "store-goods", name: "门店商品汇总", freq: "每日", desc: "门店商品配送与销售汇总" },
+  { key: "store-business-daily", name: "门店-营业日汇总", freq: "每日", desc: "门店营业日维度汇总" },
+  { key: "wholesale-orders", name: "批发订单明细", freq: "每日", desc: "批发订单到货明细" },
+  { key: "region-stock", name: "全区库存查询-商品库存", freq: "每日", desc: "全区库存商品明细" },
+  { key: "goods-summary", name: "商品汇总", freq: "每日", desc: "商品维度进销存汇总" },
+  { key: "order-check", name: "铜仁云聚仓订货数据日常核验", freq: "每日", desc: "铜仁仓订货数据日常核验表" },
+  { key: "store-sales-plan", name: "门店销售计划", freq: "每月", desc: "门店月度销售计划" },
+  { key: "supervisor-areas", name: "督导片区划分对照表", freq: "每月", desc: "督导与片区门店对照关系" }
+];
+
+function readJson(rel) {
+  const file = path.join(ROOT, rel);
+  if (!fs.existsSync(file)) return null;
+  return JSON.parse(fs.readFileSync(file, "utf8"));
+}
+
+function copyFileIfExists(from, to) {
+  if (!fs.existsSync(from)) return false;
+  fs.mkdirSync(path.dirname(to), { recursive: true });
+  fs.copyFileSync(from, to);
+  return true;
+}
+
+function copyDir(from, to) {
+  if (!fs.existsSync(from)) return;
+  fs.mkdirSync(to, { recursive: true });
+  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
+    const src = path.join(from, entry.name);
+    const dst = path.join(to, entry.name);
+    if (entry.isDirectory()) copyDir(src, dst);
+    else fs.copyFileSync(src, dst);
+  }
+}
+
+function jsConst(name, value) {
+  return `/* 构建时自动生成，请勿手工修改 */\nexport const ${name} = ${JSON.stringify(value === undefined ? null : value)};\n`;
+}
+
+function safeFileName(supplier, index) {
+  const base = String(supplier).replace(/[\\/?*\[\]:]/g, "_").slice(0, 40) || "供应商";
+  return `${String(index).padStart(3, "0")}_${base}_2027年1月铜仁云聚仓备货需求表.xlsx`;
+}
+
+function main() {
+  fs.mkdirSync(CF_API, { recursive: true });
+  /* 云函数入口的静态依赖：12 个独立上传模块与仓库目录，必须随构建生成 */
+  fs.writeFileSync(path.join(CF_API, "_modules.generated.js"), [
+    "/* 构建时自动生成，请勿手工修改 */",
+    `export const MODULES = ${JSON.stringify(MODULES, null, 2)};`,
+    `export const WAREHOUSES = ${JSON.stringify(WAREHOUSES, null, 2)};`,
+    ""
+  ].join("\n"), "utf8");
+  fs.rmSync(DIST, { recursive: true, force: true });
+  fs.rmSync(EXPORTS, { recursive: true, force: true });
+  fs.mkdirSync(DIST, { recursive: true });
+  fs.mkdirSync(path.join(EXPORTS, "suppliers"), { recursive: true });
+
+  /* 1) 按接口拆分内置数据模块：每个云函数只加载自己需要的数据，冷启动更快 */
+  const seed = readJson("data/seed.json");
+  const storeAnalysis = readJson("data/store-analysis.json");
+  const shortage = readJson("data/shortage.json");
+  const shortageReasons = readJson("data/shortage-reasons.json") || {};
+  const inventory = readJson("data/inventory-analysis.json");
+  const supplier = readJson("data/supplier-stock-plan.json");
+  if (!seed || !storeAnalysis || !shortage || !inventory || !supplier) {
+    throw new Error("缺少必需的 data/*.json 数据文件");
+  }
+  fs.writeFileSync(path.join(CF_API, "_seed.generated.js"), jsConst("seedData", seed), "utf8");
+  fs.writeFileSync(path.join(CF_API, "_store.generated.js"), jsConst("storeAnalysisData", storeAnalysis), "utf8");
+  fs.writeFileSync(path.join(CF_API, "_shortage.generated.js"), [
+    jsConst("shortageData", shortage),
+    `export const shortageReasons = ${JSON.stringify(shortageReasons)};\n`
+  ].join("\n"), "utf8");
+  fs.writeFileSync(path.join(CF_API, "_inventory.generated.js"), jsConst("inventoryData", inventory), "utf8");
+  fs.writeFileSync(path.join(CF_API, "_supplier.generated.js"), jsConst("supplierStockData", supplier), "utf8");
+  /* 在线版账号鉴权配置：优先 auth.json，否则回退 scripts/auth.default.json（发布包不含明文凭据文件）
+     供云函数校验登录与签发会话令牌；代码更新不影响账号配置。 */
+  const auth = readJson("auth.json") || readJson("scripts/auth.default.json") || { enabled: false, users: [] };
+  fs.writeFileSync(path.join(CF_API, "_auth.generated.js"), jsConst("authConfig", auth), "utf8");
+
+  /* 2) 生成预导出文件与内置导出模块（仅导出云函数加载） */
+  fs.writeFileSync(path.join(EXPORTS, "expiry.xlsx"), warningWorkbook(shortage, "expiry"));
+  fs.writeFileSync(path.join(EXPORTS, "slow.xlsx"), warningWorkbook(shortage, "slow"));
+
+  const bySupplier = new Map();
+  for (const row of supplier.rows || []) {
+    const s = row.supplier || "未分配供应商";
+    if (!bySupplier.has(s)) bySupplier.set(s, []);
+    bySupplier.get(s).push(row);
+  }
+  const files = {};
+  let index = 1;
+  for (const [supplierName, rows] of bySupplier) {
+    const fileName = safeFileName(supplierName, index++);
+    fs.writeFileSync(path.join(EXPORTS, "suppliers", fileName), supplierStockSheet(supplierName, rows, supplier.asOf));
+    files[supplierName] = fileName;
+  }
+  const manifest = {
+    asOf: supplier.asOf || "",
+    basis: supplier.basis || "",
+    count: bySupplier.size,
+    files
+  };
+  fs.writeFileSync(path.join(EXPORTS, "supplier-export-manifest.json"), JSON.stringify(manifest, null, 2) + "\n", "utf8");
+
+  const exportFiles = {};
+  const addExport = (key, file) => { exportFiles[key] = fs.readFileSync(file).toString("base64"); };
+  addExport("expiry.xlsx", path.join(EXPORTS, "expiry.xlsx"));
+  addExport("slow.xlsx", path.join(EXPORTS, "slow.xlsx"));
+  for (const fileName of Object.values(files)) addExport(fileName, path.join(EXPORTS, "suppliers", fileName));
+  fs.writeFileSync(path.join(CF_API, "_exports.generated.js"), [
+    jsConst("exportManifest", manifest),
+    `export const exportFiles = ${JSON.stringify(exportFiles)};\n`
+  ].join("\n"), "utf8");
+
+  /* 3) 复制静态产物（放在生成之后，确保内置模块被一起复制） */
+  for (const name of DATA_FILES) {
+    copyFileIfExists(path.join(ROOT, "data", name), path.join(DIST, "data", name));
+  }
+  copyDir(path.join(ROOT, "cloud-functions"), path.join(DIST, "cloud-functions"));
+  /* 云函数以 ESM 运行，根目录 lib/zip.js 为 CommonJS（server.js 使用）；
+     在 dist 中输出等价的 ESM 版本，确保 import("../../lib/zip.js") 在云端可用。 */
+  const zipSrc = fs.readFileSync(path.join(ROOT, "lib", "zip.js"), "utf8")
+    .replace('const zlib = require("node:zlib");', 'import zlib from "node:zlib";')
+    .replace("module.exports = { zipFiles };", "export { zipFiles };");
+  fs.mkdirSync(path.join(DIST, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(DIST, "lib", "zip.js"), zipSrc, "utf8");
+  copyFileIfExists(path.join(ROOT, "edgeone.json"), path.join(DIST, "edgeone.json"));
+  copyFileIfExists(path.join(ROOT, "package.json"), path.join(DIST, "package.json"));
+  copyFileIfExists(path.join(ROOT, "package-lock.json"), path.join(DIST, "package-lock.json"));
+  fs.copyFileSync(path.join(ROOT, "index.html"), path.join(DIST, "index.html"));
+  copyDir(EXPORTS, path.join(DIST, "exports"));
+  /* 浏览器端 Excel 解析组件（12 模块独立上传用） */
+  const xlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
+  copyFileIfExists(xlsxBrowser, path.join(DIST, "vendor", "xlsx.full.min.js"));
+  /* GitHub 仓库存储初始目录（仅结构占位，真实历史由上传写入 data/store/） */
+  fs.mkdirSync(path.join(DIST, "data", "store"), { recursive: true });
+
+  console.log(`EdgeOne build complete: dist=${DIST}`);
+  console.log(`Split modules: seed/store/shortage/inventory/supplier + exports + auth + modules`);
+  console.log(`Supplier exports: ${bySupplier.size} suppliers, warning exports: 2`);
+}
+
+main();

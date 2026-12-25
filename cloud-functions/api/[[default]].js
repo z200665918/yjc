@@ -1,0 +1,612 @@
+/* EdgeOne Pages Cloud Functions：在线版唯一后端（/api/*）。
+   架构：仅在线版本；数据以 GitHub 仓库为持久存储（上传/历史/倒查均落到仓库 data/store/），
+   看板基础数据由构建时写入 _*.generated.js；不导入 server.js、不使用本地文件系统。
+   注意：本文件是云函数唯一手写源文件，共享逻辑全部内联于此，避免部署打包器无法解析相对路径。 */
+import zlib from "node:zlib";
+import crypto from "node:crypto";
+import { seedData } from "./_seed.generated.js";
+import { authConfig } from "./_auth.generated.js";
+import { MODULES, WAREHOUSES } from "./_modules.generated.js";
+import { createWarehouseData } from "./_warehouse.js";
+
+/* ---------- 共享工具（CORS、gzip 压缩、鉴权） ---------- */
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Expose-Headers": "Content-Disposition"
+};
+const JSON_HEADERS = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store",
+  "Vary": "Accept-Encoding",
+  ...CORS
+};
+const COOKIE = "dashboard_session";
+const SESSION_MAX_AGE = 43200; /* 12 小时 */
+const USERS = (authConfig && authConfig.users) || [];
+const AUTH_ENABLED = !!(authConfig && authConfig.enabled && USERS.length);
+/* 签名密钥：优先环境变量 AUTH_SECRET，否则由账号哈希派生（保证多实例冷启动一致） */
+const AUTH_SECRET = process.env.AUTH_SECRET || crypto.createHash("sha256")
+  .update("yjc-dashboard|" + USERS.map(u => `${u.username}:${u.passwordHash}`).join("|")).digest("hex");
+
+function stamp() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+function fileStamp() {
+  const d = new Date(Date.now() + 8 * 3600 * 1000);
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
+}
+function acceptGzip(request) {
+  const ae = String((request && request.headers && request.headers.get("accept-encoding")) || "");
+  return /(^|,)\s*gzip\s*(,|$)/i.test(ae);
+}
+function respond(buffer, status, extraHeaders, request) {
+  const headers = { ...extraHeaders, "Cache-Control": "no-store", ...CORS };
+  if (buffer.length > 2048 && acceptGzip(request)) {
+    const gz = zlib.gzipSync(buffer, { level: 6 });
+    return new Response(new Uint8Array(gz), {
+      status,
+      headers: { ...headers, "Content-Encoding": "gzip", "Content-Length": String(gz.length) }
+    });
+  }
+  return new Response(new Uint8Array(buffer), {
+    status,
+    headers: { ...headers, "Content-Length": String(buffer.length) }
+  });
+}
+function json(body, status = 200, request, extraHeaders) {
+  return respond(Buffer.from(JSON.stringify(body), "utf8"), status, { ...JSON_HEADERS, ...(extraHeaders || {}) }, request);
+}
+function binary(buffer, contentType, filename, request) {
+  const b = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
+  const ext = contentType.includes("zip") ? ".zip" : ".xlsx";
+  return new Response(new Uint8Array(b), {
+    status: 200,
+    headers: {
+      ...CORS,
+      "Cache-Control": "no-store",
+      "Content-Type": contentType,
+      "Vary": "Accept-Encoding",
+      "Content-Disposition": `attachment; filename="download${ext}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "Content-Length": String(b.length)
+    }
+  });
+}
+
+/* ---------- 登录与无状态会话（HMAC 签名令牌 + HttpOnly Cookie） ---------- */
+function hashPassword(salt, password) {
+  return crypto.createHash("sha256").update(String(salt || "") + String(password || "")).digest("hex");
+}
+function publicUser(u) {
+  return { username: u.username, role: u.role || "viewer", displayName: u.displayName || u.username };
+}
+function verifyUser(username, password) {
+  const user = USERS.find(u => u.username === username && hashPassword(u.salt, password) === u.passwordHash);
+  return user ? publicUser(user) : null;
+}
+function signToken(user) {
+  const payload = Buffer.from(JSON.stringify({
+    username: user.username, role: user.role, displayName: user.displayName,
+    exp: Date.now() + SESSION_MAX_AGE * 1000
+  })).toString("base64url");
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+function verifyToken(token) {
+  if (!token) return null;
+  const parts = String(token).split(".");
+  if (parts.length !== 2) return null;
+  const sig = crypto.createHmac("sha256", AUTH_SECRET).update(parts[0]).digest("base64url");
+  const a = Buffer.from(sig), b = Buffer.from(parts[1]);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (!payload.username || !payload.exp || payload.exp < Date.now()) return null;
+    return { username: payload.username, role: payload.role || "viewer", displayName: payload.displayName || payload.username };
+  } catch (_) { return null; }
+}
+function tokenFrom(request) {
+  const cookie = String((request && request.headers && request.headers.get("cookie")) || "");
+  const m = cookie.match(/(?:^|;\s*)dashboard_session=([^;]+)/);
+  if (m) return m[1];
+  const auth = String((request && request.headers && request.headers.get("authorization")) || "");
+  const bm = auth.match(/^Bearer\s+(.+)$/i);
+  return bm ? bm[1] : "";
+}
+function currentUser(request) {
+  if (!AUTH_ENABLED) return { username: "online", role: "admin", displayName: "在线用户" };
+  return verifyToken(tokenFrom(request));
+}
+function requireUser(request) {
+  return currentUser(request);
+}
+function requireAdmin(request) {
+  const user = currentUser(request);
+  return user && user.role === "admin" ? user : null;
+}
+function sessionCookie(token, request, maxAge = SESSION_MAX_AGE) {
+  const proto = String((request && request.headers && request.headers.get("x-forwarded-proto")) || "https");
+  const secure = proto === "https" ? "; Secure" : "";
+  return `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
+}
+
+/* ---------- GitHub 仓库存储（Git Data API：单次上传=一次原子提交） ---------- */
+const GH_TOKEN = process.env.GITHUB_TOKEN || "";
+const GH_REPO = process.env.GITHUB_REPO || "z200665918/YJC";
+const GH_BRANCH = process.env.GITHUB_BRANCH || "main";
+const STORE_PREFIX = "data/store";
+const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; /* 单模块解析后 JSON 上限 32MB */
+/* 轻量 manifest 读缓存：减少打开上传面板时的 GitHub 往返；写入时立即失效 */
+const MANIFEST_TTL_MS = 8000;
+const manifestCache = new Map();
+
+function ghHeaders() {
+  return {
+    "Authorization": `Bearer ${GH_TOKEN}`,
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "Content-Type": "application/json",
+    "User-Agent": "yjc-dashboard-online"
+  };
+}
+async function ghFetch(path, options = {}) {
+  if (!GH_TOKEN) throw new Error("云端尚未配置 GITHUB_TOKEN，无法写入仓库存储，请在 EdgeOne 环境变量中配置后重试");
+  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/${path}`, {
+    ...options, headers: { ...ghHeaders(), ...(options.headers || {}) }
+  });
+  if (r.status === 404) return null;
+  const text = await r.text();
+  let body = null;
+  try { body = text ? JSON.parse(text) : null; } catch (_) { body = text; }
+  if (!r.ok) throw new Error(`GitHub API ${r.status}: ${(body && body.message) || text || "请求失败"}`);
+  return body;
+}
+async function ghGetFile(path) {
+  const body = await ghFetch(`contents/${path}?ref=${encodeURIComponent(GH_BRANCH)}`);
+  if (!body || !body.content) return null;
+  return JSON.parse(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8"));
+}
+/* 一次原子提交：创建若干 blob → 基于当前 HEAD tree 生成新 tree → commit → 更新分支引用 */
+async function ghCommit(files, message) {
+  const ref = await ghFetch(`git/ref/heads/${encodeURIComponent(GH_BRANCH)}`);
+  if (!ref || !ref.object || !ref.object.sha) throw new Error("无法读取仓库分支引用");
+  const headSha = ref.object.sha;
+  const headCommit = await ghFetch(`git/commits/${headSha}`);
+  const baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
+  const tree = [];
+  for (const f of files) {
+    const blob = await ghFetch("git/blobs", {
+      method: "POST",
+      body: JSON.stringify({ content: Buffer.from(f.content, "utf8").toString("base64"), encoding: "base64" })
+    });
+    tree.push({ path: f.path, mode: "100644", type: "blob", sha: blob.sha });
+  }
+  const newTree = await ghFetch("git/trees", { method: "POST", body: JSON.stringify({ base_tree: baseTree, tree }) });
+  const commit = await ghFetch("git/commits", {
+    method: "POST", body: JSON.stringify({ message, tree: newTree.sha, parents: [headSha] })
+  });
+  await ghFetch(`git/refs/heads/${encodeURIComponent(GH_BRANCH)}`, {
+    method: "PATCH", body: JSON.stringify({ sha: commit.sha })
+  });
+  return commit.sha;
+}
+const VALID_WH = new Set(Object.keys(WAREHOUSES));
+const MODULE_BY_KEY = new Map(MODULES.map(m => [m.key, m]));
+function manifestPath(wh) { return `${STORE_PREFIX}/${wh}/manifest.json`; }
+function snapshotPath(wh, key, ts) { return `${STORE_PREFIX}/${wh}/${key}/${ts}.json`; }
+function blankManifest(wh) {
+  return { warehouse: wh, name: WAREHOUSES[wh], createdAt: stamp(), updatedAt: "", modules: {} };
+}
+function normalizeWarehouse(v) {
+  const wh = String(v || "tongren").trim();
+  if (!VALID_WH.has(wh)) throw new Error("无效的仓库标识");
+  return wh;
+}
+function normalizeModule(v) {
+  const key = String(v || "").trim();
+  if (!MODULE_BY_KEY.has(key)) throw new Error("未知的数据模块");
+  return key;
+}
+async function loadManifest(wh) {
+  const cached = manifestCache.get(wh);
+  if (cached && Date.now() - cached.at < MANIFEST_TTL_MS) return cached.data;
+  const m = await ghGetFile(manifestPath(wh));
+  const result = m && m.modules ? m : blankManifest(wh);
+  manifestCache.set(wh, { at: Date.now(), data: result });
+  return result;
+}
+function invalidateManifest(wh) { manifestCache.delete(wh); }
+
+/* 按仓库读取 data/store/<warehouse>/ 下的上传模块并合成看板数据；
+   该仓库未上传所需模块时回退内置基础数据，保证页面始终可访问。 */
+const warehouseData = createWarehouseData({ ghGetFile, zipFiles });
+async function warehouseDataset(wh, kind, base) {
+  const keys = kind === "store-analysis"
+    ? [...new Set([...warehouseData.MODULE_OF["store-analysis"], ...warehouseData.MODULE_OF["dashboard"], ...warehouseData.MODULE_OF["inventory-analysis"]])]
+    : (warehouseData.MODULE_OF[kind] || []);
+  let bundle;
+  try { bundle = await warehouseData.loadBundle(wh, keys); }
+  catch (e) { return { data: base, meta: { warehouse: wh, source: "builtin", error: e.message } }; }
+  const meta = { ...warehouseData.info(bundle, kind), derived: false };
+  if (!bundle.hasUploads) return { data: base, meta };
+  let derived = null;
+  try {
+    if (kind === "dashboard") derived = warehouseData.buildDashboard(bundle, base);
+    else if (kind === "supplier-stock") derived = warehouseData.buildSupplierStock(bundle, base);
+    else if (kind === "inventory-analysis") derived = warehouseData.buildInventory(bundle, base);
+    else if (kind === "shortage") derived = warehouseData.buildShortage(bundle, base);
+    else if (kind === "store-analysis") {
+      const { inventoryData } = await import("./_inventory.generated.js");
+      const dash = warehouseData.buildDashboard(bundle, seedData) || seedData;
+      const inv = warehouseData.buildInventory(bundle, inventoryData) || inventoryData;
+      derived = warehouseData.buildStoreAnalysis(bundle, base, dash, inv);
+    }
+  } catch (e) {
+    console.error("warehouse dataset derive failed:", wh, kind, e);
+  }
+  meta.derived = !!derived;
+  return { data: derived || base, meta };
+}
+function warehouseOf(request) {
+  const url = new URL((request && request.url) || "https://edgeone.local", "https://edgeone.local");
+  return normalizeWarehouse(url.searchParams.get("warehouse"));
+}
+
+/* ---------- 轻量 ZIP 打包器（内联于此，避免跨目录 import 在部署打包时无法解析） ---------- */
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipFiles(files) {
+  const chunks = [], central = [];
+  const now = new Date();
+  const dosTime = ((now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1)) & 0xFFFF;
+  const dosDate = (((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate()) & 0xFFFF;
+  let offset = 0;
+  for (const f of files) {
+    const nameBuf = Buffer.from(f.name, "utf8");
+    const flag = 0x0800, method = 8;
+    const comp = zlib.deflateRawSync(f.data, { level: 6 });
+    const crc = crc32(f.data);
+    const lh = Buffer.alloc(30);
+    lh.writeUInt32LE(0x04034b50, 0);
+    lh.writeUInt16LE(20, 4); lh.writeUInt16LE(flag, 6); lh.writeUInt16LE(method, 8);
+    lh.writeUInt16LE(dosTime, 10); lh.writeUInt16LE(dosDate, 12);
+    lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(comp.length, 18); lh.writeUInt32LE(f.data.length, 22);
+    lh.writeUInt16LE(nameBuf.length, 26); lh.writeUInt16LE(0, 28);
+    chunks.push(lh, nameBuf, comp);
+    const ch = Buffer.alloc(46);
+    ch.writeUInt32LE(0x02014b50, 0);
+    ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(flag, 8); ch.writeUInt16LE(method, 10);
+    ch.writeUInt16LE(dosTime, 12); ch.writeUInt16LE(dosDate, 14);
+    ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(comp.length, 20); ch.writeUInt32LE(f.data.length, 24);
+    ch.writeUInt16LE(nameBuf.length, 28); ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32);
+    ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38);
+    ch.writeUInt32LE(offset, 42);
+    central.push(ch, nameBuf);
+    offset += lh.length + nameBuf.length + comp.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4); eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(files.length, 8); eocd.writeUInt16LE(files.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12); eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...chunks, centralBuf, eocd]);
+}
+
+function requireData(value, name) {
+  if (!value) throw new Error(`云端缺少内置数据：${name}`);
+  return value;
+}
+function querySuppliers(url) {
+  return url.searchParams.getAll("suppliers")
+    .flatMap(s => s.split(","))
+    .map(s => s.trim())
+    .filter(Boolean);
+}
+
+/* ---------- 原有只读数据接口 ---------- */
+async function handleShortage(request) {
+  const { shortageData, shortageReasons } = await import("./_shortage.generated.js");
+  const wh = warehouseOf(request);
+  const { data, meta } = await warehouseDataset(wh, "shortage", requireData(shortageData, "shortage.json"));
+  const result = JSON.parse(JSON.stringify(data));
+  const d = result.currentDate || result.date || "";
+  if (Array.isArray(result.shortageList)) {
+    result.shortageList = result.shortageList.map(r => ({
+      ...r,
+      reason: (shortageReasons || {})[`${d}|${r.code}`] || r.reason || ""
+    }));
+  }
+  return json({ ok: true, data: result, ...meta }, 200, request);
+}
+async function handleSupplierExport(url, request) {
+  const { exportManifest, exportFiles, supplierStockData } = await import("./_exports.generated.js").then(async m => ({
+    ...m, ...(await import("./_supplier.generated.js"))
+  }));
+  const manifest = requireData(exportManifest, "supplier-export-manifest.json");
+  const wanted = querySuppliers(url);
+  const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+  const wn = WAREHOUSES[wh] || WAREHOUSES.tongren;
+  /* 当前仓库上传了核验表时，直接按该仓库供货数据生成导出文件 */
+  const bundle = await warehouseData.loadBundle(wh, ["order-check"]);
+  let files = [], asOf = manifest.asOf || "当日", basis = manifest.basis || "", count = 0;
+  if (bundle.hasUploads) {
+    const sup = warehouseData.buildSupplierStock(bundle, supplierStockData) || supplierStockData;
+    const gen = warehouseData.warehouseSupplierExport(bundle, sup, wanted);
+    files = gen.files; asOf = gen.asOf || asOf; basis = gen.basis || basis; count = gen.count;
+  } else {
+    const entries = Object.entries(manifest.files || {});
+    const selected = wanted.length ? entries.filter(([supplier]) => wanted.includes(supplier)) : entries;
+    files = selected.map(([supplier, fileName]) => {
+      const b64 = exportFiles[fileName];
+      if (!b64) throw new Error(`云端缺少导出文件：${fileName}（${supplier}）`);
+      return { name: fileName, data: Buffer.from(b64, "base64") };
+    });
+    count = selected.length;
+  }
+  const readme = [
+    `供应商2027年1月${wn}备货需求表 - 导出说明`,
+    "",
+    `数据日期：${asOf}`,
+    `供应商数量：${count}`,
+    "",
+    "口径说明：" + basis,
+    "文件命名：每个供应商对应一个独立的 Excel 文件，文件名含供应商名称。",
+    "月计划需求量≤0 的商品已默认删除，不纳入备货需求表。"
+  ].join("\n");
+  files.push({ name: "导出说明.txt", data: Buffer.from(readme, "utf8") });
+  const buffer = zipFiles(files);
+  const name = `供应商2027年1月${wn}备货需求表_${count}家_${asOf}.zip`;
+  return binary(buffer, "application/zip", name, request);
+}
+async function handleWarningExport(type, request) {
+  const { exportFiles } = await import("./_exports.generated.js");
+  const url = urlOf(request);
+  const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+  const bundle = await warehouseData.loadBundle(wh, ["order-check"]);
+  if (bundle.hasUploads) {
+    const { shortageData } = await import("./_shortage.generated.js");
+    const sh = warehouseData.buildShortage(bundle, shortageData);
+    if (sh) {
+      const data = warehouseData.warehouseWarningExport(sh, type);
+      const filename = `${type === "expiry" ? "临期商品预警" : "滞销商品预警"}_${sh.currentDate || sh.date || "当日"}.xlsx`;
+      return binary(data, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename, request);
+    }
+  }
+  const b64 = exportFiles[`${type}.xlsx`];
+  if (!b64) throw new Error(`云端缺少导出文件：${type}.xlsx`);
+  const filename = `${type === "expiry" ? "临期商品预警" : "滞销商品预警"}_${(seedData || {}).date || (seedData || {}).asOf || "当日"}.xlsx`;
+  return binary(Buffer.from(b64, "base64"), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename, request);
+}
+function urlOf(request) {
+  return new URL((request && request.url) || "https://edgeone.local", "https://edgeone.local");
+}
+
+/* ---------- 在线版：12 模块独立上传 / 历史自动保存 / 数据倒查 ---------- */
+async function handleModules(url, request) {
+  const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+  let manifest, warning = "";
+  try {
+    manifest = await loadManifest(wh);
+  } catch (e) {
+    /* 存储未配置或短暂不可用时仍返回模块目录，避免面板整体加载失败 */
+    manifest = blankManifest(wh);
+    warning = e.message || "云端存储暂不可用";
+  }
+  const list = MODULES.map(m => {
+    const state = manifest.modules[m.key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    return {
+      ...m,
+      name: wh === "tongren" ? m.name : String(m.name).replace(/铜仁云聚仓/g, WAREHOUSES[wh]),
+      uploaded: !!state.current,
+      current: state.current || null,
+      historyCount: history.length
+    };
+  });
+  return json({ ok: true, warehouse: wh, warehouseName: WAREHOUSES[wh], updatedAt: manifest.updatedAt,
+    source: list.some(m => m.uploaded) ? "uploaded" : "builtin",
+    warning, storage: GH_TOKEN ? "github" : "unconfigured", modules: list }, 200, request);
+}
+async function handleHistory(url, request) {
+  const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+  const key = normalizeModule(url.searchParams.get("module"));
+  let manifest, warning = "";
+  try {
+    manifest = await loadManifest(wh);
+  } catch (e) {
+    manifest = blankManifest(wh);
+    warning = e.message || "云端存储暂不可用";
+  }
+  const state = manifest.modules[key] || { current: null, history: [] };
+  return json({
+    ok: true, warehouse: wh, module: key,
+    moduleName: MODULE_BY_KEY.get(key).name,
+    current: state.current || null, warning,
+    history: Array.isArray(state.history) ? state.history.slice().reverse() : []
+  }, 200, request);
+}
+async function handleSnapshot(url, request) {
+  const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+  const key = normalizeModule(url.searchParams.get("module"));
+  const ts = String(url.searchParams.get("ts") || "").trim();
+  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw new Error("无效的历史版本标识");
+  const snapshot = await ghGetFile(snapshotPath(wh, key, ts));
+  if (!snapshot) throw new Error("未找到该历史版本");
+  return json({ ok: true, warehouse: wh, module: key, ts, snapshot }, 200, request);
+}
+async function handleUpload(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有上传权限，请使用管理员账号" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
+  const wh = normalizeWarehouse(body.warehouse);
+  const key = normalizeModule(body.module);
+  const sheets = body.sheets;
+  if (!sheets || typeof sheets !== "object" || Array.isArray(sheets)) {
+    return json({ ok: false, error: "缺少解析后的工作表数据" }, 400, request);
+  }
+  const payloadStr = JSON.stringify({ sheets });
+  if (Buffer.byteLength(payloadStr, "utf8") > MAX_UPLOAD_BYTES) {
+    return json({ ok: false, error: "模块数据超过 32MB 上限，请精简后上传" }, 413, request);
+  }
+  const manifest = await loadManifest(wh);
+  invalidateManifest(wh);
+  let ts = fileStamp();
+  const existing = (manifest.modules[key] && manifest.modules[key].history) || [];
+  if (existing.some(h => h.ts === ts)) ts = `${ts}_${existing.length + 1}`;
+  const filename = String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160);
+  const meta = {
+    ts, filename,
+    uploadedAt: stamp(),
+    uploadedBy: user.username,
+    commitSha: "",
+    sheetNames: Object.keys(sheets),
+    rowCount: Object.values(sheets).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
+  };
+  const snapshot = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets };
+  const state = manifest.modules[key] || { current: null, history: [] };
+  const history = (Array.isArray(state.history) ? state.history : []).concat([meta]).slice(-60);
+  manifest.modules[key] = { current: meta, history };
+  manifest.updatedAt = stamp();
+  const commitSha = await ghCommit([
+    { path: snapshotPath(wh, key, ts), content: JSON.stringify(snapshot) },
+    { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" }
+  ], `[dashboard] ${WAREHOUSES[wh]} 上传 ${MODULE_BY_KEY.get(key).name} (${ts})`);
+  meta.commitSha = commitSha;
+  manifest.modules[key].current = meta;
+  manifest.modules[key].history[manifest.modules[key].history.length - 1] = meta;
+  return json({
+    ok: true, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name,
+    ts, filename, rowCount: meta.rowCount, commitSha, uploadedAt: meta.uploadedAt,
+    message: `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`
+  }, 200, request);
+}
+async function handleRestore(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有恢复权限" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
+  const wh = normalizeWarehouse(body.warehouse);
+  const key = normalizeModule(body.module);
+  const ts = String(body.ts || "").trim();
+  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw new Error("无效的历史版本标识");
+  const snap = await ghGetFile(snapshotPath(wh, key, ts));
+  if (!snap) throw new Error("未找到该历史版本");
+  const manifest = await loadManifest(wh);
+  invalidateManifest(wh);
+  let newTs = fileStamp();
+  const state = manifest.modules[key] || { current: null, history: [] };
+  const history = Array.isArray(state.history) ? state.history : [];
+  if (history.some(h => h.ts === newTs)) newTs = `${newTs}_${history.length + 1}`;
+  const meta = {
+    ts: newTs, filename: `恢复自 ${ts}_${snap.filename || ""}`,
+    uploadedAt: stamp(), uploadedBy: user.username, commitSha: "",
+    restoredFrom: ts, sheetNames: snap.sheetNames || [],
+    rowCount: snap.rowCount || 0
+  };
+  const newSnap = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets: snap.sheets };
+  const nextHistory = history.concat([meta]).slice(-60);
+  manifest.modules[key] = { current: meta, history: nextHistory };
+  manifest.updatedAt = stamp();
+  const commitSha = await ghCommit([
+    { path: snapshotPath(wh, key, newTs), content: JSON.stringify(newSnap) },
+    { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" }
+  ], `[dashboard] ${WAREHOUSES[wh]} 倒查恢复 ${MODULE_BY_KEY.get(key).name} ← ${ts}`);
+  meta.commitSha = commitSha;
+  manifest.modules[key].current = meta;
+  manifest.modules[key].history[manifest.modules[key].history.length - 1] = meta;
+  return json({
+    ok: true, warehouse: wh, module: key, ts: newTs, restoredFrom: ts, commitSha,
+    message: `已将【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】恢复到 ${ts} 版本，原历史记录保留`
+  }, 200, request);
+}
+
+export default async function onRequest(context) {
+  const { request } = context || {};
+  const url = new URL(request.url, "https://edgeone.local");
+  const pathname = url.pathname;
+  const method = String(request.method || "GET").toUpperCase();
+
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+  try {
+    if (pathname === "/api/health") {
+      return json({
+        ok: true, time: stamp(), source: "EdgeOne 在线版（GitHub 仓库存储）",
+        runtime: "edgeone-node", dataDate: (seedData || {}).updatedAt || "",
+        storage: GH_TOKEN ? "github" : "unconfigured"
+      }, 200, request);
+    }
+    if (pathname === "/api/session") {
+      const user = currentUser(request);
+      return json({ ok: true, authRequired: AUTH_ENABLED, user }, 200, request);
+    }
+    if (pathname === "/api/login" && method === "POST") {
+      let body;
+      try { body = await request.json(); } catch (_) { body = {}; }
+      const user = verifyUser(String(body.username || "").trim(), String(body.password || ""));
+      if (!user) return json({ ok: false, error: "账号或密码不正确" }, 401, request);
+      const token = signToken(user);
+      return json({ ok: true, user, token }, 200, request, { "Set-Cookie": sessionCookie(token, request) });
+    }
+    if (pathname === "/api/logout" && method === "POST") {
+      return json({ ok: true }, 200, request, { "Set-Cookie": sessionCookie("", request, 0) });
+    }
+    if (pathname === "/api/modules" && method === "GET") return await handleModules(url, request);
+    if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
+    if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);
+    if (pathname === "/api/upload" && method === "POST") return await handleUpload(request);
+    if (pathname === "/api/restore" && method === "POST") return await handleRestore(request);
+
+    if (pathname === "/api/dashboard") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const { data, meta } = await warehouseDataset(wh, "dashboard", requireData(seedData, "seed.json"));
+      return json({ ok: true, data, ...meta }, 200, request);
+    }
+    if (pathname === "/api/store-analysis") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const { storeAnalysisData } = await import("./_store.generated.js");
+      const { data, meta } = await warehouseDataset(wh, "store-analysis", requireData(storeAnalysisData, "store-analysis.json"));
+      return json({ ok: true, data, ...meta }, 200, request);
+    }
+    if (pathname === "/api/shortage") return await handleShortage(request);
+    if (pathname === "/api/inventory-analysis") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const { inventoryData } = await import("./_inventory.generated.js");
+      const { data, meta } = await warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json"));
+      return json({ ok: true, data, ...meta }, 200, request);
+    }
+    if (pathname === "/api/supplier-stock") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const { supplierStockData } = await import("./_supplier.generated.js");
+      const { data, meta } = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"));
+      return json({ ok: true, data, ...meta }, 200, request);
+    }
+    if (pathname === "/api/export-supplier-stock") return await handleSupplierExport(url, request);
+
+    const warningMatch = pathname.match(/^\/api\/export-warning\/(expiry|slow)$/);
+    if (warningMatch) return await handleWarningExport(warningMatch[1], request);
+
+    return json({ ok: false, error: "Not Found" }, 404, request);
+  } catch (e) {
+    return json({ ok: false, error: e.message || "云端接口异常" }, 500, request);
+  }
+}
