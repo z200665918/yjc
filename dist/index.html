@@ -117,8 +117,9 @@ h1{font-size:27px;letter-spacing:2px;font-weight:700;background:linear-gradient(
 .dcDateBadge.today{background:rgba(79,157,105,.18);color:var(--green);border-color:rgba(79,157,105,.5)}
 .dcDateBadge.stale{background:rgba(223,174,79,.14);color:var(--amber);border-color:rgba(223,174,79,.45)}
 .dcDateBadge.none{background:rgba(201,106,90,.12);color:var(--red);border-color:rgba(201,106,90,.4)}
-.dcCard .dcBtns{display:flex;gap:7px;align-items:center}
-.dcFile{flex:1;min-width:0;font-size:11px;color:var(--txt3)}
+.dcCard .dcBtns{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.dcBtn{flex:0 0 auto}
+.dcFile{flex:1 1 120px;min-width:110px;font-size:11px;color:var(--txt3)}
 .dcFile::file-selector-button{padding:5px 9px;margin-right:7px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--txt2);cursor:pointer;font-family:inherit;font-size:11px}
 .dcBtn{padding:6px 11px;border:0;border-radius:7px;background:linear-gradient(135deg,var(--green),var(--amber));color:#2f4030;font-family:inherit;font-size:11.5px;font-weight:700;cursor:pointer;white-space:nowrap}
 .dcBtn:disabled{opacity:.45;cursor:not-allowed}
@@ -558,7 +559,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
       <button type="button" class="whBtn" data-wh="chongqing">重庆云聚仓</button>
     </div>
     <div class="adminTools" id="adminTools">
-      <button type="button" class="importBtn" id="dataCenterBtn" title="按 12 个独立模块上传并管理历史版本">数据上传与历史</button>
+      <button type="button" class="importBtn" id="dataCenterBtn" title="按 13 个独立模块上传并管理历史版本">数据上传与历史</button>
     </div>
     <div class="userBox" id="userBox" style="display:none"><span id="userName"></span><button type="button" id="btnPerm" title="查看权限">权限</button><button type="button" id="btnLogout">退出</button></div>
     <div class="d mono" id="cDate">--</div>
@@ -608,7 +609,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
     <label>密码<input id="loginPass" type="password" autocomplete="current-password"></label>
     <div class="err" id="loginErr"></div>
     <button type="submit">登录</button>
-    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 12 个源文件独立更新、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看与导出）</div>
+    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 13 个源文件独立更新、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看与导出）</div>
   </form>
 </div>
 <div class="loginOverlay" id="warehouseOverlay">
@@ -664,7 +665,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
       <h3>在线数据上传与历史倒查</h3>
       <button type="button" class="ghost" id="dcClose" style="padding:6px 12px">关闭</button>
     </div>
-    <div class="tip">12 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
+    <div class="tip">13 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
     <div class="dcWhBar" id="dcWhBar">当前仓库：<b id="dcWhName">铜仁云聚仓</b> · 铜仁与重庆数据独立存放、互不干扰</div>
     <div class="dcTabs">
       <button type="button" class="dcTab on" data-dctab="upload">模块上传</button>
@@ -673,7 +674,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
     <div id="dcUploadPane">
       <div class="dcStatusBar" id="dcStatusBar">正在加载模块状态…</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-        <div style="font-size:11.5px;color:var(--txt3)">每日更新（10 项）</div>
+        <div style="font-size:11.5px;color:var(--txt3)">每日更新（11 项）</div>
         <button type="button" class="dcBtn ghostBtn" id="dcDownloadAllTpl" style="padding:5px 11px">下载全部模板</button>
       </div>
       <div class="dcGrid" id="dcDailyGrid"></div>
@@ -863,7 +864,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
 
 <div class="foot">
   口径说明：<code>时间进度 = 已过工作日权重 ÷ 周期工作日权重</code>（周末 0 权重，故周末当天进度条不前进）；<code>应完成进度 = 已过期间计划 ÷ 全周期计划</code>；<code>累计达成率 = 累计实际 ÷ 累计计划</code>；<code>追赶差 = 累计达成率 − 应完成进度</code>（单位 pp，正值＝跑在时间前面）；周期明细状态：按日达成率判断，日达成率 ≥ 100% 显示「已达成」，否则显示「未达成」。<br>  三条进度条口径不同，勿直接横向比较长度：时间条回答"周期走完多少"，应完成条回答"按排布该做完多少"，实际条回答"全周期计划已拿下多少"；判断快慢只看 <b>追赶差</b> 与仪表盘橙线。<br>
-  所有数据均标注为<strong>截止到前一日 24:00</strong> 的数据，门店与品类均按<strong>累计达成率</strong>口径计算。本系统为<strong>纯在线部署版本</strong>，数据以 GitHub 仓库为持久存储：管理员在「数据上传与历史」中按 12 个源文件独立上传、独立更新（每日 10 项：ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、订货数据日常核验；每月 2 项：门店销售计划、督导片区划分对照表）。每次上传自动保存带时间戳的历史版本并存于 <code>data/store/&lt;仓库&gt;/</code>，代码更新部署不影响历史数据，可随时倒查与恢复；各仓库数据独立存放、互不干扰。
+  所有数据均标注为<strong>截止到前一日 24:00</strong> 的数据，门店与品类均按<strong>累计达成率</strong>口径计算。本系统为<strong>纯在线部署版本</strong>，数据以 GitHub 仓库为持久存储：管理员在「数据上传与历史」中按 13 个源文件独立上传、独立更新（每日 11 项：ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、订货数据日常核验、安得预警；每月 2 项：门店销售计划、督导片区划分对照表）。每次上传自动保存带时间戳的历史版本并存于 <code>data/store/&lt;仓库&gt;/</code>，代码更新部署不影响历史数据，可随时倒查与恢复；各仓库数据独立存放、互不干扰。
 </div>
 
 </div>
@@ -872,7 +873,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
   <div class="card shortCard" style="margin-bottom:16px">
     <div class="listHead" style="justify-content:space-between">
       <div><h3 style="margin:0"><i></i><span id="whShortageTitle">铜仁云聚仓缺货情况</span></h3><div class="sub" id="whShortageSub">主仓品类缺货与贵阳品类缺货左右对比 · A 类缺货商品清单</div></div>
-      <span class="hint" id="shortImportHint" style="font-size:11.5px">数据更新请在页面右上角使用「数据上传与历史」按 12 个源文件独立上传</span>
+      <span class="hint" id="shortImportHint" style="font-size:11.5px">数据更新请在页面右上角使用「数据上传与历史」按 13 个源文件独立上传</span>
     </div>
   </div>
   <div class="shDayStatus" id="shDayStatus">当前显示：--</div>
@@ -1341,7 +1342,7 @@ function applyWarehouseUI(){
 }
 /* 权限管理模块：明确角色能力矩阵 */
 const PERM_MATRIX = {
-  admin:   { label:"管理员", allow:["查看全部看板", "导出报表", "12 个源文件独立上传更新", "历史版本倒查与恢复", "切换仓库看板"] },
+  admin:   { label:"管理员", allow:["查看全部看板", "导出报表", "13 个源文件独立上传更新", "历史版本倒查与恢复", "切换仓库看板"] },
   viewer:  { label:"只读用户", allow:["查看全部看板", "导出报表", "查看历史版本记录", "切换仓库看板"], deny:["上传更新数据", "恢复历史版本", "编辑单元格"] }
 };
 function showPermModal(){
@@ -1352,7 +1353,7 @@ function showPermModal(){
     : `当前未登录 · 默认角色：${p.label}`;
   $("#permBody").innerHTML =
     `<div><b>账号权限说明</b></div>` +
-    `<div><code>yjccg</code>：管理员，可上传 12 个源文件独立更新、倒查并恢复历史版本</div>` +
+    `<div><code>yjccg</code>：管理员，可上传 13 个源文件独立更新、倒查并恢复历史版本</div>` +
     `<div><code>yjc</code>：只读用户，仅可查看与导出，不能上传或恢复</div>` +
     `<div style="margin-top:8px"><b>当前角色可用能力</b></div>` +
     p.allow.map(x=>`<div>✓ ${esc(x)}</div>`).join("") +
@@ -1988,7 +1989,7 @@ function invRender(){
 const heavyPromises = {};
 function updateShortageTabLabel(){
   const shTab = $("#shortageListTab");
-  if(shTab && SHORTAGE) shTab.textContent = `${SHORTAGE.currentDate || SHORTAGE.date || ""}缺货清单`;
+  if(shTab) shTab.textContent = `${shTodayMd()}缺货清单`;
 }
 function renderActivePanel(){
   const active = $("#mainTabs .tabBtn.on")?.dataset.panel;
@@ -2509,8 +2510,16 @@ const SH_LIST_FILTERS = [
 const shListFilterState = {};
 let shListBuilt = false, shListDirty = true;
 
+/* 仅显示北京时间当日缺货清单；当日数据未更新时返回空数组 */
+function shListTodayRows(){
+  const day = shCurrentDay();
+  if(!day) return [];
+  const ymd = beijingYmd(0), md = shTodayMd();
+  return (Array.isArray(day.shortageList) ? day.shortageList : [])
+    .filter(r => !r.statDate || String(r.statDate) === ymd || String(r.statDate) === md);
+}
 function shListRows(){
-  const all = (SHORTAGE && SHORTAGE.shortageList) || [];
+  const all = shListTodayRows();
   const active = SH_LIST_FILTERS.filter(f=>{
     const v = shListFilterState[f.key];
     return v !== undefined && v !== null && String(v).trim() !== "";
@@ -2539,7 +2548,7 @@ function shListRows(){
 
 function shListBuildFilters(){
   const box = $("#shListFilters"); if(!box || shListBuilt) return;
-  const all = (SHORTAGE && SHORTAGE.shortageList) || [];
+  const all = shListTodayRows();
   const uniq = key => [...new Set(all.map(r=>String(r[key] === undefined || r[key] === null ? "" : r[key])).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh-CN",{numeric:true}));
   let html = "";
   for(const f of SH_LIST_FILTERS){
@@ -2564,16 +2573,23 @@ function shListBuildFilters(){
 
 function renderShortageList(){
   if(!SHORTAGE || !$("#shListTbl")) return;
-  const d = SHORTAGE.currentDate || SHORTAGE.date || "";
-  const tab = $("#shortageListTab"); if(tab) tab.textContent = `${d}缺货清单`;
-  const title = $("#shListTitle"); if(title) title.textContent = `${d}缺货清单`;
-  const sub = $("#shListSub"); if(sub) sub.textContent = `数据日期 ${d} · 共 ${(SHORTAGE.shortageList || []).length} 行 · 到货时间：日期审核淘汰 > 36小时到货 > 可用库存/在途库存/贵阳库存`;
+  const d = shTodayMd();
+  const label = `${d}缺货清单`;
+  const tab = $("#shortageListTab"); if(tab) tab.textContent = label;
+  const title = $("#shListTitle"); if(title) title.textContent = label;
+  const all = shListTodayRows();
+  const sub = $("#shListSub");
+  if(sub) sub.textContent = all.length
+    ? `数据日期 ${d} · 共 ${all.length} 行 · 仅显示北京时间当日清单 · 到货时间：日期审核淘汰 > 36小时到货 > 可用库存/在途库存/贵阳库存`
+    : `数据日期 ${d} · 当日数据未更新，清单为空`;
   shListBuildFilters();
   const rows = shListRows();
   const status = $("#shListStatus");
   if(status){
-    const n = rows.length, total = (SHORTAGE.shortageList || []).length;
-    status.textContent = n === total ? `缺货清单共 ${total} 行` : `已筛选 ${n} / ${total} 行`;
+    const n = rows.length, total = all.length;
+    status.textContent = total
+      ? (n === total ? `${d} 缺货清单共 ${total} 行` : `已筛选 ${n} / ${total} 行（${d}）`)
+      : `${d} 当日数据未更新，缺货清单为空`;
   }
   const admin = false; /* 在线版缺货原因统一随源文件上传更新 */
   const body = $("#shListTbl");
@@ -2600,7 +2616,7 @@ function renderShortageList(){
       ${reasonCell}
       <td style="color:${ac};font-weight:600">${esc(a)}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="15" style="text-align:center;color:var(--txt3);padding:18px">当前筛选条件下无数据</td></tr>`;
+  }).join("") || `<tr><td colspan="15" style="text-align:center;color:var(--txt3);padding:18px">${all.length ? "当前筛选条件下无数据" : `${d} 当日数据未更新，缺货清单为空`}</td></tr>`;
   applySavedSorts();
   shListDirty = false;
 }
@@ -3086,10 +3102,10 @@ function dcCardHtml(m){
     <div class="dcHead"><span class="dcName">${esc(m.name)}</span><span class="dcFreq ${m.freq==="每月"?"month":""}">${esc(m.freq)}</span></div>
     <div class="dcMeta" data-role="meta">${meta}</div>
     <div class="dcBtns">
-      <input class="dcFile" type="file" accept=".xlsx,.xlsm" data-role="file" ${isAdmin()?"":"disabled"}>
       <button type="button" class="dcBtn" data-role="up" ${isAdmin()?"":"disabled"}>上传更新</button>
       <button type="button" class="dcBtn ghostBtn" data-role="tpl" title="下载该模块的空白模板（仅含标题行）">下载模板</button>
       <button type="button" class="dcBtn ghostBtn" data-role="hist">历史</button>
+      <input class="dcFile" type="file" accept=".xlsx,.xlsm" data-role="file" title="选择要上传的 Excel 文件" ${isAdmin()?"":"disabled"}>
     </div>
   </div>`;
 }
@@ -3101,7 +3117,7 @@ function dcRenderModules(){
   const prev = histSel.value;
   histSel.innerHTML = DC_MODULES.map(m=>`<option value="${esc(m.key)}">${esc(m.name)}（${esc(m.freq)}）</option>`).join("");
   if(prev && DC_MODULES.some(m=>m.key===prev)) histSel.value = prev;
-  /* 汇总 12 个模块更新状态：当日已更新数 / 待更新数 / 未上传数 */
+  /* 汇总 13 个模块更新状态：当日已更新数 / 待更新数 / 未上传数 */
   const today = beijingYmd(0);
   let upCnt=0, staleCnt=0, noneCnt=0;
   DC_MODULES.forEach(m=>{
@@ -3110,7 +3126,7 @@ function dcRenderModules(){
     else staleCnt++;
   });
   const total = DC_MODULES.length;
-  $("#dcStatusBar").innerHTML = `<b>12 个模块更新状态</b> · ` +
+  $("#dcStatusBar").innerHTML = `<b>13 个模块更新状态</b> · ` +
     `<span class="dcStatChip up">当日已更新 ${upCnt}</span>` +
     `<span class="dcStatChip stale">历史数据 ${staleCnt}</span>` +
     `<span class="dcStatChip none">未上传 ${noneCnt}</span>` +
@@ -3151,7 +3167,7 @@ async function dcLoadModules(force){
     $("#dcMonthlyGrid").innerHTML = "";
   }
 }
-/* 12 个模块的模板标题行：来源于源文件的实际表头，仅保留标题栏用于下载空白模板 */
+/* 13 个模块的模板标题行：来源于源文件的实际表头，仅保留标题栏用于下载空白模板 */
 const DC_TEMPLATES = {
   "abc-analysis": { sheetName: "data", titleRow: ["ABC分析"], headerRow: 2,
     headers: ["门店编号","门店名称","商品编号","商品代码","商品条码","商品名称","产品部门","商品部门","商品规格","商品类别","销售数量","销售金额","销售占比","ABC分类"] },
@@ -3173,6 +3189,9 @@ const DC_TEMPLATES = {
     headers: ["商品代码","商品条码","商品名称","商品规格","顶级类别名称","商品类别","品牌","基本数量","配送数量","配送金额","毛利"] },
   "order-check": { sheetName: "表格目录导航", titleRow: ["铜仁云聚仓订货数据日常核验"], headerRow: 0,
     headers: ["表格目录导航"] },
+  /* 安得预警模板：严格按 12.25预警.xlsx 的 PC库存 表头（F列=货品69码） */
+  "ande-warning": { sheetName: "PC库存", noTitle: true, titleRow: [], headerRow: 0,
+    headers: ["货主","安得商品编码","客户商品编码","商品名称","商品分类","货品69码","库区","库位","库存状态","在库数量","库存单位","箱转换数量","托转换数量","箱规","包装规格","内包装规格","可用数量","冻结数","入库日期","生产日期","失效日期","剩余保质期天数","保质期天数","备注"] },
   "store-sales-plan": { sheetName: "门店销售计划", titleRow: ["门店销售计划"], headerRow: 0,
     headers: ["门店编号","门店名称","区域","督导","1月计划","2月计划","3月计划","4月计划","5月计划","6月计划","7月计划","8月计划","9月计划","10月计划","11月计划","12月计划"] },
   "supervisor-areas": { sheetName: "督导片区划分对照表", titleRow: ["督导片区划分对照表"], headerRow: 0,
@@ -3188,7 +3207,7 @@ async function dcDownloadTemplate(key){
     const wb = XLSX.utils.book_new();
     /* 构建：标题行（第1行）+ 空行（如有 headerRow>0 的前置行）+ 表头行 */
     const rows = [];
-    rows.push(tpl.titleRow);
+    if(!tpl.noTitle) rows.push(tpl.titleRow);
     for(let i=1;i<tpl.headerRow;i++) rows.push([]);
     rows.push(tpl.headers);
     const ws = XLSX.utils.aoa_to_sheet(rows);

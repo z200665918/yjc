@@ -6,6 +6,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { warningWorkbook, supplierStockSheet } = require("../lib/exports");
+const XLSX = require("xlsx");
 
 const ROOT = path.join(__dirname, "..");
 const DIST = path.join(ROOT, "dist");
@@ -19,7 +20,7 @@ const DATA_FILES = [
   "supplier-stock-plan.json",
   "shortage-reasons.json"
 ];
-/* 12 个独立上传模块与仓库目录：云函数静态导入 _modules.generated.js，构建时必须生成该文件 */
+/* 13 个独立上传模块与仓库目录：云函数静态导入 _modules.generated.js，构建时必须生成该文件 */
 const WAREHOUSES = {
   tongren: "铜仁云聚仓",
   chongqing: "重庆云聚仓"
@@ -35,6 +36,7 @@ const MODULES = [
   { key: "region-stock", name: "全区库存查询-商品库存", freq: "每日", desc: "全区库存商品明细" },
   { key: "goods-summary", name: "商品汇总", freq: "每日", desc: "商品维度进销存汇总" },
   { key: "order-check", name: "铜仁云聚仓订货数据日常核验", freq: "每日", desc: "铜仁仓订货数据日常核验表" },
+  { key: "ande-warning", name: "安得预警", freq: "每日", desc: "安得预警清单（F列货品69码匹配临期商品是否预警）" },
   { key: "store-sales-plan", name: "门店销售计划", freq: "每月", desc: "门店月度销售计划" },
   { key: "supervisor-areas", name: "督导片区划分对照表", freq: "每月", desc: "督导与片区门店对照关系" }
 ];
@@ -74,7 +76,7 @@ function safeFileName(supplier, index) {
 
 function main() {
   fs.mkdirSync(CF_API, { recursive: true });
-  /* 云函数入口的静态依赖：12 个独立上传模块与仓库目录，必须随构建生成 */
+  /* 云函数入口的静态依赖：13 个独立上传模块与仓库目录，必须随构建生成 */
   fs.writeFileSync(path.join(CF_API, "_modules.generated.js"), [
     "/* 构建时自动生成，请勿手工修改 */",
     `export const MODULES = ${JSON.stringify(MODULES, null, 2)};`,
@@ -112,6 +114,17 @@ function main() {
   /* 2) 生成预导出文件与内置导出模块（仅导出云函数加载） */
   fs.writeFileSync(path.join(EXPORTS, "expiry.xlsx"), warningWorkbook(shortage, "expiry"));
   fs.writeFileSync(path.join(EXPORTS, "slow.xlsx"), warningWorkbook(shortage, "slow"));
+
+  /* 安得预警上传模板：与 12.25预警.xlsx 的 PC库存 表头完全一致（F列=货品69码） */
+  const andeTemplateRows = [[
+    "货主","安得商品编码","客户商品编码","商品名称","商品分类","货品69码","库区","库位","库存状态","在库数量","库存单位","箱转换数量",
+    "托转换数量","箱规","包装规格","内包装规格","可用数量","冻结数","入库日期","生产日期","失效日期","剩余保质期天数","保质期天数","备注"
+  ]];
+  const andeTplWb = XLSX.utils.book_new();
+  const andeTplWs = XLSX.utils.aoa_to_sheet(andeTemplateRows);
+  andeTplWs["!cols"] = andeTemplateRows[0].map(() => ({ wch: 15 }));
+  XLSX.utils.book_append_sheet(andeTplWb, andeTplWs, "PC库存");
+  fs.writeFileSync(path.join(EXPORTS, "安得预警_模板.xlsx"), XLSX.write(andeTplWb, { bookType: "xlsx", type: "buffer", compression: true }));
 
   const bySupplier = new Map();
   for (const row of supplier.rows || []) {
@@ -161,7 +174,7 @@ function main() {
   copyFileIfExists(path.join(ROOT, "package-lock.json"), path.join(DIST, "package-lock.json"));
   fs.copyFileSync(path.join(ROOT, "index.html"), path.join(DIST, "index.html"));
   copyDir(EXPORTS, path.join(DIST, "exports"));
-  /* 浏览器端 Excel 解析组件（12 模块独立上传用） */
+  /* 浏览器端 Excel 解析组件（13 模块独立上传用） */
   const xlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
   copyFileIfExists(xlsxBrowser, path.join(DIST, "vendor", "xlsx.full.min.js"));
   /* GitHub 仓库存储初始目录（仅结构占位，真实历史由上传写入 data/store/） */

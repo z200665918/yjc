@@ -1,4 +1,4 @@
-/* 按仓库读取 12 个上传模块并合成看板数据。
+/* 按仓库读取 13 个上传模块并合成看板数据。
    数据源：GitHub 仓库 data/store/<warehouse>/<module>/<ts>.json（不可变快照，可安全缓存）。
    每个接口只加载所需模块；模块缺失时返回 null，由调用方回退到内置基础数据。
    列定位优先按表头文字匹配，未知列才回退到源文件固定列位，避免列顺序微调导致错位。 */
@@ -6,7 +6,7 @@
 const MODULE_OF = {
   dashboard: ["store-business-daily", "dept-summary", "supervisor-areas"],
   "store-analysis": ["abc-analysis", "region-stock", "store-goods", "supervisor-areas", "store-business-daily"],
-  shortage: ["order-check", "guiyang-stock", "guiyang-audit", "wholesale-orders", "goods-summary"],
+  shortage: ["order-check", "guiyang-stock", "guiyang-audit", "wholesale-orders", "goods-summary", "ande-warning"],
   "inventory-analysis": ["order-check", "goods-summary"],
   "supplier-stock": ["order-check"]
 };
@@ -98,6 +98,23 @@ function sheetWithHeader(snap, headerRow, candidates) {
   if (!Array.isArray(rows) || rows.length <= headerRow) return null;
   const header = (rows[headerRow] || []).map(text);
   return { header, rows, data: rows.slice(headerRow + 1) };
+}
+/* 安得预警：取上传文件（12.25预警.xlsx 同格式）F列“货品69码”条码集合，用于判定临期商品是否预警 */
+function andeWarningBarcodes(snap) {
+  let rows = findSheet(snap, [/PC库存/, /安得/, /工作表/]);
+  if (!Array.isArray(rows)) {
+    const first = snap && snap.sheets && Object.values(snap.sheets)[0];
+    if (Array.isArray(first)) rows = first;
+  }
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const header = (rows[0] || []).map(text);
+  const f = col(header, ["货品69码", "商品条码", "条码"], 5);
+  const set = new Set();
+  for (let i = 1; i < rows.length; i++) {
+    const bc = normCode(rows[i] && rows[i][f]);
+    if (bc) set.add(bc);
+  }
+  return set;
 }
 function isStoreName(name) {
   const s = text(name);
@@ -806,6 +823,11 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         producedAt: text(r[C.producedAt]), expiredAt: text(r[C.expiredAt]),
         shelfDays: num(r[C.shelfDays]), remainDays: num(r[C.remainDays]) };
     });
+    /* 安得是否预警仅由「安得预警」模块 F列货品69码决定：命中返回“是”，否则“否”；
+       未上传该模块时回退内置 12.25预警.xlsx 条码集合。 */
+    const uploadedAnde = bundle.modules["ande-warning"] ? andeWarningBarcodes(bundle.modules["ande-warning"]) : null;
+    const andeSet = uploadedAnde || new Set((base && base.andeWarningBarcodes) || []);
+    expiryList.forEach(r => { r.andeWarning = andeSet.has(normCode(r.barcode)) ? "是" : "否"; });
     const slowList = warnRows([/滞销商品预警/], 0, (r, h) => {
       const C = { seq: col(h, "序号", 0), category: col(h, "品类", 1), subCategory: col(h, "商品类别", 2),
         code: col(h, "商品代码", 3), barcode: col(h, "商品条码", 4), name: col(h, "商品名称", 5),

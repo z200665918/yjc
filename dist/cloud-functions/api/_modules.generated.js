@@ -61,6 +61,12 @@ export const MODULES = [
     "desc": "铜仁仓订货数据日常核验表"
   },
   {
+    "key": "ande-warning",
+    "name": "安得预警",
+    "freq": "每日",
+    "desc": "安得预警清单（F列货品69码匹配临期商品是否预警）"
+  },
+  {
     "key": "store-sales-plan",
     "name": "门店销售计划",
     "freq": "每月",

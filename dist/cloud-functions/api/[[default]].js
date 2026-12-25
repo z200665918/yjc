@@ -380,7 +380,7 @@ async function handleWarningExport(type, request) {
   const { exportFiles } = await import("./_exports.generated.js");
   const url = urlOf(request);
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-  const bundle = await warehouseData.loadBundle(wh, ["order-check"]);
+  const bundle = await warehouseData.loadBundle(wh, ["order-check", "ande-warning"]);
   if (bundle.hasUploads) {
     const { shortageData } = await import("./_shortage.generated.js");
     const sh = warehouseData.buildShortage(bundle, shortageData);
@@ -399,7 +399,7 @@ function urlOf(request) {
   return new URL((request && request.url) || "https://edgeone.local", "https://edgeone.local");
 }
 
-/* ---------- 在线版：12 模块独立上传 / 历史自动保存 / 数据倒查 ---------- */
+/* ---------- 在线版：13 模块独立上传 / 历史自动保存 / 数据倒查 ---------- */
 async function handleModules(url, request) {
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
   let manifest, warning = "";

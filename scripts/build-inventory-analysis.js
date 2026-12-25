@@ -6,9 +6,10 @@ const ROOT = path.join(__dirname, "..");
 const OUT_JSON = path.join(ROOT, "data", "inventory-analysis.json");
 const OUT_JS = path.join(ROOT, "data", "inventory-analysis.js");
 const SHEET_INV = "基础数据-当日库存表-日更新";
-/* 配送出库数据统一取配送计划下的配送数据《1223商品汇总.xlsx》（与配送计划累计实际额一致，当月实际，不折月均） */
+/* 配送出库数据统一取配送计划下的配送数据《商品汇总.xlsx》（与配送计划累计实际额一致，当月实际，不折月均） */
 const ORDER_FILE = process.env.ORDER_FILE || latestOrderFile();
 const GOODS_FILE = process.env.GOODS_FILE || "C:/Users/Administrator/OneDrive/文档/2026铜仁/铜仁采购2026/铜仁采购/采购到货情况跟进/12月/12-23/看板数据/1223商品汇总.xlsx";
+const goodsName = path.basename(GOODS_FILE);
 
 function latestOrderFile() {
   const base = "C:/Users/Administrator/OneDrive/文档/2026铜仁/铜仁采购2026/铜仁采购/采购到货情况跟进/12月";
@@ -117,7 +118,7 @@ function roundRows(arr, keys) {
 
 /* ---------- 读取核验表（库存）与配送计划配送数据（出库） ----------
    库存金额与库存数量：核验表《基础数据-当日库存表-日更新》含税库存金额（全区库存唯一权威）；
-   配送出库金额/数量/毛利：配送计划下的《1223商品汇总.xlsx》（工作表0，表头第3行，数据从第4行起），
+   配送出库金额/数量/毛利：配送计划下的${goodsName}（工作表0，表头第3行，数据从第4行起），
    与配送计划累计实际额完全一致，按当月实际直接汇总，不再按90天÷3折月均。 */
 const wb = XLSX.readFile(ORDER_FILE, { cellDates: false, sheets: [SHEET_INV] });
 const invRaw = rowsOf(wb, SHEET_INV);
@@ -412,7 +413,7 @@ function rankMarginRows(rows) {
   return rows.sort((a, b) => a.deliveryRank - b.deliveryRank);
 }
 const deliveryMargin = {
-  basis: "全看板配送出库数据统一取配送计划下的配送数据《1223商品汇总.xlsx》（当月实际，与配送计划累计实际额一致，不折月均）；库存金额统一取库存结构分析（《基础数据-当日库存表-日更新》含税库存金额）。品类口径：配送额与毛利取配送计划配送数据，库存金额取库存结构分析含税金额，毛利率=毛利÷配送额。门店口径：配送额取《看板数据.xlsx》门店日数据实际额，毛利率按门店品类销售结构加权品类毛利率，库存金额按门店库存数量×全盘平均单件含税库存金额估算。二级商品口径：仅选品类口径未选二级品类时显示全品类口径数据；选择具体品类后按《商品汇总》该品类商品明细统计配送额、毛利率=毛利÷配送额、含税库存金额按商品代码匹配当日库存表。选具体品类后可切换“按商品/按二级分类”：二级分类按《商品汇总》“商品类别”列在该品类下聚合，口径同商品明细。",
+  basis: `全看板配送出库数据统一取配送计划下的配送数据${goodsName}（当月实际，与配送计划累计实际额一致，不折月均）；库存金额统一取库存结构分析（《基础数据-当日库存表-日更新》含税库存金额）。品类口径：配送额与毛利取配送计划配送数据，库存金额取库存结构分析含税金额，毛利率=毛利÷配送额。门店口径：配送额取《看板数据.xlsx》门店日数据实际额，毛利率按门店品类销售结构加权品类毛利率，库存金额按门店库存数量×全盘平均单件含税库存金额估算。二级商品口径：仅选品类口径未选二级品类时显示全品类口径数据；选择具体品类后按《商品汇总》该品类商品明细统计配送额、毛利率=毛利÷配送额、含税库存金额按商品代码匹配当日库存表。选具体品类后可切换“按商品/按二级分类”：二级分类按《商品汇总》“商品类别”列在该品类下聚合，口径同商品明细。`,
   category: rankMarginRows([...marginMap.values()].filter(x => x.type === "category" && x.deliveryAmount > 0).map(x => ({
     name: x.name, deliveryAmount: r2(x.deliveryAmount),
     margin: r2(x.grossProfit / x.deliveryAmount * 100), invAmount: r2(x.invAmount)
@@ -576,7 +577,7 @@ const healthyAmount = all.filter(x => x.health === "健康").reduce((s, x) => s 
 const result = {
   asOf,
   sourceFile: path.basename(ORDER_FILE),
-  amountBasis: "含税口径：全区库存金额统一以库存结构分析为准，取核验表《基础数据-当日库存表-日更新》“含税库存金额”列（源系统按各商品品类适用税率由不含税金额还原，税率主要为13%/9%/1%/免税）；配送出库金额/数量/毛利统一取配送计划下的《1223商品汇总.xlsx》（当月实际，与配送计划累计实际额一致）。所有库存金额/库存金额占比/周转天数中的库存金额均为含税金额。",
+  amountBasis: `含税口径：全区库存金额统一以库存结构分析为准，取核验表《基础数据-当日库存表-日更新》“含税库存金额”列（源系统按各商品品类适用税率由不含税金额还原，税率主要为13%/9%/1%/免税）；配送出库金额/数量/毛利统一取配送计划下的${goodsName}（当月实际，与配送计划累计实际额一致）。所有库存金额/库存金额占比/周转天数中的库存金额均为含税金额。`,
   updatedAt: new Date().toLocaleString("zh-CN", { hour12: false }).replace(/\//g, "-"),
   summary: {
     skuCount: all.length,
@@ -615,7 +616,7 @@ const result = {
   },
   topInventory: roundRows(topInventory, ["invAmount", "deliveryAmount", "turnoverDays"]),
   topDelivery: roundRows(topDelivery, ["invAmount", "deliveryAmount", "turnoverDays"]),
-  notes: "库存与出库按商品代码合并；全区库存金额统一以库存结构分析为准，取《基础数据-当日库存表-日更新》“含税库存金额”列（含税口径，按品类适用税率由不含税还原）；全看板配送出库金额/数量/毛利统一拉取配送计划下的《1223商品汇总.xlsx》（当月实际，与配送计划累计实际额一致，不折月均）；产品结构分析按品类-子品类对比销售与库存SKU数、金额占比并给出拓品/缩品建议；配送毛利率排名按品类/门店/二级商品口径汇总配送额、毛利与含税库存金额；全看板商品 ABC 统一取自核验表《1、自动订货表-底表》W列“贵铜配ABC”，底表未收录标记为未标（非A），不再使用商品档案兜底。仅读取用户工作簿，不修改源文件。"
+  notes: `库存与出库按商品代码合并；全区库存金额统一以库存结构分析为准，取《基础数据-当日库存表-日更新》“含税库存金额”列（含税口径，按品类适用税率由不含税还原）；全看板配送出库金额/数量/毛利统一拉取配送计划下的${goodsName}（当月实际，与配送计划累计实际额一致，不折月均）；产品结构分析按品类-子品类对比销售与库存SKU数、金额占比并给出拓品/缩品建议；配送毛利率排名按品类/门店/二级商品口径汇总配送额、毛利与含税库存金额；全看板商品 ABC 统一取自核验表《1、自动订货表-底表》W列“贵铜配ABC”，底表未收录标记为未标（非A），不再使用商品档案兜底。仅读取用户工作簿，不修改源文件。`
 };
 
 fs.mkdirSync(path.dirname(OUT_JSON), { recursive: true });

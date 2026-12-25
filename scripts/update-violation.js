@@ -15,16 +15,17 @@ const path = require("path");
 const zlib = require("zlib");
 
 const ROOT = path.join(__dirname, "..");
-const DIR = "C:/Users/Administrator/OneDrive/文档/2026铜仁/铜仁采购2026/铜仁采购/采购到货情况跟进/12月/12-23/看板数据/";
-const SALES_FILE = DIR + "1223ABC分析.xlsx";
-const INV_FILE = DIR + "1223全区库存查询-商品库存.xlsx";
-const DELIV_FILE = DIR + "1223门店商品汇总.xlsx";
+const DIR = process.env.SRC_DIR || "C:/Users/Administrator/OneDrive/文档/2026铜仁/铜仁采购2026/铜仁采购/采购到货情况跟进/12月/12-23/看板数据/";
+const TAG = process.env.SRC_TAG || "1223";
+const SALES_FILE = process.env.SALES_FILE || (DIR + TAG + "ABC分析.xlsx");
+const INV_FILE = process.env.INV_FILE || (DIR + TAG + "全区库存查询-商品库存.xlsx");
+const DELIV_FILE = process.env.DELIV_FILE || (DIR + TAG + "门店商品汇总.xlsx");
 const OUT_JSON = path.join(ROOT, "data", "store-analysis.json");
 const OUT_JS = path.join(ROOT, "data", "store-analysis.js");
 
 const HEADER_ROW = 2;              // 0-based: 第3行是表头
 const DELIVERY_MIN = 50;           // 配送数量阈值（>50）
-const PERIOD = "2026-12-01 ~ 2026-12-23";
+const PERIOD = process.env.PERIOD || "2026-12-01 ~ 2026-12-23";
 const num = v => { const n = Number(String(v ?? "").replace(/,/g, "").trim()); return Number.isFinite(n) ? n : 0; };
 const txt = v => String(v ?? "").trim();
 const r2 = n => Math.round(n * 100) / 100;
@@ -237,7 +238,7 @@ async function collect() {
     period: PERIOD,
     stores,
     violations: viol,
-    violationBasis: "违规自采判定沿用原规则：配送数量>50 且 门店库存数量<0。门店销售取《1223ABC分析》，门店库存取《1223全区库存查询-商品库存》，门店配送取《1223门店商品汇总》，按门店编码+商品代码匹配。自采金额=该商品配送金额（《1223门店商品汇总》配送金额列）；自采金额占比=违规自采金额÷该门店该部门(类别)销售总额（《1223ABC分析》中该门店该部门全部商品销售金额合计），该部门销售总额为0时显示“—”。"
+    violationBasis: `违规自采判定沿用原规则：配送数量>50 且 门店库存数量<0。门店销售取《${path.basename(SALES_FILE)}》，门店库存取《${path.basename(INV_FILE)}》，门店配送取《${path.basename(DELIV_FILE)}》，按门店编码+商品代码匹配。自采金额=该商品配送金额（《${path.basename(DELIV_FILE)}》配送金额列）；自采金额占比=违规自采金额÷该门店该部门(类别)销售总额（《${path.basename(SALES_FILE)}》中该门店该部门全部商品销售金额合计），该部门销售总额为0时显示“—”。`
   };
 }
 
