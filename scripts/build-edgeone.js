@@ -176,8 +176,14 @@ function main() {
   copyDir(path.join(ROOT, "assets"), path.join(DIST, "assets"));
   copyDir(EXPORTS, path.join(DIST, "exports"));
   /* 浏览器端 Excel 解析组件（13 模块独立上传用） */
-  const xlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
-  copyFileIfExists(xlsxBrowser, path.join(DIST, "vendor", "xlsx.full.min.js"));
+  const localXlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
+  let xlsxBrowser = localXlsxBrowser;
+  if (!fs.existsSync(xlsxBrowser)) {
+    try { xlsxBrowser = path.join(path.dirname(require.resolve("xlsx")), "dist", "xlsx.full.min.js"); } catch (_) {}
+  }
+  if (!copyFileIfExists(xlsxBrowser, path.join(DIST, "vendor", "xlsx.full.min.js"))) {
+    throw new Error("缺少浏览器端 Excel 解析组件 xlsx.full.min.js，请执行 npm install");
+  }
   /* GitHub 仓库存储初始目录（仅结构占位，真实历史由上传写入 data/store/） */
   fs.mkdirSync(path.join(DIST, "data", "store"), { recursive: true });
 

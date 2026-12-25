@@ -47,9 +47,11 @@ h1{font-size:27px;letter-spacing:2px;font-weight:700;background:linear-gradient(
 .imModal .box{width:360px;padding:22px 24px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(160deg,#111b38,#0a1024);box-shadow:0 18px 60px rgba(0,0,0,.5)}
 .imModal h4{margin:0 0 12px;font-size:15px;color:#fff}
 .imModal .msg{font-size:12px;color:var(--txt2);min-height:18px}
-.imBar{height:8px;border-radius:6px;background:rgba(94,124,190,.22);overflow:hidden;margin-top:14px}
-.imBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--cyan),var(--purple));transition:width .25s}
-.imModal .pct{font-size:12px;color:var(--cyan);text-align:right;margin-top:8px;font-variant-numeric:tabular-nums}
+.imBar{height:10px;border-radius:6px;background:rgba(94,124,190,.22);overflow:hidden;margin-top:14px}
+.imBar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--cyan),var(--purple));background-size:24px 24px;transition:width .25s ease-out;animation:dcBarFlow 1.1s linear infinite}
+@keyframes dcBarFlow{from{background-position:0 0}to{background-position:24px 0}}
+.imModal .pct{font-size:13px;font-weight:700;color:var(--cyan);text-align:right;margin-top:8px;font-variant-numeric:tabular-nums}
+.imNote{font-size:10.5px;color:var(--txt3);margin-top:6px;text-align:center}
 .userBox{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:8px;font-size:11.5px;color:var(--txt2)}
 .userBox button{padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:rgba(12,20,42,.85);color:var(--txt2);font-family:inherit;font-size:11.5px;cursor:pointer}
 .userBox button:hover{color:var(--cyan);border-color:rgba(80,220,255,.4)}
@@ -432,12 +434,12 @@ tr.clickableRow.sel td{background:rgba(106,168,122,.18)}
 @media(max-width:560px){body{padding:10px 8px 30px}h1{font-size:18px;letter-spacing:.5px}.sub{font-size:11px}.clock .d{font-size:20px}.clock .t{font-size:11px}.kpis,.sumGrid{grid-template-columns:1fr}.mainTabs{gap:6px}.tabBtn{flex:1;padding:9px 6px}.ctrl{gap:8px}.seg{width:100%;overflow-x:auto}.anaFilters{flex-wrap:wrap}.anaFilters input{width:100%}.loginOverlay .box,.imModal .box{width:calc(100% - 28px)}.pie{width:132px;height:132px}}
 
 /* ============ 绿黄护眼主题覆盖 ============ */
-/* 云聚餐 logo 以极低透明度叠加渐变融入背景，不干扰文字与卡片可读性 */
+/* 云聚餐 logo 直接作为页面背景清晰展示，顶部渐变轻透、向下渐隐，兼顾文字与卡片可读性 */
 body{background:
-  radial-gradient(1100px 620px at 12% -8%,rgba(143,181,94,.26),transparent 60%),
-  radial-gradient(900px 520px at 92% 0%,rgba(224,181,81,.22),transparent 62%),
-  linear-gradient(180deg,rgba(243,247,232,.86) 0%,rgba(243,247,232,.93) 22%,rgba(243,247,232,.98) 46%,rgba(243,247,232,1) 62%),
-  url("assets/云聚餐logo.jpg") center 4%/min(1180px,86vw) auto no-repeat,
+  radial-gradient(1100px 620px at 12% -8%,rgba(143,181,94,.18),transparent 60%),
+  radial-gradient(900px 520px at 92% 0%,rgba(224,181,81,.14),transparent 62%),
+  linear-gradient(180deg,rgba(243,247,232,.34) 0%,rgba(243,247,232,.46) 18%,rgba(243,247,232,.88) 40%,rgba(243,247,232,.98) 56%,var(--bg) 70%),
+  url("assets/云聚餐logo.jpg") center top/min(1360px,95vw) auto no-repeat,
   linear-gradient(180deg,var(--bg2),var(--bg) 60%)!important;
   background-attachment:fixed!important;color:var(--txt)!important}
 .top{border-bottom-color:var(--line)!important}
@@ -599,14 +601,6 @@ td[contenteditable]:focus{color:var(--txt)!important}
 </div>
 <div id="offlineTip" onclick="reload()" title="点击重试连接" style="display:none;background:rgba(201,106,90,.14);border:1px solid rgba(201,106,90,.4);color:#9a4d42;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12.5px;cursor:pointer">
   <span id="offlineMsg">未连接数据服务，当前显示的是内置快照。点击此处重试。</span>
-</div>
-<div class="imModal" id="imModal">
-  <div class="box">
-    <h4>正在更新数据</h4>
-    <div class="msg" id="imMsg">准备中...</div>
-    <div class="imBar"><i id="imBar"></i></div>
-    <div class="pct" id="imPct">0%</div>
-  </div>
 </div>
 <!-- KPI -->
 <section class="kpis" id="kpis"></section>
@@ -876,6 +870,15 @@ td[contenteditable]:focus{color:var(--txt)!important}
   </div>
 </div>
 
+<div class="imModal" id="imModal">
+  <div class="box">
+    <h4 id="imTitle">正在更新数据</h4>
+    <div class="msg" id="imMsg">准备中...</div>
+    <div class="imBar"><i id="imBar"></i></div>
+    <div class="pct" id="imPct">0%</div>
+    <div class="imNote">正在上传更新，请勿关闭或刷新页面</div>
+  </div>
+</div>
 <div class="tabPanel" id="panelShortage">
   <div class="card shortCard" style="margin-bottom:16px">
     <div class="listHead" style="justify-content:space-between">
@@ -1037,6 +1040,14 @@ td[contenteditable]:focus{color:var(--txt)!important}
       <h3><i></i>周转与健康度<small id="invHealthSub">--</small></h3>
       <div class="pieBlock"><div class="pie" id="invHealthPie"></div><div class="legend" id="invHealthLegend"></div></div>
       <div class="sumGrid" id="invHealthSummary"></div>
+      <div class="listHead" style="flex-wrap:wrap;gap:7px;margin-top:12px">
+        <input type="search" id="invHealthSearch" placeholder="输入代码 / 名称 / 品类" aria-label="周转与健康度搜索" style="flex:1 1 160px;min-width:130px">
+        <select id="invHealthStatus" aria-label="健康状态筛选" style="flex:0 1 auto"><option value="">全部状态</option></select>
+        <select id="invHealthCat" aria-label="品类筛选" style="flex:0 1 auto"><option value="">全部品类</option></select>
+        <button type="button" class="ghost" id="invHealthExport" style="padding:6px 11px;color:var(--green);border-color:rgba(106,168,122,.5)">导出 Excel</button>
+        <span class="psCount" id="invHealthCount"></span>
+      </div>
+      <div class="tbWrap" style="margin-top:8px;max-height:340px;overflow:auto"><table><thead><tr><th>#</th><th>状态</th><th>商品代码</th><th>商品名称</th><th>品类</th><th>子品类</th><th>ABC</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th><th>库龄(天)</th></tr></thead><tbody id="invHealthTbl"></tbody></table></div>
       <div id="invHealthDrill" style="display:none;margin-top:14px;border-top:1px dashed var(--line);padding-top:10px">
         <div class="listHead">
           <b id="invHealthDrillTitle" style="font-size:12.5px;color:var(--cyan)">商品清单</b>
@@ -1837,6 +1848,76 @@ async function exportSupplierStock(){
   finally{ if(btn){ btn.disabled=false; btn.textContent="导出备货需求表（每供应商独立Excel·ZIP）"; } }
 }
 
+/* ---------- 周转与健康度：输入筛选 + 导出 Excel ---------- */
+function invHealthAllItems(){
+  const rows = (INVENTORY && INVENTORY.health && INVENTORY.health.rows) || [];
+  return rows.flatMap(r => (r.items || []).map(x => ({ ...x, health: r.label })));
+}
+function invHealthFilteredItems(){
+  const kw = ($("#invHealthSearch")?.value || "").trim().toLowerCase();
+  const st = $("#invHealthStatus")?.value || "";
+  const cat = $("#invHealthCat")?.value || "";
+  return invHealthAllItems().filter(x =>
+    (!st || x.health === st) && (!cat || x.category === cat) &&
+    (!kw || `${x.code||""} ${x.name||""} ${x.category||""} ${x.subCategory||""}`.toLowerCase().includes(kw))
+  );
+}
+function invRenderHealthTable(){
+  const all = invHealthAllItems();
+  const stSel = $("#invHealthStatus"), catSel = $("#invHealthCat");
+  if(stSel){
+    const prev = stSel.value;
+    const statuses = [...new Set(all.map(x => x.health))];
+    stSel.innerHTML = `<option value="">全部状态</option>` + statuses.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
+    stSel.value = statuses.includes(prev) ? prev : "";
+  }
+  if(catSel){
+    const prev = catSel.value;
+    const cats = [...new Set(all.map(x => x.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh-CN"));
+    catSel.innerHTML = `<option value="">全部品类</option>` + cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    catSel.value = cats.includes(prev) ? prev : "";
+  }
+  const items = invHealthFilteredItems();
+  const cnt = $("#invHealthCount"); if(cnt) cnt.textContent = `筛选 ${fmt0(items.length)} / ${fmt0(all.length)} SKU`;
+  const shown = items.slice(0, 500);
+  const body = $("#invHealthTbl"); if(!body) return;
+  body.innerHTML = shown.map((x,i)=>`<tr>
+    <td class="mono">${i+1}</td><td>${esc(x.health)}</td><td class="mono">${esc(x.code)}</td><td>${esc(x.name)}</td>
+    <td>${esc(x.category)}</td><td>${esc(x.subCategory||"")}</td><td>${esc(x.abc||"")}</td>
+    <td class="mono">${fmt2(x.invAmount)}</td><td class="mono">${fmt2(x.deliveryAmount)}</td>
+    <td class="mono">${x.turnoverDays===null||x.turnoverDays===undefined?"--":Number(x.turnoverDays).toFixed(1)}</td>
+    <td class="mono">${x.ageDays===null||x.ageDays===undefined?"--":Number(x.ageDays)}</td>
+  </tr>`).join("") || `<tr><td colspan="11" style="text-align:center;color:var(--txt3);padding:14px">无匹配商品</td></tr>`;
+}
+async function exportInventoryHealth(){
+  const btn = $("#invHealthExport"); if(btn){ btn.disabled = true; btn.textContent = "导出中…"; }
+  try{
+    const items = invHealthFilteredItems();
+    if(!items.length){ alert("当前筛选条件下没有可导出的数据"); return; }
+    const XLSX = await ensureXlsx();
+    const head = ["健康状态","商品代码","商品名称","品类","子品类","ABC","含税库存(万)","出库(万)","周转天数","库龄(天)"];
+    const rows = items.map(x => [x.health, x.code, x.name, x.category||"", x.subCategory||"", x.abc||"",
+      Number(x.invAmount)||0, Number(x.deliveryAmount)||0,
+      x.turnoverDays===null||x.turnoverDays===undefined?"":Number(x.turnoverDays),
+      x.ageDays===null||x.ageDays===undefined?"":Number(x.ageDays)]);
+    const wb = XLSX.utils.book_new();
+    const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
+    ws["!cols"] = [14,14,36,14,18,8,14,12,12,12];
+    XLSX.utils.book_append_sheet(wb, ws, "周转与健康度明细");
+    const summary = ((INVENTORY && INVENTORY.health && INVENTORY.health.rows) || []).map(r=>[r.label, r.sku, r.amount, r.amountShare, r.deliveryAmount]);
+    const ws2 = XLSX.utils.aoa_to_sheet([["健康状态","SKU数","含税库存(万)","库存占比(%)","出库(万)"], ...summary]);
+    ws2["!cols"] = [14,10,16,14,14];
+    XLSX.utils.book_append_sheet(wb, ws2, "健康度汇总");
+    const buf = XLSX.write(wb, { bookType:"xlsx", type:"array", compression:true });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `周转与健康度_${(INVENTORY && INVENTORY.asOf) || beijingYmd(0)}.xlsx`;
+    a.click();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+  }catch(e){ alert("导出失败：" + (e.message || e)); }
+  finally{ if(btn){ btn.disabled=false; btn.textContent="导出 Excel"; } }
+}
+
 /* ---------- 周转与健康度：点击分类下钻商品清单 ---------- */
 let invHealthSel = "";
 let invCatSel = "";   // 品类结构拆解：当前选中的大类
@@ -1943,6 +2024,7 @@ function invRender(){
   $("#invHealthSub").textContent = (d.health && d.health.basis) || "--";
   shPie($("#invHealthPie"), health.map(x=>({name:x.label,value:x.amount})), s.invAmount||0, "健康库存");
   $("#invHealthSummary").innerHTML = health.map(x=>`<div class="sumItem clickable ${invHealthSel===x.label?"sel":""}" data-health="${esc(x.label)}" title="点击查看该分类商品清单"><div class="k">${x.label} <span style="font-size:9px;opacity:.6">▸清单</span></div><div class="v mono" style="color:${healthColor[x.label]||"var(--cyan)"}">${fmt2(x.amount)}万</div><div class="d">${fmt0(x.sku)} SKU · 库存占比 ${x.amountShare}%</div></div>`).join("");
+  invRenderHealthTable();
   invRenderHealthDrill();
 
   const cats = d.categories || [];
@@ -3022,6 +3104,9 @@ $("#invHealthSummary").addEventListener("click", e=>{
   tableSortState.delete("invHealthDrillTbl");
   invRender(); // 重新渲染以更新选中态
 });
+/* 周转与健康度：输入筛选 + 导出 Excel */
+["#invHealthSearch","#invHealthStatus","#invHealthCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderHealthTable(); }));
+$("#invHealthExport")?.addEventListener("click", exportInventoryHealth);
 ["#invHealthDrillSearch","#invHealthDrillCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderHealthDrill(); }));
 $("#invHealthDrillClose").addEventListener("click", ()=>{ invHealthSel=""; invRender(); });
 /* 品类结构拆解：点击大类联动子类表 */
@@ -3233,16 +3318,23 @@ async function dcDownloadTemplate(key){
   }
 }
 /* 逐表解析、裁掉尾部空单元格，显著减小 JSON 体积并让进度条实时绘制 */
+const dcNextPaint = ()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r, 0)));
 async function dcParseExcel(file, onProgress){
   const XLSX = await ensureXlsx();
-  if(onProgress) onProgress(12, "正在读取文件…");
+  if(onProgress) onProgress(2, "正在读取文件…");
+  const mb = n => (n/1024/1024).toFixed(1);
   const buf = await new Promise((resolve, reject)=>{
     const reader = new FileReader();
     reader.onerror = ()=>reject(new Error("文件读取失败"));
+    reader.onprogress = e=>{
+      if(e.lengthComputable && onProgress && e.total > 0)
+        onProgress(2 + Math.round(e.loaded/e.total*22), `正在读取文件 ${mb(e.loaded)} / ${mb(e.total)} MB`);
+    };
     reader.onload = ()=>resolve(new Uint8Array(reader.result));
     reader.readAsArrayBuffer(file);
   });
-  await new Promise(r=>setTimeout(r, 0));
+  if(onProgress) onProgress(26, `文件读取完成（${mb(buf.length)} MB），正在解析 Excel…`);
+  await dcNextPaint();
   let wb;
   try{ wb = XLSX.read(buf, { type:"array", cellDates:false, raw:true }); }
   catch(e){ throw new Error("Excel 解析失败：" + (e.message || "文件格式不受支持")); }
@@ -3250,6 +3342,8 @@ async function dcParseExcel(file, onProgress){
   const sheets = {};
   for(let i=0;i<names.length;i++){
     const name = names[i];
+    if(onProgress) onProgress(30 + Math.round(i/Math.max(1,names.length)*28), `正在整理工作表 ${i+1}/${names.length}：${name}`);
+    await dcNextPaint();
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header:1, raw:true, blankrows:false });
     const compact = [];
     for(let k=0;k<rows.length;k++){
@@ -3260,45 +3354,65 @@ async function dcParseExcel(file, onProgress){
       if(end > 0) compact.push(end === r.length ? r : r.slice(0, end));
     }
     sheets[name] = compact;
-    if(onProgress) onProgress(12 + Math.round((i+1)/Math.max(1,names.length)*33), `已解析工作表 ${i+1}/${names.length}`);
-    await new Promise(r=>setTimeout(r, 0));
+    if(onProgress) onProgress(30 + Math.round((i+1)/Math.max(1,names.length)*28), `已解析工作表 ${i+1}/${names.length}：${name}（${compact.length} 行）`);
+    await dcNextPaint();
   }
   return sheets;
+}
+let DC_PROG_TIMER = null, DC_PROG_CUR = 0;
+function setDcProgress(p, msg, title){
+  const v = Math.max(0, Math.min(100, Math.round(p || 0)));
+  DC_PROG_CUR = Math.max(DC_PROG_CUR, v);
+  $("#imBar").style.width = DC_PROG_CUR + "%";
+  $("#imPct").textContent = DC_PROG_CUR + "%";
+  if(msg) $("#imMsg").textContent = msg;
+  if(title) $("#imTitle").textContent = title;
+}
+/* 上传/恢复期间持续推进进度，避免长时间上传接口等待时进度条停滞 */
+function dcStartProgress(title, msg){
+  DC_PROG_CUR = 0;
+  $("#imTitle").textContent = title || "正在更新数据";
+  $("#imMsg").textContent = msg || "准备中…";
+  $("#imBar").style.width = "0%";
+  $("#imPct").textContent = "0%";
+  $("#imModal").style.display = "flex";
+  clearInterval(DC_PROG_TIMER);
+  DC_PROG_TIMER = setInterval(()=>{ if(DC_PROG_CUR < 90) setDcProgress(DC_PROG_CUR + 0.8); }, 350);
+}
+function dcStopProgress(){
+  clearInterval(DC_PROG_TIMER); DC_PROG_TIMER = null;
+  $("#imModal").style.display = "none";
 }
 async function dcUpload(key, file){
   if(!isAdmin()){ alert("当前账号没有上传权限，请使用管理员账号 yjccg 登录"); return; }
   if(!file) return;
   const m = DC_MODULES.find(x=>x.key===key);
-  const wn = warehouseName();
+  const wn = warehouseName(), moduleName = m ? m.name : key;
   showConfirm(
     "模块数据更新确认",
-    `即将使用【${file.name}】更新【${wn}】的【${m ? m.name : key}】模块（仅更新该模块，不影响其他模块与历史数据），请确认是否继续？`,
+    `即将使用【${file.name}】更新【${wn}】的【${moduleName}】模块（仅更新该模块，不影响其他模块与历史数据），请确认是否继续？`,
     async ()=>{
-      $("#imModal").style.display = "flex";
-      setDcProgress(5, `准备解析 ${file.name}`);
+      dcStartProgress(`正在更新：${moduleName}`, `准备解析 ${file.name}`);
       try{
         const sheets = await dcParseExcel(file, setDcProgress);
-        setDcProgress(48, "解析完成，正在上传并保存历史版本");
+        setDcProgress(60, "解析完成，正在上传并保存历史版本…");
+        await dcNextPaint();
         const body = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets });
         const j = await api("/api/upload", { method:"POST", body });
-        setDcProgress(100, j.message || "上传成功");
+        setDcProgress(96, "上传完成，正在刷新模块状态…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true);
         if($("#dcHistoryPane").style.display !== "none") await dcLoadHistory();
+        setDcProgress(100, j.message || "上传成功");
+        await new Promise(r=>setTimeout(r, 350));
         alert(j.message || "上传成功");
       }catch(err){
         alert("上传失败：" + err.message);
       }finally{
-        $("#imModal").style.display = "none";
+        dcStopProgress();
       }
     }
   );
-}
-function setDcProgress(p, msg){
-  const v = Math.max(0, Math.min(100, Math.round(p || 0)));
-  $("#imBar").style.width = v + "%";
-  $("#imPct").textContent = v + "%";
-  if(msg) $("#imMsg").textContent = msg;
 }
 $("#dcUploadPane").addEventListener("click", e=>{
   const card = e.target.closest(".dcCard"); if(!card) return;
@@ -3361,14 +3475,20 @@ $("#dcHistList").addEventListener("click", async e=>{
     }catch(err){ alert("读取版本内容失败：" + err.message); }
   }else if(btn.dataset.act === "restore"){
     showConfirm("恢复历史版本确认", `即将把【${warehouseName()}】的【${$("#dcHistModule").selectedOptions[0].textContent}】恢复到 ${ts} 版本。恢复会生成一个新的当前版本，原有历史记录全部保留，是否继续？`, async ()=>{
+      dcStartProgress("正在恢复历史版本", `正在提交 ${ts} 版本恢复请求…`);
       try{
+        setDcProgress(30, "正在提交恢复并保存历史版本…");
         const j = await api("/api/restore", { method:"POST", body: JSON.stringify({
           warehouse: CURRENT_WAREHOUSE, module: key, ts
         })});
+        setDcProgress(90, "恢复完成，正在刷新模块与历史记录…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true); await dcLoadHistory();
+        setDcProgress(100, j.message || "已恢复");
+        await new Promise(r=>setTimeout(r, 300));
         alert(j.message || "已恢复");
       }catch(err){ alert("恢复失败：" + err.message); }
+      finally{ dcStopProgress(); }
     });
   }
 });
