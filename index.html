@@ -434,12 +434,10 @@ tr.clickableRow.sel td{background:rgba(106,168,122,.18)}
 @media(max-width:560px){body{padding:10px 8px 30px}h1{font-size:18px;letter-spacing:.5px}.sub{font-size:11px}.clock .d{font-size:20px}.clock .t{font-size:11px}.kpis,.sumGrid{grid-template-columns:1fr}.mainTabs{gap:6px}.tabBtn{flex:1;padding:9px 6px}.ctrl{gap:8px}.seg{width:100%;overflow-x:auto}.anaFilters{flex-wrap:wrap}.anaFilters input{width:100%}.loginOverlay .box,.imModal .box{width:calc(100% - 28px)}.pie{width:132px;height:132px}}
 
 /* ============ 绿黄护眼主题覆盖 ============ */
-/* 云聚餐 logo 直接作为页面背景清晰展示，顶部渐变轻透、向下渐隐，兼顾文字与卡片可读性 */
+/* 绿黄护眼渐变背景（已移除 logo 背景图） */
 body{background:
   radial-gradient(1100px 620px at 12% -8%,rgba(143,181,94,.18),transparent 60%),
   radial-gradient(900px 520px at 92% 0%,rgba(224,181,81,.14),transparent 62%),
-  linear-gradient(180deg,rgba(243,247,232,.34) 0%,rgba(243,247,232,.46) 18%,rgba(243,247,232,.88) 40%,rgba(243,247,232,.98) 56%,var(--bg) 70%),
-  url("assets/云聚餐logo.jpg") center top/min(1360px,95vw) auto no-repeat,
   linear-gradient(180deg,var(--bg2),var(--bg) 60%)!important;
   background-attachment:fixed!important;color:var(--txt)!important}
 .top{border-bottom-color:var(--line)!important}
@@ -955,7 +953,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
   <section class="shortGrid" style="grid-template-columns:1fr">
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
-        <div><h3 style="margin:0"><i></i>促销进度跟进表</h3><div class="sub" id="shPromotionSub">N列促销库存控制上限 · AK列已配送出库数量（90天÷3）</div></div>
+        <div><h3 style="margin:0"><i></i>促销进度跟进表</h3><div class="sub" id="shPromotionSub">清单：滞销促销情况-根据促销更新（表内商品均需促销处理） · N列上限 · AK列已配送（90天÷3）</div></div>
       </div>
       <div class="tbWrap"><table><thead><tr><th>#</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>商品规格</th><th>单位</th><th>促销库存控制上限</th><th>已配送出库数量</th><th>剩余需促销数量</th><th>促销进展</th><th>配送记录</th></tr></thead><tbody id="shPromotionList"></tbody></table></div>
     </div>
@@ -1622,7 +1620,7 @@ function shClearDay(){
   $("#shSlowSub").textContent="入库满30天且月均配送数量为0（90天÷3）";
   $("#shExpiryList").innerHTML=`<tr><td colspan="14" style="text-align:center;color:var(--txt3);padding:18px">当日暂无数据</td></tr>`;
   $("#shSlowList").innerHTML=`<tr><td colspan="11" style="text-align:center;color:var(--txt3);padding:18px">当日暂无数据</td></tr>`;
-  $("#shPromotionSub").textContent="N列促销库存控制上限 · AK列已配送出库数量（90天÷3）";
+  $("#shPromotionSub").textContent="清单：滞销促销情况-根据促销更新（表内商品均需促销处理） · N列上限 · AK列已配送（90天÷3）";
   $("#shPromotionList").innerHTML=`<tr><td colspan="11" style="text-align:center;color:var(--txt3);padding:18px">当日暂无数据</td></tr>`;
   $("#shExpirySummary").innerHTML=`<span class="histChip">暂无分类数据</span>`;
   $("#shSlowSummary").innerHTML=`<span class="histChip">暂无分类数据</span>`;
@@ -1707,7 +1705,7 @@ function shRender(){
   ], 11, "当日暂无滞销商品");
   const promo = day.promotion || {list:[]};
   const pv = v => v === null || v === undefined ? "—" : fmtQty(v);
-  $("#shPromotionSub").textContent = `N列促销库存控制上限 · AK列已配送出库数量（90天÷3） · 合计 ${fmt0(promo.total||promo.list.length)} 项（有配送记录 ${fmt0(promo.withRecord||0)} 项）`;
+  $("#shPromotionSub").textContent = `清单：滞销促销情况-根据促销更新（表内商品均需促销处理） · N列上限 · AK列已配送（90天÷3） · 合计 ${fmt0(promo.total||promo.list.length)} 项（有配送记录 ${fmt0(promo.withRecord||0)} 项）`;
   shRenderWarn($("#shPromotionList"), promo.list, (r,i)=>[
     `<td class="mono">${i+1}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode||"--"}</td><td><b>${r.name}</b>${r.stopped?` <span class="badgeA">中止</span>`:""}</td><td>${r.spec||"--"}</td><td>${r.unit||"--"}</td>`,
     `<td class="mono">${fmtQty(r.limit)}</td><td class="mono">${pv(r.delivered)}</td><td class="mono">${pv(r.remaining)}</td>`,

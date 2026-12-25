@@ -142,6 +142,44 @@ function andeWarningBarcodes(snap) {
   }
   return set;
 }
+/* 促销进度跟进：清单固定取核验表《滞销促销情况-根据促销更新》全部商品（表内商品均需促销处理）。
+   原判定规则不变：N列“促销库存控制上限”；按条码匹配《基础数据-日均配送量-日更新》AK列“基本数量”×1/3
+   （90天折月均）为已配送出库数量；剩余=上限−已配送，进展=已配送/上限。 */
+function buildPromotionFromSource(snap) {
+  const rows = findSheet(snap, [/滞销促销情况-根据促销更新/, /滞销促销情况/]);
+  if (!Array.isArray(rows) || !rows.length) return null;
+  const hIdx = rows.findIndex(r => r && (text(r[0]) === "行号" || (text(r[2]) === "商品代码" && text(r[4]) === "商品名称")));
+  if (hIdx < 0) return null;
+  const h = (rows[hIdx] || []).map(text);
+  const C = { stop: col(h, "是否中止", 1), code: col(h, "商品代码", 2), barcode: col(h, "商品条码", 3),
+    name: col(h, "商品名称", 4), spec: col(h, "商品规格", 5), unit: col(h, "单位", 6),
+    limit: col(h, ["促销库存控制上限", "备注"], 13) };
+  const del = sheetWithHeader(snap, 0, ["基础数据-日均配送量-日更新", /日均配送量/]);
+  const deliveryByBar = new Map();
+  if (del) {
+    const dB = col(del.header, "商品条码", 8), dQ = col(del.header, "基本数量", 36);
+    for (const r of del.data) {
+      const b = normCode(r[dB]);
+      if (b) deliveryByBar.set(b, (deliveryByBar.get(b) || 0) + num(r[dQ]) / 3);
+    }
+  }
+  const list = [];
+  for (let i = hIdx + 1; i < rows.length; i++) {
+    const r = rows[i]; if (!r) continue;
+    const code = normCode(r[C.code]), barcode = text(r[C.barcode]), name = text(r[C.name]);
+    if (!code && !barcode && !name) continue;
+    const limit = r2(num(r[C.limit]));
+    const bc = normCode(barcode);
+    const hasRecord = deliveryByBar.has(bc);
+    const delivered = hasRecord ? Math.round(deliveryByBar.get(bc) * 10000) / 10000 : null;
+    const remaining = hasRecord ? Math.round((limit - delivered) * 10000) / 10000 : null;
+    const progress = hasRecord ? (limit ? r1(delivered / limit * 100) : 0) : null;
+    const stopFlag = text(r[C.stop]);
+    list.push({ seq: i - hIdx, code, barcode, name: name || code, spec: text(r[C.spec]), unit: text(r[C.unit]),
+      stopped: stopFlag === "是" || stopFlag === "中止", limit, delivered, remaining, progress, hasRecord });
+  }
+  return list.length ? list : null;
+}
 function isStoreName(name) {
   const s = text(name);
   return !!s && !s.includes("配送中心") && !["门店名称", "调往门店名称", "配送门店名称"].includes(s);
@@ -895,7 +933,9 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         inDays: num(r[C.inDays]), delivery30: num(r[C.delivery30]) };
     });
     slowList.forEach(r => { r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode)); });
-    const promotionList = warnRows([/促销进度跟进/], 0, (r, h) => {
+    /* 促销进度跟进表对应《滞销促销情况-根据促销更新》全部商品（均为需促销处理商品），
+       优先按源表与原判定规则实时合成；源表缺失时回退读取同名“促销进度跟进”Sheet */
+    const promotionList = buildPromotionFromSource(bundle.modules["order-check"]) || warnRows([/促销进度跟进/], 0, (r, h) => {
       const C = { code: col(h, "商品代码", 1), barcode: col(h, "商品条码", 2),
         name: col(h, "商品名称", 3), spec: col(h, "商品规格", 4), unit: col(h, "单位", 5),
         stopped: col(h, "是否中止", 6), limit: col(h, "促销库存控制上限", 7), delivered: col(h, "已配送出库数量", 8),

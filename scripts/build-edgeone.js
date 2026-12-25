@@ -173,7 +173,6 @@ function main() {
   copyFileIfExists(path.join(ROOT, "package.json"), path.join(DIST, "package.json"));
   copyFileIfExists(path.join(ROOT, "package-lock.json"), path.join(DIST, "package-lock.json"));
   fs.copyFileSync(path.join(ROOT, "index.html"), path.join(DIST, "index.html"));
-  copyDir(path.join(ROOT, "assets"), path.join(DIST, "assets"));
   copyDir(EXPORTS, path.join(DIST, "exports"));
   /* 浏览器端 Excel 解析组件（13 模块独立上传用） */
   const localXlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
