@@ -1038,15 +1038,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
       <h3><i></i>周转与健康度<small id="invHealthSub">--</small></h3>
       <div class="pieBlock"><div class="pie" id="invHealthPie"></div><div class="legend" id="invHealthLegend"></div></div>
       <div class="sumGrid" id="invHealthSummary"></div>
-      <div class="listHead" style="flex-wrap:wrap;gap:7px;margin-top:12px">
-        <input type="search" id="invHealthSearch" placeholder="输入代码 / 名称 / 品类" aria-label="周转与健康度搜索" style="flex:1 1 160px;min-width:130px">
-        <select id="invHealthStatus" aria-label="健康状态筛选" style="flex:0 1 auto"><option value="">全部状态</option></select>
-        <select id="invHealthCat" aria-label="品类筛选" style="flex:0 1 auto"><option value="">全部品类</option></select>
-        <button type="button" class="ghost" id="invHealthExport" style="padding:6px 11px;color:var(--green);border-color:rgba(106,168,122,.5)">导出 Excel</button>
-        <span class="psCount" id="invHealthCount"></span>
-      </div>
-      <div class="tbWrap" style="margin-top:8px;max-height:340px;overflow:auto"><table><thead><tr><th>#</th><th>状态</th><th>商品代码</th><th>商品名称</th><th>品类</th><th>子品类</th><th>ABC</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th><th>库龄(天)</th></tr></thead><tbody id="invHealthTbl"></tbody></table></div>
-      <div id="invHealthDrill" style="display:none;margin-top:14px;border-top:1px dashed var(--line);padding-top:10px">
+      <div id="invHealthDrill" style="display:none;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
         <div class="listHead">
           <b id="invHealthDrillTitle" style="font-size:12.5px;color:var(--cyan)">商品清单</b>
           <input type="search" id="invHealthDrillSearch" placeholder="搜索名称 / 品类" aria-label="健康清单搜索">
@@ -1846,76 +1838,6 @@ async function exportSupplierStock(){
   finally{ if(btn){ btn.disabled=false; btn.textContent="导出备货需求表（每供应商独立Excel·ZIP）"; } }
 }
 
-/* ---------- 周转与健康度：输入筛选 + 导出 Excel ---------- */
-function invHealthAllItems(){
-  const rows = (INVENTORY && INVENTORY.health && INVENTORY.health.rows) || [];
-  return rows.flatMap(r => (r.items || []).map(x => ({ ...x, health: r.label })));
-}
-function invHealthFilteredItems(){
-  const kw = ($("#invHealthSearch")?.value || "").trim().toLowerCase();
-  const st = $("#invHealthStatus")?.value || "";
-  const cat = $("#invHealthCat")?.value || "";
-  return invHealthAllItems().filter(x =>
-    (!st || x.health === st) && (!cat || x.category === cat) &&
-    (!kw || `${x.code||""} ${x.name||""} ${x.category||""} ${x.subCategory||""}`.toLowerCase().includes(kw))
-  );
-}
-function invRenderHealthTable(){
-  const all = invHealthAllItems();
-  const stSel = $("#invHealthStatus"), catSel = $("#invHealthCat");
-  if(stSel){
-    const prev = stSel.value;
-    const statuses = [...new Set(all.map(x => x.health))];
-    stSel.innerHTML = `<option value="">全部状态</option>` + statuses.map(s=>`<option value="${esc(s)}">${esc(s)}</option>`).join("");
-    stSel.value = statuses.includes(prev) ? prev : "";
-  }
-  if(catSel){
-    const prev = catSel.value;
-    const cats = [...new Set(all.map(x => x.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh-CN"));
-    catSel.innerHTML = `<option value="">全部品类</option>` + cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
-    catSel.value = cats.includes(prev) ? prev : "";
-  }
-  const items = invHealthFilteredItems();
-  const cnt = $("#invHealthCount"); if(cnt) cnt.textContent = `筛选 ${fmt0(items.length)} / ${fmt0(all.length)} SKU`;
-  const shown = items.slice(0, 500);
-  const body = $("#invHealthTbl"); if(!body) return;
-  body.innerHTML = shown.map((x,i)=>`<tr>
-    <td class="mono">${i+1}</td><td>${esc(x.health)}</td><td class="mono">${esc(x.code)}</td><td>${esc(x.name)}</td>
-    <td>${esc(x.category)}</td><td>${esc(x.subCategory||"")}</td><td>${esc(x.abc||"")}</td>
-    <td class="mono">${fmt2(x.invAmount)}</td><td class="mono">${fmt2(x.deliveryAmount)}</td>
-    <td class="mono">${x.turnoverDays===null||x.turnoverDays===undefined?"--":Number(x.turnoverDays).toFixed(1)}</td>
-    <td class="mono">${x.ageDays===null||x.ageDays===undefined?"--":Number(x.ageDays)}</td>
-  </tr>`).join("") || `<tr><td colspan="11" style="text-align:center;color:var(--txt3);padding:14px">无匹配商品</td></tr>`;
-}
-async function exportInventoryHealth(){
-  const btn = $("#invHealthExport"); if(btn){ btn.disabled = true; btn.textContent = "导出中…"; }
-  try{
-    const items = invHealthFilteredItems();
-    if(!items.length){ alert("当前筛选条件下没有可导出的数据"); return; }
-    const XLSX = await ensureXlsx();
-    const head = ["健康状态","商品代码","商品名称","品类","子品类","ABC","含税库存(万)","出库(万)","周转天数","库龄(天)"];
-    const rows = items.map(x => [x.health, x.code, x.name, x.category||"", x.subCategory||"", x.abc||"",
-      Number(x.invAmount)||0, Number(x.deliveryAmount)||0,
-      x.turnoverDays===null||x.turnoverDays===undefined?"":Number(x.turnoverDays),
-      x.ageDays===null||x.ageDays===undefined?"":Number(x.ageDays)]);
-    const wb = XLSX.utils.book_new();
-    const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-    ws["!cols"] = [14,14,36,14,18,8,14,12,12,12];
-    XLSX.utils.book_append_sheet(wb, ws, "周转与健康度明细");
-    const summary = ((INVENTORY && INVENTORY.health && INVENTORY.health.rows) || []).map(r=>[r.label, r.sku, r.amount, r.amountShare, r.deliveryAmount]);
-    const ws2 = XLSX.utils.aoa_to_sheet([["健康状态","SKU数","含税库存(万)","库存占比(%)","出库(万)"], ...summary]);
-    ws2["!cols"] = [14,10,16,14,14];
-    XLSX.utils.book_append_sheet(wb, ws2, "健康度汇总");
-    const buf = XLSX.write(wb, { bookType:"xlsx", type:"array", compression:true });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
-    a.download = `周转与健康度_${(INVENTORY && INVENTORY.asOf) || beijingYmd(0)}.xlsx`;
-    a.click();
-    setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
-  }catch(e){ alert("导出失败：" + (e.message || e)); }
-  finally{ if(btn){ btn.disabled=false; btn.textContent="导出 Excel"; } }
-}
-
 /* ---------- 周转与健康度：点击分类下钻商品清单 ---------- */
 let invHealthSel = "";
 let invCatSel = "";   // 品类结构拆解：当前选中的大类
@@ -2022,7 +1944,6 @@ function invRender(){
   $("#invHealthSub").textContent = (d.health && d.health.basis) || "--";
   shPie($("#invHealthPie"), health.map(x=>({name:x.label,value:x.amount})), s.invAmount||0, "健康库存");
   $("#invHealthSummary").innerHTML = health.map(x=>`<div class="sumItem clickable ${invHealthSel===x.label?"sel":""}" data-health="${esc(x.label)}" title="点击查看该分类商品清单"><div class="k">${x.label} <span style="font-size:9px;opacity:.6">▸清单</span></div><div class="v mono" style="color:${healthColor[x.label]||"var(--cyan)"}">${fmt2(x.amount)}万</div><div class="d">${fmt0(x.sku)} SKU · 库存占比 ${x.amountShare}%</div></div>`).join("");
-  invRenderHealthTable();
   invRenderHealthDrill();
 
   const cats = d.categories || [];
@@ -3102,9 +3023,6 @@ $("#invHealthSummary").addEventListener("click", e=>{
   tableSortState.delete("invHealthDrillTbl");
   invRender(); // 重新渲染以更新选中态
 });
-/* 周转与健康度：输入筛选 + 导出 Excel */
-["#invHealthSearch","#invHealthStatus","#invHealthCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderHealthTable(); }));
-$("#invHealthExport")?.addEventListener("click", exportInventoryHealth);
 ["#invHealthDrillSearch","#invHealthDrillCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderHealthDrill(); }));
 $("#invHealthDrillClose").addEventListener("click", ()=>{ invHealthSel=""; invRender(); });
 /* 品类结构拆解：点击大类联动子类表 */
