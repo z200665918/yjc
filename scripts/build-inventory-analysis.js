@@ -65,6 +65,15 @@ function normalizeCategory(v) {
   if (s.startsWith("食品") || s === "定量食品") return "休食";
   return "未分类";
 }
+/* 未分类辅助判定：按核验表底表 Y列“是否新品”，老品→未动销品、新品→新品 */
+function refineCategory(category, yStatus) {
+  const c = text(category);
+  if (c && c !== "未分类") return c;
+  const y = text(yStatus);
+  if (y === "老品") return "未动销品";
+  if (y === "新品") return "新品";
+  return "未分类";
+}
 function col(header, label, fallback) {
   const i = header.findIndex(h => text(h) === label);
   return i >= 0 ? i : fallback;
@@ -159,11 +168,21 @@ const ORDER_CODE = orderAbcHeader.indexOf("商品编码");
 const ORDER_ABC = orderAbcHeader.indexOf("贵铜配ABC");
 if (ORDER_CODE < 0 || ORDER_ABC < 0) throw new Error("核验表底表关键列缺失：商品编码 / 贵铜配ABC（W列）");
 const orderAbc = new Map();
+const yStatusByCode = new Map(), yStatusByBar = new Map();
+const ORDER_Y = orderAbcHeader.indexOf("是否新品") >= 0 ? orderAbcHeader.indexOf("是否新品") : 24;
+const ORDER_BAR = col(orderAbcHeader, "商品条码", 2);
 for (const r of orderAbcRaw.slice(2)) {
   const code = normCode(r[ORDER_CODE]);
-  if (!code || orderAbc.has(code)) continue;
-  const m = text(r[ORDER_ABC]).match(/^[ABC]/i);
-  orderAbc.set(code, m ? m[0].toUpperCase() : "未标");
+  if (code && !orderAbc.has(code)) {
+    const m = text(r[ORDER_ABC]).match(/^[ABC]/i);
+    orderAbc.set(code, m ? m[0].toUpperCase() : "未标");
+  }
+  const y = text(r[ORDER_Y]);
+  if (y) {
+    if (code && !yStatusByCode.has(code)) yStatusByCode.set(code, y);
+    const bar = normCode(r[ORDER_BAR]);
+    if (bar && !yStatusByBar.has(bar)) yStatusByBar.set(bar, y);
+  }
 }
 
 const asOf = asOfOf(ORDER_FILE);
@@ -225,6 +244,10 @@ for (const rec of skus.values()) {
 }
 
 const all = [...skus.values()];
+/* 未分类按核验表 Y列细分：老品→未动销品、新品→新品 */
+for (const x of all) {
+  x.category = refineCategory(x.category, yStatusByCode.get(x.code) || yStatusByBar.get(x.barcode));
+}
 const totalInv = all.reduce((s, x) => s + x.invAmount, 0);
 const totalDel = all.reduce((s, x) => s + x.deliveryAmount, 0);
 
@@ -272,7 +295,7 @@ for (const x of all) {
   row.items.push({
     code: x.code, name: x.name, category: x.category, subCategory: x.subCategory,
     invAmount: r2(x.invAmount), deliveryAmount: r2(x.deliveryAmount),
-    turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), abc: x.abcTag
+    turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), ageDays: x.ageDays, abc: x.abcTag
   });
 }
 const healthRows = health.filter(x => x.sku > 0).map(x => ({
@@ -596,7 +619,7 @@ const result = {
   },
   abc: { basis: "全看板 ABC 统一按核验表《1、自动订货表-底表》W列“贵铜配ABC”判定 A/B/C；底表未收录商品标记为未标（非A）", rows: abc },
   aging: { basis: "库龄=分析日−最近收货日期", rows: agingRows },
-  health: { basis: "周转天数=含税库存金额÷配送计划出库金额（当月实际）；结合零/负库存与无出库判定", rows: healthRows },
+  health: { basis: "周转天数=含税库存金额÷配送计划出库金额（当月实际）；库龄=分析日−核验表《基础数据-当日库存表-日更新》AL列最近收货日期；结合零/负库存与无出库判定", rows: healthRows },
   categories,
   /* 门店经营分析「大仓库存」唯一权威来源：与库存结构分析完全同源同口径 */
   warehouse: {

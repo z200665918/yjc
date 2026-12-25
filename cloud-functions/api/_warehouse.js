@@ -67,6 +67,32 @@ function normalizeCategory(v) {
   if (s.startsWith("食品") || s === "定量食品") return "休食";
   return "未分类";
 }
+/* 未分类商品辅助判定：按核验表《1、自动订货表-底表》Y列“是否新品”细分
+   未分类 + 老品 → 未动销品；未分类 + 新品 → 新品；无匹配仍为未分类 */
+function refineCategory(category, yStatus) {
+  const c = text(category);
+  if (c && c !== "未分类") return c;
+  const y = text(yStatus);
+  if (y === "老品") return "未动销品";
+  if (y === "新品") return "新品";
+  return "未分类";
+}
+function buildYStatusMap(sh) {
+  const map = { byCode: new Map(), byBar: new Map() };
+  if (!sh) return map;
+  const cCode = col(sh.header, "商品编码", 1), cBar = col(sh.header, "商品条码", 2);
+  const cY = col(sh.header, ["是否新品", "商品动销情况"], 24);
+  if (cY < 0) return map;
+  for (const r of sh.data) {
+    const y = text(r[cY]);
+    if (!y) continue;
+    const code = normCode(r[cCode]), bar = normCode(r[cBar]);
+    if (code && !map.byCode.has(code)) map.byCode.set(code, y);
+    if (bar && !map.byBar.has(bar)) map.byBar.set(bar, y);
+  }
+  return map;
+}
+const yStatusOf = (yMap, code, barcode) => yMap.byCode.get(normCode(code)) || yMap.byBar.get(normCode(barcode)) || "";
 function col(header, labels, fallback = -1) {
   const list = (Array.isArray(labels) ? labels : [labels]).map(text).filter(Boolean);
   for (const label of list) {
@@ -334,6 +360,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const shDel = sheetWithHeader(delSnap, 2, [/工作表0|商品汇总/]) || sheetWithHeader(delSnap, 0, [/工作表0|商品汇总/]);
     if (!shInv || !shDel) return null;
     const shAbc = sheetWithHeader(invSnap, 1, ["1、自动订货表-底表", /自动订货表-底表/]);
+    const yMap = buildYStatusMap(shAbc);
     const abcMap = new Map();
     if (shAbc) {
       const cCode = col(shAbc.header, "商品编码", 1), cAbc = col(shAbc.header, "贵铜配ABC", 22);
@@ -402,6 +429,8 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     }
     const all = [...skus.values()];
     if (!all.length) return null;
+    /* 未分类按底表 Y列细分：老品→未动销品，新品→新品 */
+    for (const x of all) x.category = refineCategory(x.category, yStatusOf(yMap, x.code, x.barcode));
     let totalInv = 0, totalDel = 0, negSku = 0, zeroSku = 0, ageSum = 0, ageCnt = 0, healthyCnt = 0;
     for (const x of all) {
       x.ageDays = x.lastIn ? dayDiff(x.lastIn, asOf) : null;
@@ -443,7 +472,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       const items = all.filter(x => x.health === label)
         .map(x => ({ code: x.code, name: x.name, category: x.category, subCategory: x.subCategory,
           invAmount: r2(x.invAmount), deliveryAmount: r2(x.deliveryAmount),
-          turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), abc: x.abcTag }))
+          turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), ageDays: x.ageDays, abc: x.abcTag }))
         .sort((a, b) => b.invAmount - a.invAmount);
       const amount = items.reduce((s, x) => s + x.invAmount, 0);
       return { label, sku: items.length, amount: r2(amount), amountShare: pct(amount, totalInv),
@@ -612,6 +641,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       dept: col(shSales.header, ["产品部门", "商品部门"], 19), qty: col(shSales.header, ["销售数量"], 11),
       amt: col(shSales.header, ["销售金额"], 4) };
     if ([I.prodCode, D.prodCode, S.prodCode].some(i => i < 0)) return null;
+    const yMap = buildYStatusMap(sheetWithHeader(bundle.modules["order-check"], 1, ["1、自动订货表-底表", /自动订货表-底表/]));
     const regionOf = new Map(((dash || {}).storeRegions || []).map(r => [r.name, r.region || "未分配"]));
     const storeMap = new Map(), invMap = new Map(), delMap = new Map(), salesMap = new Map(), catSales = new Map();
     function slot(name, code) {
@@ -662,7 +692,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const violations = [];
     for (const [k, iv] of invMap) {
       const d = delMap.get(k); if (!d) continue;
-      const s = salesMap.get(k), dept = (s && s.dept) || iv.dept || "未分类";
+      const s = salesMap.get(k), dept = refineCategory((s && s.dept) || iv.dept || "未分类", yStatusOf(yMap, iv.code));
       const catKey = storeKey(iv.storeName, iv.storeCode) + "|" + dept, denom = catSales.get(catKey) || 0;
       const selfAmt = d.amt || 0, p = storeParts(iv.storeName);
       violations.push({ store: iv.storeName, region: regionOf.get(iv.storeName) || regionOf.get(p.name) || "未分配",
@@ -719,6 +749,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       aw: col(shOrder.header, "理论大仓库存数量", 48)
     };
     if (C.code < 0 || C.stock < 0 || C.threshold < 0) return null;
+    const yMap = buildYStatusMap(shOrder);
     const rows = [];
     for (const r of shOrder.data) {
       const code = normCode(r[C.code]);
@@ -726,7 +757,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       const stock = num(r[C.stock]), threshold = num(r[C.threshold]);
       rows.push({ statDate: toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
         code, barcode: text(r[C.barcode]), name: text(r[C.name]), spec: text(r[C.spec]),
-        dept: text(r[C.dept]), category: normalizeCategory(r[C.dept]),
+        dept: text(r[C.dept]), category: refineCategory(normalizeCategory(r[C.dept]), yStatusOf(yMap, code, r[C.barcode])),
         isA: text(r[C.abc]).charAt(0).toUpperCase() === "A",
         available: stock, threshold, supplier: text(r[C.supplier]) || "未匹配供应商",
         aw: C.aw >= 0 ? num(r[C.aw]) : null });
@@ -759,22 +790,43 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const shortageList = rows.filter(r => r.threshold > 0 && r.available < r.threshold)
       .map(r => ({ ...r, transit: 0, gyStock: 0, reason: "", arrival: "" }));
 
+    /* 贵阳缺货品类权威来源：核验表《商品档案表》N列“商品部门”（按商品代码/条码匹配），
+       兜底底表大类归一化；不可误取《贵阳可用库存》中的“基本单位”列 */
+    const gyDept = { byCode: new Map(), byBar: new Map() };
+    const shArchive = sheetWithHeader(bundle.modules["order-check"], 0, ["商品档案表", /商品档案表/]);
+    if (shArchive) {
+      const A = { code: col(shArchive.header, "商品代码", 2), barcode: col(shArchive.header, "商品条码", 1),
+        dept: col(shArchive.header, "商品部门", 13) };
+      if (A.dept >= 0) for (const r of shArchive.data) {
+        const d = text(r[A.dept]); if (!d) continue;
+        const c = normCode(r[A.code]), b = normCode(r[A.barcode]);
+        if (c && !gyDept.byCode.has(c)) gyDept.byCode.set(c, d);
+        if (b && !gyDept.byBar.has(b)) gyDept.byBar.set(b, d);
+      }
+    }
     const gySnap = sheetWithHeader(bundle.modules["guiyang-stock"], 0, [/贵阳可用库存/, /工作表0/]);
     const gyItems = [];
     if (gySnap) {
       const G = { code: col(gySnap.header, ["商品代码"], 1), name: col(gySnap.header, ["商品名称"], 2),
+        barcode: col(gySnap.header, ["商品条码"], 3),
         available: col(gySnap.header, ["可用库存", "可用数量"], 10), threshold: col(gySnap.header, ["配送系数"], 15),
-        supplier: col(gySnap.header, ["供应商"], 11), dept: col(gySnap.header, ["商品部门", "大类"], 12),
+        supplier: col(gySnap.header, ["供应商"], 11), dept: col(gySnap.header, ["商品部门", "大类"], -1),
         abc: col(gySnap.header, ["总部畅销商品", "贵阳ABC分类", "ABC"], -1) };
       if (G.code >= 0 && G.available >= 0) {
         const byCode = new Map(rows.map(r => [r.code, r]));
+        const seen = new Set();
         for (const r of gySnap.data) {
           const code = normCode(r[G.code]);
-          if (!code || gyItems.some(x => x.code === code)) continue;
+          if (!code || seen.has(code)) continue;
+          seen.add(code);
           const meta = byCode.get(code);
+          const barcode = G.barcode >= 0 ? text(r[G.barcode]) : "";
           const threshold = G.threshold >= 0 ? num(r[G.threshold]) : (meta?.threshold || 1);
+          const rawDept = (G.dept >= 0 ? text(r[G.dept]) : "") || gyDept.byCode.get(code) || gyDept.byBar.get(normCode(barcode)) || "";
+          let gyCat = rawDept ? normalizeCategory(rawDept) : "未分类";
+          if (gyCat === "未分类" && meta?.category) gyCat = meta.category;
           gyItems.push({ code, name: text(r[G.name]) || meta?.name || code,
-            category: text(r[G.dept]) || meta?.category || "未分类",
+            category: refineCategory(gyCat, yStatusOf(yMap, code, barcode)),
             available: num(r[G.available]), threshold: threshold || 1,
             supplier: text(r[G.supplier]) || meta?.supplier || "未匹配供应商",
             isA: G.abc >= 0 ? text(r[G.abc]).charAt(0).toUpperCase() === "A" : !!meta?.isA });
@@ -827,7 +879,10 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
        未上传该模块时回退内置 12.25预警.xlsx 条码集合。 */
     const uploadedAnde = bundle.modules["ande-warning"] ? andeWarningBarcodes(bundle.modules["ande-warning"]) : null;
     const andeSet = uploadedAnde || new Set((base && base.andeWarningBarcodes) || []);
-    expiryList.forEach(r => { r.andeWarning = andeSet.has(normCode(r.barcode)) ? "是" : "否"; });
+    expiryList.forEach(r => {
+      r.andeWarning = andeSet.has(normCode(r.barcode)) ? "是" : "否";
+      r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode));
+    });
     const slowList = warnRows([/滞销商品预警/], 0, (r, h) => {
       const C = { seq: col(h, "序号", 0), category: col(h, "品类", 1), subCategory: col(h, "商品类别", 2),
         code: col(h, "商品代码", 3), barcode: col(h, "商品条码", 4), name: col(h, "商品名称", 5),
@@ -836,9 +891,10 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       const name = text(r[C.name]); if (!name) return null;
       return { seq: r[C.seq], category: text(r[C.category]), subCategory: text(r[C.subCategory]),
         code: text(r[C.code]), barcode: text(r[C.barcode]), name, unit: text(r[C.unit]),
-        qty: num(r[C.qty]), amount: num(r[C.amount]), lastInbound: text(r[C.lastInbound]),
+        qty: num(r[C.qty]), amount: num(r[C.amount]),         lastInbound: text(r[C.lastInbound]),
         inDays: num(r[C.inDays]), delivery30: num(r[C.delivery30]) };
     });
+    slowList.forEach(r => { r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode)); });
     const promotionList = warnRows([/促销进度跟进/], 0, (r, h) => {
       const C = { code: col(h, "商品代码", 1), barcode: col(h, "商品条码", 2),
         name: col(h, "商品名称", 3), spec: col(h, "商品规格", 4), unit: col(h, "单位", 5),

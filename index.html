@@ -432,7 +432,14 @@ tr.clickableRow.sel td{background:rgba(106,168,122,.18)}
 @media(max-width:560px){body{padding:10px 8px 30px}h1{font-size:18px;letter-spacing:.5px}.sub{font-size:11px}.clock .d{font-size:20px}.clock .t{font-size:11px}.kpis,.sumGrid{grid-template-columns:1fr}.mainTabs{gap:6px}.tabBtn{flex:1;padding:9px 6px}.ctrl{gap:8px}.seg{width:100%;overflow-x:auto}.anaFilters{flex-wrap:wrap}.anaFilters input{width:100%}.loginOverlay .box,.imModal .box{width:calc(100% - 28px)}.pie{width:132px;height:132px}}
 
 /* ============ 绿黄护眼主题覆盖 ============ */
-body{background:radial-gradient(1100px 620px at 12% -8%,rgba(143,181,94,.26),transparent 60%),radial-gradient(900px 520px at 92% 0%,rgba(224,181,81,.22),transparent 62%),linear-gradient(180deg,var(--bg2),var(--bg) 60%)!important;color:var(--txt)!important}
+/* 云聚餐 logo 以极低透明度叠加渐变融入背景，不干扰文字与卡片可读性 */
+body{background:
+  radial-gradient(1100px 620px at 12% -8%,rgba(143,181,94,.26),transparent 60%),
+  radial-gradient(900px 520px at 92% 0%,rgba(224,181,81,.22),transparent 62%),
+  linear-gradient(180deg,rgba(243,247,232,.86) 0%,rgba(243,247,232,.93) 22%,rgba(243,247,232,.98) 46%,rgba(243,247,232,1) 62%),
+  url("assets/云聚餐logo.jpg") center 4%/min(1180px,86vw) auto no-repeat,
+  linear-gradient(180deg,var(--bg2),var(--bg) 60%)!important;
+  background-attachment:fixed!important;color:var(--txt)!important}
 .top{border-bottom-color:var(--line)!important}
 .top::after{background:linear-gradient(90deg,var(--cyan),transparent)!important;box-shadow:0 0 12px rgba(106,168,122,.35)!important}
 h1{background:linear-gradient(92deg,#2f4030 10%,var(--cyan) 55%,var(--amber))!important;-webkit-background-clip:text!important;background-clip:text!important;-webkit-text-fill-color:transparent!important}
@@ -601,98 +608,6 @@ td[contenteditable]:focus{color:var(--txt)!important}
     <div class="pct" id="imPct">0%</div>
   </div>
 </div>
-<div class="loginOverlay" id="loginOverlay">
-  <form class="box" id="loginForm">
-    <h3>云聚仓整合看板登录</h3>
-    <div class="tip">在线版 · 请输入账号和密码后选择仓库进入看板</div>
-    <label>账号<input id="loginUser" type="text" autocomplete="username" autofocus></label>
-    <label>密码<input id="loginPass" type="password" autocomplete="current-password"></label>
-    <div class="err" id="loginErr"></div>
-    <button type="submit">登录</button>
-    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 13 个源文件独立更新、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看与导出）</div>
-  </form>
-</div>
-<div class="loginOverlay" id="warehouseOverlay">
-  <div class="box whBox">
-    <h3>选择进入的仓库看板</h3>
-    <div class="tip">登录后请先选择仓库，铜仁与重庆数据独立存放、互不干扰</div>
-    <div class="whCards">
-      <button type="button" class="whCard on" data-wh="tongren">
-        <span class="whIcon">仓</span><span class="whName">铜仁云聚仓</span><span class="whDesc">配送计划 · 缺货 · 备货一体化看板</span>
-      </button>
-      <button type="button" class="whCard" data-wh="chongqing">
-        <span class="whIcon">仓</span><span class="whName">重庆云聚仓</span><span class="whDesc">与铜仁云聚仓数据逻辑同步</span>
-      </button>
-    </div>
-    <button type="button" id="whEnter">进入所选仓库看板</button>
-  </div>
-</div>
-<div class="loginOverlay" id="confirmOverlay">
-  <div class="box">
-    <h3 id="confirmTitle">数据更新确认</h3>
-    <div class="tip" id="confirmMsg">请确认</div>
-    <div class="confirmBtns"><button type="button" class="ghost" id="confirmCancel">取消</button><button type="button" id="confirmOk">确认更新</button></div>
-  </div>
-</div>
-<div class="loginOverlay" id="permOverlay">
-  <div class="box">
-    <h3>权限管理</h3>
-    <div class="tip" id="permCur"></div>
-    <div id="permBody" style="font-size:12.5px;line-height:1.9;color:var(--txt2);margin:10px 0 16px"></div>
-    <button type="button" id="permOk">知道了</button>
-  </div>
-</div>
-<div class="loginOverlay" id="wxGuide">
-  <div class="wxArrow" aria-hidden="true">↗</div>
-  <div class="box">
-    <h3>请在浏览器中打开本看板</h3>
-    <p>检测到您正在微信内置浏览器中打开，微信可能拦截数据加载、文件上传与报表下载。</p>
-    <div class="wxSteps">请点击右上角 <b>「···」</b>，选择 <b>「在浏览器中打开」</b>，即可正常使用全部功能。</div>
-    <button type="button" id="wxGuideOk">我已了解，继续查看</button>
-  </div>
-</div>
-<div class="loginOverlay" id="updateOverlay">
-  <div class="box" id="updateBox">
-    <h3 id="updateTitle">当日数据更新提示</h3>
-    <div class="tip" id="updateDateTip">数据日期：--</div>
-    <div id="updateContent" style="font-size:12.5px;line-height:1.9;color:var(--txt2);max-height:52vh;overflow:auto;margin:6px 0 14px"></div>
-    <button type="button" id="updateOk">知道了，进入看板</button>
-  </div>
-</div>
-<div class="loginOverlay" id="dataOverlay">
-  <div class="box">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-      <h3>在线数据上传与历史倒查</h3>
-      <button type="button" class="ghost" id="dcClose" style="padding:6px 12px">关闭</button>
-    </div>
-    <div class="tip">13 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
-    <div class="dcWhBar" id="dcWhBar">当前仓库：<b id="dcWhName">铜仁云聚仓</b> · 铜仁与重庆数据独立存放、互不干扰</div>
-    <div class="dcTabs">
-      <button type="button" class="dcTab on" data-dctab="upload">模块上传</button>
-      <button type="button" class="dcTab" data-dctab="history">历史版本倒查</button>
-    </div>
-    <div id="dcUploadPane">
-      <div class="dcStatusBar" id="dcStatusBar">正在加载模块状态…</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-        <div style="font-size:11.5px;color:var(--txt3)">每日更新（11 项）</div>
-        <button type="button" class="dcBtn ghostBtn" id="dcDownloadAllTpl" style="padding:5px 11px">下载全部模板</button>
-      </div>
-      <div class="dcGrid" id="dcDailyGrid"></div>
-      <div style="font-size:11.5px;color:var(--txt3);margin:16px 0 10px">每月更新（2 项）</div>
-      <div class="dcGrid" id="dcMonthlyGrid"></div>
-      <div class="dcNote">数据持久化于 GitHub 仓库 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传，只读账号 <code>yjc</code> 仅可查看与下载模板。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
-    </div>
-    <div id="dcHistoryPane" style="display:none">
-      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-        <select id="dcHistModule" class="ghost" style="padding:7px 10px"></select>
-        <button type="button" class="dcBtn ghostBtn" id="dcHistRefresh">刷新</button>
-      </div>
-      <div class="dcHistList" id="dcHistList"></div>
-      <div id="dcHistPreview"></div>
-    </div>
-  </div>
-</div>
-
 <!-- KPI -->
 <section class="kpis" id="kpis"></section>
 
@@ -815,7 +730,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
 <div class="sectionBreak"><span>门店配送经营数据分析</span></div>
 <section class="card analysis">
   <h3><i></i>门店经营分析<small id="saSub">--</small></h3>
-  <div class="anaDesc">配送经营模型：配送规模 × 库存健康。TOP20 按门店配送额排序；违规自采按门店+商品判定：配送数量 &gt; 50、库存数量为负。自采金额取该商品配送金额，自采金额占比=违规自采金额÷该门店该部门(类别)销售总额（该部门销售额为0显示“—”）。大仓库存指标与品类结构直接取库存结构分析同源含税口径；门店配送额取门店日数据实际额，配送量、门店库存与门店销售取 12-23 门店商品汇总 / 全区库存查询 / ABC分析。</div>
+  <div class="anaDesc">配送经营模型：配送规模 × 库存健康。TOP20 按门店配送额排序；违规自采按门店+商品判定：配送数量 &gt; 50、库存数量为负。自采金额取该商品配送金额，自采金额占比=违规自采金额÷该门店该部门(类别)销售总额（该部门销售额为0显示“—”）。大仓库存指标与品类结构直接取库存结构分析同源含税口径；门店配送额取门店日数据实际额，配送量、门店库存与门店销售取 12-25 门店商品汇总 / 全区库存查询 / ABC分析。</div>
   <div class="sumGrid" id="anaKpis"></div>
   <div class="anaTwo">
     <div>
@@ -867,6 +782,98 @@ td[contenteditable]:focus{color:var(--txt)!important}
   所有数据均标注为<strong>截止到前一日 24:00</strong> 的数据，门店与品类均按<strong>累计达成率</strong>口径计算。本系统为<strong>纯在线部署版本</strong>，数据以 GitHub 仓库为持久存储：管理员在「数据上传与历史」中按 13 个源文件独立上传、独立更新（每日 11 项：ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、订货数据日常核验、安得预警；每月 2 项：门店销售计划、督导片区划分对照表）。每次上传自动保存带时间戳的历史版本并存于 <code>data/store/&lt;仓库&gt;/</code>，代码更新部署不影响历史数据，可随时倒查与恢复；各仓库数据独立存放、互不干扰。
 </div>
 
+</div>
+
+<div class="loginOverlay" id="loginOverlay">
+  <form class="box" id="loginForm">
+    <h3>云聚仓整合看板登录</h3>
+    <div class="tip">在线版 · 请输入账号和密码后选择仓库进入看板</div>
+    <label>账号<input id="loginUser" type="text" autocomplete="username" autofocus></label>
+    <label>密码<input id="loginPass" type="password" autocomplete="current-password"></label>
+    <div class="err" id="loginErr"></div>
+    <button type="submit">登录</button>
+    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 13 个源文件独立更新、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看与导出）</div>
+  </form>
+</div>
+<div class="loginOverlay" id="warehouseOverlay">
+  <div class="box whBox">
+    <h3>选择进入的仓库看板</h3>
+    <div class="tip">登录后请先选择仓库，铜仁与重庆数据独立存放、互不干扰</div>
+    <div class="whCards">
+      <button type="button" class="whCard on" data-wh="tongren">
+        <span class="whIcon">仓</span><span class="whName">铜仁云聚仓</span><span class="whDesc">配送计划 · 缺货 · 备货一体化看板</span>
+      </button>
+      <button type="button" class="whCard" data-wh="chongqing">
+        <span class="whIcon">仓</span><span class="whName">重庆云聚仓</span><span class="whDesc">与铜仁云聚仓数据逻辑同步</span>
+      </button>
+    </div>
+    <button type="button" id="whEnter">进入所选仓库看板</button>
+  </div>
+</div>
+<div class="loginOverlay" id="confirmOverlay">
+  <div class="box">
+    <h3 id="confirmTitle">数据更新确认</h3>
+    <div class="tip" id="confirmMsg">请确认</div>
+    <div class="confirmBtns"><button type="button" class="ghost" id="confirmCancel">取消</button><button type="button" id="confirmOk">确认更新</button></div>
+  </div>
+</div>
+<div class="loginOverlay" id="permOverlay">
+  <div class="box">
+    <h3>权限管理</h3>
+    <div class="tip" id="permCur"></div>
+    <div id="permBody" style="font-size:12.5px;line-height:1.9;color:var(--txt2);margin:10px 0 16px"></div>
+    <button type="button" id="permOk">知道了</button>
+  </div>
+</div>
+<div class="loginOverlay" id="wxGuide">
+  <div class="wxArrow" aria-hidden="true">↗</div>
+  <div class="box">
+    <h3>请在浏览器中打开本看板</h3>
+    <p>检测到您正在微信内置浏览器中打开，微信可能拦截数据加载、文件上传与报表下载。</p>
+    <div class="wxSteps">请点击右上角 <b>「···」</b>，选择 <b>「在浏览器中打开」</b>，即可正常使用全部功能。</div>
+    <button type="button" id="wxGuideOk">我已了解，继续查看</button>
+  </div>
+</div>
+<div class="loginOverlay" id="updateOverlay">
+  <div class="box" id="updateBox">
+    <h3 id="updateTitle">当日数据更新提示</h3>
+    <div class="tip" id="updateDateTip">数据日期：--</div>
+    <div id="updateContent" style="font-size:12.5px;line-height:1.9;color:var(--txt2);max-height:52vh;overflow:auto;margin:6px 0 14px"></div>
+    <button type="button" id="updateOk">知道了，进入看板</button>
+  </div>
+</div>
+<div class="loginOverlay" id="dataOverlay">
+  <div class="box">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <h3>在线数据上传与历史倒查</h3>
+      <button type="button" class="ghost" id="dcClose" style="padding:6px 12px">关闭</button>
+    </div>
+    <div class="tip">13 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
+    <div class="dcWhBar" id="dcWhBar">当前仓库：<b id="dcWhName">铜仁云聚仓</b> · 铜仁与重庆数据独立存放、互不干扰</div>
+    <div class="dcTabs">
+      <button type="button" class="dcTab on" data-dctab="upload">模块上传</button>
+      <button type="button" class="dcTab" data-dctab="history">历史版本倒查</button>
+    </div>
+    <div id="dcUploadPane">
+      <div class="dcStatusBar" id="dcStatusBar">正在加载模块状态…</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
+        <div style="font-size:11.5px;color:var(--txt3)">每日更新（11 项）</div>
+        <button type="button" class="dcBtn ghostBtn" id="dcDownloadAllTpl" style="padding:5px 11px">下载全部模板</button>
+      </div>
+      <div class="dcGrid" id="dcDailyGrid"></div>
+      <div style="font-size:11.5px;color:var(--txt3);margin:16px 0 10px">每月更新（2 项）</div>
+      <div class="dcGrid" id="dcMonthlyGrid"></div>
+      <div class="dcNote">数据持久化于 GitHub 仓库 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传，只读账号 <code>yjc</code> 仅可查看与下载模板。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
+    </div>
+    <div id="dcHistoryPane" style="display:none">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <select id="dcHistModule" class="ghost" style="padding:7px 10px"></select>
+        <button type="button" class="dcBtn ghostBtn" id="dcHistRefresh">刷新</button>
+      </div>
+      <div class="dcHistList" id="dcHistList"></div>
+      <div id="dcHistPreview"></div>
+    </div>
+  </div>
 </div>
 
 <div class="tabPanel" id="panelShortage">
@@ -956,7 +963,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
     <div id="shHistory"></div>
   </div>
 
-  <div class="foot" id="shortageFoot">缺货口径：主仓按核验表底表 AL列当前库存 &lt; BY列配送系数；贵阳按可用库存 &lt; 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；主仓 A 类以底表 W列“贵铜配ABC”为准，贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；贵阳品类按商品代码直接取当日核验表《商品档案表》N列“商品部门”，不出现“未分类”。主仓未匹配商品归入“未分类”，不影响 A 类清单。当日与历史日期汇总在此折叠展示，点击日期可展开查看。</div>
+  <div class="foot" id="shortageFoot">缺货口径：主仓按核验表底表 AL列当前库存 &lt; BY列配送系数；贵阳按可用库存 &lt; 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；主仓 A 类以底表 W列“贵铜配ABC”为准，贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；贵阳品类按商品代码/条码取当日核验表《商品档案表》N列“商品部门”，无匹配回退底表大类，未分类再按Y列细分（老品→未动销品、新品→新品）。主仓未匹配商品按核验表底表 Y列辅助判定（老品→未动销品、新品→新品，无匹配仍为未分类），不影响 A 类清单。当日与历史日期汇总在此折叠展示，点击日期可展开查看。</div>
 </div>
 
 <div class="tabPanel" id="panelShortagelist">
@@ -1038,7 +1045,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
           <button type="button" id="invHealthDrillClose" class="ghost" style="padding:4px 10px">收起</button>
           <span class="psCount" id="invHealthDrillCount"></span>
         </div>
-        <div class="tbWrap"><table><thead><tr><th>#</th><th>商品代码</th><th>商品名称</th><th>品类</th><th>子品类</th><th>ABC</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th></tr></thead><tbody id="invHealthDrillTbl"></tbody></table></div>
+        <div class="tbWrap"><table><thead><tr><th>#</th><th>商品代码</th><th>商品名称</th><th>品类</th><th>子品类</th><th>ABC</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th><th>库龄(天)</th></tr></thead><tbody id="invHealthDrillTbl"></tbody></table></div>
       </div>
     </div>
     <div class="card">
@@ -1087,7 +1094,7 @@ td[contenteditable]:focus{color:var(--txt)!important}
     </div>
   </section>
 
-  <div class="foot">库存结构分析口径：库存金额以本页为全区唯一权威，取每日核验表《基础数据-当日库存表-日更新》“含税库存金额”列（折算万元）；全看板配送出库数据统一拉取配送计划下的《1223商品汇总.xlsx》配送数据（当月实际，与配送计划累计实际额一致，不折月均），两类数据按商品代码合并。全看板 ABC 统一按核验表《1、自动订货表-底表》W列“贵铜配ABC”判定，底表未收录或未标记标记为未标（非A），不再用商品档案兜底；库龄＝分析日−最近收货日期，周转天数＝含税库存金额÷配送计划出库金额；四象限以含税库存金额与出库金额的中位数为分界。产品结构分析按品类-子品类对比销售与库存 SKU 数及金额占比，按占比差给出拓品/缩品建议（阈值见表格上方）。仅读取用户工作簿，不修改源文件。</div>
+  <div class="foot">库存结构分析口径：库存金额以本页为全区唯一权威，取每日核验表《基础数据-当日库存表-日更新》“含税库存金额”列（折算万元）；全看板配送出库数据统一拉取配送计划下的《1225商品汇总.xlsx》配送数据（当月实际，与配送计划累计实际额一致，不折月均），两类数据按商品代码合并。全看板 ABC 统一按核验表《1、自动订货表-底表》W列“贵铜配ABC”判定，底表未收录或未标记标记为未标（非A），不再用商品档案兜底；库龄＝分析日−最近收货日期（核验表《基础数据-当日库存表-日更新》AL列），周转天数＝含税库存金额÷配送计划出库金额；未分类商品按核验表底表 Y列辅助判定（老品→未动销品、新品→新品）；四象限以含税库存金额与出库金额的中位数为分界。产品结构分析按品类-子品类对比销售与库存 SKU 数及金额占比，按占比差给出拓品/缩品建议（阈值见表格上方）。仅读取用户工作簿，不修改源文件。</div>
 </div>
 
 <div class="tabPanel" id="panelSupplier">
@@ -1333,7 +1340,7 @@ function applyWarehouseUI(){
   if($("#whRegionTitle")) $("#whRegionTitle").textContent = `${wn}区域品类缺货情况`;
   if($("#whAListTitle")) $("#whAListTitle").textContent = `${wn}缺货 A 类产品清单`;
   if($("#whAwTitle")) $("#whAwTitle").textContent = `${wn}还原后缺货率品类分布`;
-  if($("#shortageFoot")) $("#shortageFoot").textContent = `缺货口径：${sn}按核验表底表 AL列当前库存 < BY列配送系数；贵阳按可用库存 < 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；${sn} A 类以底表 W列“贵铜配ABC”为准，贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；贵阳品类按商品代码直接取当日核验表《商品档案表》N列“商品部门”，不出现“未分类”。${sn}未匹配商品归入“未分类”，不影响 A 类清单。当日与历史日期汇总在此折叠展示，点击日期可展开查看。`;
+  if($("#shortageFoot")) $("#shortageFoot").textContent = `缺货口径：${sn}按核验表底表 AL列当前库存 < BY列配送系数；贵阳按可用库存 < 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；${sn} A 类以底表 W列“贵铜配ABC”为准，贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；贵阳品类按商品代码/条码取当日核验表《商品档案表》N列“商品部门”，无匹配回退底表大类，未分类再按Y列细分（老品→未动销品、新品→新品）。${sn}未匹配商品按核验表底表 Y列辅助判定（老品→未动销品、新品→新品，无匹配仍为未分类），不影响 A 类清单。当日与历史日期汇总在此折叠展示，点击日期可展开查看。`;
   if($("#shListFoot")) $("#shListFoot").textContent = `口径（12-21起）：缺货商品取核验表《1、自动订货表-底表》AL列“当前库存”<BY列“配送系数”；商品代码/条码/名称/部门(S列大类)/类别(T列商品类别)/规格(E列规格型号)均取该底表；当前可用库存=AL列，当前在途库存=AV列“理论大仓库存数量”−AL列，贵阳库存取当日贵阳可用库存 K列。供应商取底表“供应商”列（底表未收录时以贵阳可用库存供应商兜底）。到货时间优先级：可用库存 > 在途库存 > 贵阳库存。${sn} A/B/C 以核验表底表 W列“贵铜配ABC”为准，底表未收录或未标记一律非A（不用商品档案兜底）；贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；缺货原因仅随源文件上传更新。`;
   if($("#dcWhName")) $("#dcWhName").textContent = wn;
   if($("#dataOverlay") && $("#dataOverlay").style.display === "flex") dcLoadModules();
@@ -1477,7 +1484,7 @@ async function load(){
 
 const SH_CATS = ["酒水","粮油","休食","日化","百货","散称食品"];
 const SH_COLORS = ["#2e8b6b","#e0a82e","#5b8ff9","#e07a5f","#9b7ebd","#8fbf4a","#c96a8a","#7a8699","#3d8c9e","#c08a3e"];
-const SH_CATS_ALL = ["酒水","粮油","休食","日化","百货","散称食品","牛奶","未分类","定量食品","物料"];
+const SH_CATS_ALL = ["酒水","粮油","休食","日化","百货","散称食品","牛奶","未动销品","新品","未分类","定量食品","物料"];
 function shColor(name){
   const i = SH_CATS_ALL.indexOf(name);
   if(i >= 0) return SH_COLORS[i % SH_COLORS.length];
@@ -1654,7 +1661,7 @@ function shRender(){
   shBar($("#shBarTrA"), tc.map(x=>({category:x.category,value:x.aShortage})));
   shBar($("#shBarGy"), gc.map(x=>({category:x.category,value:x.shortage})));
   shBar($("#shBarGyA"), gc.map(x=>({category:x.category,value:x.aShortage||0})));
-  $("#shGyNote").innerHTML = `${wn}缺货取核验表底表 AL列当前库存 &lt; BY列配送系数；贵阳缺货判定：可用库存 &lt; 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；${wn} A 类取底表 W列“贵铜配ABC”=A，贵阳 A 类取商品档案 M列“总部畅销商品”=A类商品，且仅列两地缺货商品；贵阳品类按商品代码直接取当日核验表《商品档案表》N列“商品部门”（无“未分类”）；贵阳代码匹配率 ${s.matchRate||0}%，${wn} A 类供应商匹配率 ${s.supplierMatchRate||0}%。${wn}未匹配商品归入“未分类”，供应商未匹配显示“未匹配供应商”。`;
+  $("#shGyNote").innerHTML = `${wn}缺货取核验表底表 AL列当前库存 &lt; BY列配送系数；贵阳缺货判定：可用库存 &lt; 配送系数（按商品代码取底表 BY 列，未匹配兜底 1），两地口径一致；${wn} A 类取底表 W列“贵铜配ABC”=A，贵阳 A 类取商品档案 M列“总部畅销商品”=A类商品，且仅列两地缺货商品；贵阳品类按商品代码/条码取当日核验表《商品档案表》N列“商品部门”（无匹配回退底表大类）；贵阳代码匹配率 ${s.matchRate||0}%，${wn} A 类供应商匹配率 ${s.supplierMatchRate||0}%。${wn}未匹配商品按核验表底表 Y列辅助判定（老品→未动销品、新品→新品，无匹配仍为未分类），供应商未匹配显示“未匹配供应商”。`;
   shFillSelect($("#shTrCategory"), SH_CATS);
   shFillSelect($("#shGyCategory"), gc.map(x=>x.category));
   const gyRows=day.guiyang?.aList||[];
@@ -1853,7 +1860,8 @@ function invRenderHealthDrill(){
     <td>${esc(x.category)}</td><td>${esc(x.subCategory||"")}</td><td>${esc(x.abc||"")}</td>
     <td class="mono">${fmt2(x.invAmount)}</td><td class="mono">${fmt2(x.deliveryAmount)}</td>
     <td class="mono">${x.turnoverDays===null||x.turnoverDays===undefined?"--":Number(x.turnoverDays).toFixed(1)}</td>
-  </tr>`).join("") || `<tr><td colspan="9" style="text-align:center;color:var(--txt3);padding:14px">无匹配商品</td></tr>`;
+    <td class="mono">${x.ageDays===null||x.ageDays===undefined?"--":Number(x.ageDays)}</td>
+  </tr>`).join("") || `<tr><td colspan="10" style="text-align:center;color:var(--txt3);padding:14px">无匹配商品</td></tr>`;
   applySavedSorts();
 }
 

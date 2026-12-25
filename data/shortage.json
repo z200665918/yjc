@@ -1,6 +1,6 @@
 {
   "date": "12-25",
-  "importedAt": "2026-12-25 11:42",
+  "importedAt": "2026-12-25 15:19",
   "threshold": 1,
   "summary": {
     "tongrenTotal": 147,
@@ -316,300 +316,102 @@
   "guiyang": {
     "categories": [
       {
-        "category": "公斤",
-        "totalSku": 770,
-        "shortage": 93,
-        "shortageRate": 12.1,
+        "category": "散称食品",
+        "totalSku": 756,
+        "shortage": 90,
+        "shortageRate": 11.9,
         "aTotalSku": 180,
         "aShortage": 1,
         "aShortageRate": 0.6
       },
       {
-        "category": "个",
-        "totalSku": 591,
-        "shortage": 45,
-        "shortageRate": 7.6,
-        "aTotalSku": 104,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "包",
-        "totalSku": 889,
-        "shortage": 40,
-        "shortageRate": 4.5,
-        "aTotalSku": 249,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "盒",
-        "totalSku": 393,
-        "shortage": 32,
-        "shortageRate": 8.1,
-        "aTotalSku": 68,
-        "aShortage": 1,
-        "aShortageRate": 1.5
-      },
-      {
-        "category": "瓶",
-        "totalSku": 648,
-        "shortage": 25,
-        "shortageRate": 3.9,
-        "aTotalSku": 149,
-        "aShortage": 2,
-        "aShortageRate": 1.3
-      },
-      {
-        "category": "套",
-        "totalSku": 36,
-        "shortage": 12,
-        "shortageRate": 33.3,
-        "aTotalSku": 5,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "双",
-        "totalSku": 188,
-        "shortage": 8,
-        "shortageRate": 4.3,
-        "aTotalSku": 22,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "支",
-        "totalSku": 248,
-        "shortage": 7,
-        "shortageRate": 2.8,
-        "aTotalSku": 77,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "件",
-        "totalSku": 15,
-        "shortage": 6,
-        "shortageRate": 40,
+        "category": "未分类",
+        "totalSku": 98,
+        "shortage": 71,
+        "shortageRate": 72.4,
         "aTotalSku": 0,
         "aShortage": 0,
         "aShortageRate": 0
       },
       {
-        "category": "箱",
-        "totalSku": 5,
-        "shortage": 5,
-        "shortageRate": 100,
-        "aTotalSku": 0,
+        "category": "休食",
+        "totalSku": 988,
+        "shortage": 47,
+        "shortageRate": 4.8,
+        "aTotalSku": 260,
         "aShortage": 0,
         "aShortageRate": 0
       },
       {
-        "category": "袋",
-        "totalSku": 143,
-        "shortage": 4,
-        "shortageRate": 2.8,
-        "aTotalSku": 36,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "提",
-        "totalSku": 43,
-        "shortage": 4,
-        "shortageRate": 9.3,
-        "aTotalSku": 9,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "把",
-        "totalSku": 104,
-        "shortage": 4,
-        "shortageRate": 3.8,
-        "aTotalSku": 27,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "条",
-        "totalSku": 105,
-        "shortage": 3,
+        "category": "百货",
+        "totalSku": 1456,
+        "shortage": 42,
         "shortageRate": 2.9,
-        "aTotalSku": 26,
-        "aShortage": 1,
-        "aShortageRate": 3.8
+        "aTotalSku": 269,
+        "aShortage": 2,
+        "aShortageRate": 0.7
       },
       {
-        "category": "罐",
-        "totalSku": 65,
-        "shortage": 2,
-        "shortageRate": 3.1,
-        "aTotalSku": 22,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "厅",
-        "totalSku": 17,
-        "shortage": 2,
-        "shortageRate": 11.8,
-        "aTotalSku": 8,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "桶",
-        "totalSku": 99,
-        "shortage": 2,
-        "shortageRate": 2,
-        "aTotalSku": 31,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "板",
-        "totalSku": 37,
-        "shortage": 2,
-        "shortageRate": 5.4,
-        "aTotalSku": 8,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "本",
-        "totalSku": 57,
-        "shortage": 2,
-        "shortageRate": 3.5,
-        "aTotalSku": 14,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "张",
-        "totalSku": 19,
-        "shortage": 2,
-        "shortageRate": 10.5,
-        "aTotalSku": 2,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "排",
-        "totalSku": 22,
-        "shortage": 1,
-        "shortageRate": 4.5,
-        "aTotalSku": 4,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "听",
-        "totalSku": 9,
-        "shortage": 1,
-        "shortageRate": 11.1,
-        "aTotalSku": 2,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "碗",
-        "totalSku": 8,
-        "shortage": 1,
-        "shortageRate": 12.5,
-        "aTotalSku": 1,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "片",
-        "totalSku": 8,
-        "shortage": 1,
-        "shortageRate": 12.5,
-        "aTotalSku": 2,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "块",
-        "totalSku": 20,
-        "shortage": 1,
+        "category": "酒水",
+        "totalSku": 442,
+        "shortage": 22,
         "shortageRate": 5,
-        "aTotalSku": 4,
+        "aTotalSku": 107,
         "aShortage": 0,
         "aShortageRate": 0
       },
       {
-        "category": "卷",
-        "totalSku": 25,
-        "shortage": 1,
-        "shortageRate": 4,
-        "aTotalSku": 5,
-        "aShortage": 0,
-        "aShortageRate": 0
+        "category": "粮油",
+        "totalSku": 473,
+        "shortage": 20,
+        "shortageRate": 4.2,
+        "aTotalSku": 128,
+        "aShortage": 1,
+        "aShortageRate": 0.8
       },
       {
-        "category": "台",
-        "totalSku": 6,
-        "shortage": 1,
-        "shortageRate": 16.7,
-        "aTotalSku": 0,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "扎",
-        "totalSku": 9,
-        "shortage": 1,
-        "shortageRate": 11.1,
-        "aTotalSku": 1,
-        "aShortage": 0,
-        "aShortageRate": 0
-      },
-      {
-        "category": "米",
-        "totalSku": 1,
-        "shortage": 1,
-        "shortageRate": 100,
-        "aTotalSku": 0,
-        "aShortage": 0,
-        "aShortageRate": 0
+        "category": "日化",
+        "totalSku": 541,
+        "shortage": 17,
+        "shortageRate": 3.1,
+        "aTotalSku": 152,
+        "aShortage": 1,
+        "aShortageRate": 0.7
       }
     ],
     "aList": [
       {
         "code": "020225",
         "name": "海天鲜味生抽800ml",
-        "category": "瓶",
+        "category": "粮油",
         "available": 0,
         "supplier": "A贵州晟泓达商贸有限公司"
       },
       {
         "code": "040699",
         "name": "立白清新柠檬洗洁精1kg",
-        "category": "瓶",
+        "category": "日化",
         "available": 0,
         "supplier": "A贵州云选电子商务有限公司"
       },
       {
         "code": "0500924",
         "name": "布鲁可变形金刚星辰版第5弹-白刃破晓",
-        "category": "盒",
+        "category": "百货",
         "available": 0,
         "supplier": "A（原金英）贵州玩乐多贸易有限公司"
       },
       {
         "code": "054550",
         "name": "依顿爱61372-XL男士平角裤",
-        "category": "条",
+        "category": "百货",
         "available": 0,
         "supplier": "A湖北依村坊商贸有限公司"
       },
       {
         "code": "0800304",
         "name": "唐の味缘吸吸果爽葡萄味散装",
-        "category": "公斤",
+        "category": "散称食品",
         "available": 0.02,
         "supplier": "AY广东康迪隆食品科技有限公司"
       }
@@ -676,7 +478,7 @@
         "andeWarning": "否",
         "seq": "3",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "面包糕点",
         "code": "031490",
         "barcode": "6946925401727",
@@ -693,7 +495,7 @@
         "andeWarning": "是",
         "seq": "4",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "中式糕点",
         "code": "0302064",
         "barcode": "6974372940285",
@@ -778,7 +580,7 @@
         "andeWarning": "否",
         "seq": "9",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "素食小吃",
         "code": "030805",
         "barcode": "6975241370097",
@@ -846,7 +648,7 @@
         "andeWarning": "否",
         "seq": "13",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "面包糕点",
         "code": "0301758",
         "barcode": "6954491300399",
@@ -863,7 +665,7 @@
         "andeWarning": "是",
         "seq": "14",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "面包糕点",
         "code": "030089",
         "barcode": "6922359501523",
@@ -880,7 +682,7 @@
         "andeWarning": "是",
         "seq": "15",
         "type": "短保临期",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "面包糕点",
         "code": "031151",
         "barcode": "6922359500267",
@@ -1046,7 +848,7 @@
       },
       {
         "seq": "9",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "零售5角-1元装",
         "code": "032858",
         "barcode": "6925861538988",
@@ -1116,7 +918,7 @@
       },
       {
         "seq": "14",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "麻辣肉食",
         "code": "0301946",
         "barcode": "6926264504853",
@@ -2026,7 +1828,7 @@
       },
       {
         "seq": "79",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "膨化",
         "code": "0301904",
         "barcode": "6924605324528",
@@ -2376,7 +2178,7 @@
       },
       {
         "seq": "104",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "面包糕点",
         "code": "032420",
         "barcode": "6970367650429",
@@ -2474,7 +2276,7 @@
       },
       {
         "seq": "111",
-        "category": "未分类",
+        "category": "未动销品",
         "subCategory": "冲饮糊粉",
         "code": "031889",
         "barcode": "6971095497256",
@@ -92128,7 +91930,7 @@
     },
     "12-25": {
       "date": "12-25",
-      "importedAt": "2026-12-25 11:42",
+      "importedAt": "2026-12-25 15:19",
       "threshold": 1,
       "summary": {
         "tongrenTotal": 147,
@@ -92444,300 +92246,102 @@
       "guiyang": {
         "categories": [
           {
-            "category": "公斤",
-            "totalSku": 770,
-            "shortage": 93,
-            "shortageRate": 12.1,
+            "category": "散称食品",
+            "totalSku": 756,
+            "shortage": 90,
+            "shortageRate": 11.9,
             "aTotalSku": 180,
             "aShortage": 1,
             "aShortageRate": 0.6
           },
           {
-            "category": "个",
-            "totalSku": 591,
-            "shortage": 45,
-            "shortageRate": 7.6,
-            "aTotalSku": 104,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "包",
-            "totalSku": 889,
-            "shortage": 40,
-            "shortageRate": 4.5,
-            "aTotalSku": 249,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "盒",
-            "totalSku": 393,
-            "shortage": 32,
-            "shortageRate": 8.1,
-            "aTotalSku": 68,
-            "aShortage": 1,
-            "aShortageRate": 1.5
-          },
-          {
-            "category": "瓶",
-            "totalSku": 648,
-            "shortage": 25,
-            "shortageRate": 3.9,
-            "aTotalSku": 149,
-            "aShortage": 2,
-            "aShortageRate": 1.3
-          },
-          {
-            "category": "套",
-            "totalSku": 36,
-            "shortage": 12,
-            "shortageRate": 33.3,
-            "aTotalSku": 5,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "双",
-            "totalSku": 188,
-            "shortage": 8,
-            "shortageRate": 4.3,
-            "aTotalSku": 22,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "支",
-            "totalSku": 248,
-            "shortage": 7,
-            "shortageRate": 2.8,
-            "aTotalSku": 77,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "件",
-            "totalSku": 15,
-            "shortage": 6,
-            "shortageRate": 40,
+            "category": "未分类",
+            "totalSku": 98,
+            "shortage": 71,
+            "shortageRate": 72.4,
             "aTotalSku": 0,
             "aShortage": 0,
             "aShortageRate": 0
           },
           {
-            "category": "箱",
-            "totalSku": 5,
-            "shortage": 5,
-            "shortageRate": 100,
-            "aTotalSku": 0,
+            "category": "休食",
+            "totalSku": 988,
+            "shortage": 47,
+            "shortageRate": 4.8,
+            "aTotalSku": 260,
             "aShortage": 0,
             "aShortageRate": 0
           },
           {
-            "category": "袋",
-            "totalSku": 143,
-            "shortage": 4,
-            "shortageRate": 2.8,
-            "aTotalSku": 36,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "提",
-            "totalSku": 43,
-            "shortage": 4,
-            "shortageRate": 9.3,
-            "aTotalSku": 9,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "把",
-            "totalSku": 104,
-            "shortage": 4,
-            "shortageRate": 3.8,
-            "aTotalSku": 27,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "条",
-            "totalSku": 105,
-            "shortage": 3,
+            "category": "百货",
+            "totalSku": 1456,
+            "shortage": 42,
             "shortageRate": 2.9,
-            "aTotalSku": 26,
-            "aShortage": 1,
-            "aShortageRate": 3.8
+            "aTotalSku": 269,
+            "aShortage": 2,
+            "aShortageRate": 0.7
           },
           {
-            "category": "罐",
-            "totalSku": 65,
-            "shortage": 2,
-            "shortageRate": 3.1,
-            "aTotalSku": 22,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "厅",
-            "totalSku": 17,
-            "shortage": 2,
-            "shortageRate": 11.8,
-            "aTotalSku": 8,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "桶",
-            "totalSku": 99,
-            "shortage": 2,
-            "shortageRate": 2,
-            "aTotalSku": 31,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "板",
-            "totalSku": 37,
-            "shortage": 2,
-            "shortageRate": 5.4,
-            "aTotalSku": 8,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "本",
-            "totalSku": 57,
-            "shortage": 2,
-            "shortageRate": 3.5,
-            "aTotalSku": 14,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "张",
-            "totalSku": 19,
-            "shortage": 2,
-            "shortageRate": 10.5,
-            "aTotalSku": 2,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "排",
-            "totalSku": 22,
-            "shortage": 1,
-            "shortageRate": 4.5,
-            "aTotalSku": 4,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "听",
-            "totalSku": 9,
-            "shortage": 1,
-            "shortageRate": 11.1,
-            "aTotalSku": 2,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "碗",
-            "totalSku": 8,
-            "shortage": 1,
-            "shortageRate": 12.5,
-            "aTotalSku": 1,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "片",
-            "totalSku": 8,
-            "shortage": 1,
-            "shortageRate": 12.5,
-            "aTotalSku": 2,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "块",
-            "totalSku": 20,
-            "shortage": 1,
+            "category": "酒水",
+            "totalSku": 442,
+            "shortage": 22,
             "shortageRate": 5,
-            "aTotalSku": 4,
+            "aTotalSku": 107,
             "aShortage": 0,
             "aShortageRate": 0
           },
           {
-            "category": "卷",
-            "totalSku": 25,
-            "shortage": 1,
-            "shortageRate": 4,
-            "aTotalSku": 5,
-            "aShortage": 0,
-            "aShortageRate": 0
+            "category": "粮油",
+            "totalSku": 473,
+            "shortage": 20,
+            "shortageRate": 4.2,
+            "aTotalSku": 128,
+            "aShortage": 1,
+            "aShortageRate": 0.8
           },
           {
-            "category": "台",
-            "totalSku": 6,
-            "shortage": 1,
-            "shortageRate": 16.7,
-            "aTotalSku": 0,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "扎",
-            "totalSku": 9,
-            "shortage": 1,
-            "shortageRate": 11.1,
-            "aTotalSku": 1,
-            "aShortage": 0,
-            "aShortageRate": 0
-          },
-          {
-            "category": "米",
-            "totalSku": 1,
-            "shortage": 1,
-            "shortageRate": 100,
-            "aTotalSku": 0,
-            "aShortage": 0,
-            "aShortageRate": 0
+            "category": "日化",
+            "totalSku": 541,
+            "shortage": 17,
+            "shortageRate": 3.1,
+            "aTotalSku": 152,
+            "aShortage": 1,
+            "aShortageRate": 0.7
           }
         ],
         "aList": [
           {
             "code": "020225",
             "name": "海天鲜味生抽800ml",
-            "category": "瓶",
+            "category": "粮油",
             "available": 0,
             "supplier": "A贵州晟泓达商贸有限公司"
           },
           {
             "code": "040699",
             "name": "立白清新柠檬洗洁精1kg",
-            "category": "瓶",
+            "category": "日化",
             "available": 0,
             "supplier": "A贵州云选电子商务有限公司"
           },
           {
             "code": "0500924",
             "name": "布鲁可变形金刚星辰版第5弹-白刃破晓",
-            "category": "盒",
+            "category": "百货",
             "available": 0,
             "supplier": "A（原金英）贵州玩乐多贸易有限公司"
           },
           {
             "code": "054550",
             "name": "依顿爱61372-XL男士平角裤",
-            "category": "条",
+            "category": "百货",
             "available": 0,
             "supplier": "A湖北依村坊商贸有限公司"
           },
           {
             "code": "0800304",
             "name": "唐の味缘吸吸果爽葡萄味散装",
-            "category": "公斤",
+            "category": "散称食品",
             "available": 0.02,
             "supplier": "AY广东康迪隆食品科技有限公司"
           }
@@ -92804,7 +92408,7 @@
             "andeWarning": "否",
             "seq": "3",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "面包糕点",
             "code": "031490",
             "barcode": "6946925401727",
@@ -92821,7 +92425,7 @@
             "andeWarning": "是",
             "seq": "4",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "中式糕点",
             "code": "0302064",
             "barcode": "6974372940285",
@@ -92906,7 +92510,7 @@
             "andeWarning": "否",
             "seq": "9",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "素食小吃",
             "code": "030805",
             "barcode": "6975241370097",
@@ -92974,7 +92578,7 @@
             "andeWarning": "否",
             "seq": "13",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "面包糕点",
             "code": "0301758",
             "barcode": "6954491300399",
@@ -92991,7 +92595,7 @@
             "andeWarning": "是",
             "seq": "14",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "面包糕点",
             "code": "030089",
             "barcode": "6922359501523",
@@ -93008,7 +92612,7 @@
             "andeWarning": "是",
             "seq": "15",
             "type": "短保临期",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "面包糕点",
             "code": "031151",
             "barcode": "6922359500267",
@@ -93174,7 +92778,7 @@
           },
           {
             "seq": "9",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "零售5角-1元装",
             "code": "032858",
             "barcode": "6925861538988",
@@ -93244,7 +92848,7 @@
           },
           {
             "seq": "14",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "麻辣肉食",
             "code": "0301946",
             "barcode": "6926264504853",
@@ -94154,7 +93758,7 @@
           },
           {
             "seq": "79",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "膨化",
             "code": "0301904",
             "barcode": "6924605324528",
@@ -94504,7 +94108,7 @@
           },
           {
             "seq": "104",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "面包糕点",
             "code": "032420",
             "barcode": "6970367650429",
@@ -94602,7 +94206,7 @@
           },
           {
             "seq": "111",
-            "category": "未分类",
+            "category": "未动销品",
             "subCategory": "冲饮糊粉",
             "code": "031889",
             "barcode": "6971095497256",
@@ -100251,7 +99855,7 @@
       ]
     }
   },
-  "updatedAt": "2026-12-25 11:42",
+  "updatedAt": "2026-12-25 15:19",
   "statDate": "2026-12-25",
   "andeWarningAsOf": "2026-12-25",
   "andeWarningSource": "12.25预警.xlsx",

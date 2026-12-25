@@ -203,7 +203,7 @@ async function updateShortage(stamp) {
   console.log(`[3/4] 安得预警（12.25预警.xlsx）F列条码：${andeBarcodes.length} 个`);
 
   /* 合成 12-25 缺货数据：复用线上云函数 buildShortage，保证与上传模块合成口径一致 */
-  const orderSheets = readCompact(ORDER_FILE, ["1、自动订货表-底表"]);
+  const orderSheets = readCompact(ORDER_FILE, ["1、自动订货表-底表", "商品档案表"]);
   const gyRaw = readCompact(GY_FILE)["工作表0"] || [];
   const gySheets = { "工作表0": gyRaw.slice(2) }; /* 源文件表头在第3行，裁掉前两行使表头位于第1行 */
   const tplWb = XLSX.readFile(SHORTAGE_TPL, { cellDates: false,
