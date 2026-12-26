@@ -316,11 +316,11 @@ async function main() {
       }
       const raw = Buffer.from(JSON.stringify({ sheets }), "utf8");
       const gz = zlib.gzipSync(raw, { level: 6 });
-      const b64 = gz.toString("base64");
-      const chunkSize = Math.round(1.6 * 1024 * 1024);
+      /* 必须按二进制切片后逐片独立 base64 编码，禁止跨 base64 字符边界切分 */
+      const sliceSize = Math.round(1.2 * 1024 * 1024);
       const shas = [];
-      for (let i = 0; i < b64.length; i += chunkSize) {
-        const r = await call("/api/upload/chunk", "POST", { content: b64.slice(i, i + chunkSize) });
+      for (let i = 0; i < gz.length; i += sliceSize) {
+        const r = await call("/api/upload/chunk", "POST", { content: gz.subarray(i, Math.min(gz.length, i + sliceSize)).toString("base64") });
         shas.push(r.sha);
       }
       assert(shas.every(s => /^[0-9a-f]{40}$/.test(s)), "分片应返回有效 GitHub blob SHA");
