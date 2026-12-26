@@ -134,11 +134,41 @@ function sessionCookie(token, request, maxAge = SESSION_MAX_AGE) {
   return `${COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
 }
 
-/* ---------- GitHub 仓库存储（Git Data API：单次上传=一次原子提交） ---------- */
+/* ---------- EdgeOne Blob 持久化存储（腾讯云同区域，强一致；消除跨境 GitHub API 依赖） ----------
+   所有 manifest / 快照 / 暂存状态均保存在命名空间 yjc_data_store，上传直传保存在 yjc_upload_staging。
+   保留 gh* 函数签名作为存储门面，现有 13 模块与上传/恢复/历史链路无需改动即可平滑切换。 */
 const GH_TOKEN = process.env.GITHUB_TOKEN || "";
 const GH_REPO = process.env.GITHUB_REPO || "z200665918/YJC";
 const GH_BRANCH = process.env.GITHUB_BRANCH || "main";
 const GH_API = process.env.GITHUB_API_BASE || "https://api.github.com/repos";
+const DATA_STORE_NAME = "yjc_data_store";
+const STAGING_STORE_NAME = "yjc_upload_staging";
+let DATA_STORE = null;
+async function getDataStore() {
+  if (DATA_STORE) return DATA_STORE;
+  const m = await import("@edgeone/pages-blob");
+  DATA_STORE = m.getStore({ name: DATA_STORE_NAME, consistency: "strong" });
+  return DATA_STORE;
+}
+async function blobReadRaw(store, key, consistency = "strong") {
+  const obj = await store.get(key, { consistency });
+  return blobPayloadToBuffer(obj);
+}
+/* 兼容各版本 @edgeone/pages-blob 的 get() 返回形态 */
+async function blobPayloadToBuffer(obj) {
+  if (!obj) return null;
+  if (Buffer.isBuffer(obj)) return obj;
+  if (typeof obj === "string") return Buffer.from(obj, "utf8");
+  if (obj instanceof ArrayBuffer) return Buffer.from(obj);
+  if (ArrayBuffer.isView(obj)) return Buffer.from(obj.buffer, obj.byteOffset, obj.byteLength);
+  if (typeof obj.arrayBuffer === "function") return Buffer.from(await obj.arrayBuffer());
+  if (obj.body) {
+    const r = obj instanceof Response ? obj : new Response(obj.body);
+    return Buffer.from(await r.arrayBuffer());
+  }
+  if (obj.data) return blobPayloadToBuffer(obj.data);
+  return null;
+}
 const STORE_PREFIX = "data/store";
 const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; /* 直传单模块解析后 JSON 上限 32MB */
 const MAX_CHUNKED_BYTES = 120 * 1024 * 1024; /* 分片上传解压后 JSON 上限 120MB（大 ABC 分析等） */
@@ -160,53 +190,30 @@ function ghHeaders() {
   };
 }
 const sleep = ms => new Promise(res => setTimeout(res, ms));
+/* 兼容旧版分片路径：以 Blob 命名空间模拟最小 Git Blob 接口 */
 async function ghFetch(path, options = {}) {
-  if (!GH_TOKEN) throw new Error("云端尚未配置 GITHUB_TOKEN，无法写入仓库存储，请在 EdgeOne 环境变量中配置后重试");
-  let lastErr = null;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    try {
-      const r = await fetch(`${GH_API}/${GH_REPO}/${path}`, {
-        ...options, headers: { ...ghHeaders(), ...(options.headers || {}) }
-      });
-      if (r.status === 404) return null;
-      const text = await r.text();
-      let body = null;
-      try { body = text ? JSON.parse(text) : null; } catch (_) { body = null; }
-      if (!r.ok) {
-        const msg = (body && body.message) || text || "请求失败";
-        /* 5xx / 429 / 截断响应可重试，其余状态码立即返回明确错误 */
-        if ((r.status >= 500 || r.status === 429 || !body) && attempt < 3) {
-          lastErr = new Error(`GitHub API ${r.status}: ${msg}`);
-          await sleep(400 * Math.pow(2, attempt));
-          continue;
-        }
-        throw new Error(`GitHub API ${r.status}: ${msg}`);
-      }
-      /* 响应体为空或 JSON 被截断时重试，避免上层 JSON.parse 报 Unexpected end of JSON input */
-      if (!body || typeof body !== "object") {
-        lastErr = new Error(`GitHub 响应不完整（${path}）`);
-        if (attempt < 3) { await sleep(300 * (attempt + 1)); continue; }
-        throw lastErr;
-      }
-      return body;
-    } catch (e) {
-      lastErr = e;
-      if (attempt === 3) throw e;
-      await sleep(300 * (attempt + 1));
-    }
+  const store = await getDataStore();
+  const method = (options.method || "GET").toUpperCase();
+  if (path === "git/blobs" && method === "POST") {
+    const body = JSON.parse(options.body || "{}");
+    const buf = Buffer.from(String(body.content || "").replace(/\s+/g, ""), "base64");
+    const sha = crypto.createHash("sha1").update(buf).digest("hex");
+    await store.set(`blobs/${sha}.bin`, buf);
+    return { sha };
   }
-  throw lastErr || new Error("GitHub 请求失败");
+  if (path.startsWith("git/blobs/")) {
+    const sha = path.slice("git/blobs/".length);
+    const buf = await blobReadRaw(store, `blobs/${sha}.bin`);
+    return buf ? { content: buf.toString("base64") } : null;
+  }
+  throw new Error(`不支持的存储操作：${method} ${path}`);
 }
-/* Git Tree 路径→blob SHA 映射（短缓存，写入后立即失效），用于读取 >1MB 快照 */
+/* 兼容旧版按 SHA 引用分片的快照：Blob 中路径即唯一标识 */
 async function ghTreeMap() {
-  const cached = treeCache.get(GH_BRANCH);
-  if (cached && Date.now() - cached.at < TREE_TTL_MS) return cached.map;
-  const tree = await ghFetch(`git/trees/${encodeURIComponent(GH_BRANCH)}?recursive=1`);
+  const store = await getDataStore();
+  const list = await store.list();
   const map = new Map();
-  for (const item of (tree && tree.tree) || []) {
-    if (item.type === "blob" && item.path) map.set(item.path, item.sha);
-  }
-  treeCache.set(GH_BRANCH, { at: Date.now(), map });
+  for (const b of (list && list.blobs) || []) if (b && b.key) map.set(b.key, b.key);
   return map;
 }
 function parseJsonSafe(text, label) {
@@ -218,90 +225,53 @@ function parseJsonSafe(text, label) {
    - {"_snapshotParts":N}：兼容早期明文分片 <ts>.p0.json… */
 async function expandSnapshotParts(path, obj) {
   if (!obj) return obj;
-  const isGzip = !!obj._snapshotGzipParts;
+  const isGzip = !!obj._snapshotGzipParts || !!obj._blobGzip;
   const count = isGzip ? obj._snapshotGzipParts : obj._snapshotParts;
   if (!Number.isInteger(count) || count < 1) return obj;
   const base = path.replace(/\.json$/, "");
-  const map = await ghTreeMap();
-  const shas = [];
-  for (let i = 0; i < count; i++) {
-    const sha = map.get(isGzip ? `${base}.p${i}.gz` : `${base}.p${i}.json`);
-    if (!sha) return null;
-    shas.push(sha);
-  }
-  const parts = new Array(shas.length);
-  const queue = shas.map((sha, i) => ({ sha, i }));
-  /* 每个 GitHub blob 都按独立 base64 对象解码后再拼接二进制：
-     分片若跨 base64 字符边界切分，直接拼接 base64 字符串会在真实 GitHub 上解码损坏。 */
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-    while (queue.length) {
-      const { sha, i } = queue.shift();
-      const blob = await ghFetch(`git/blobs/${sha}`);
-      if (!blob || !blob.content) throw new Error("快照分片读取失败");
-      parts[i] = Buffer.from(blob.content.replace(/\s+/g, ""), "base64");
+  const store = await getDataStore();
+  const parts = new Array(count);
+  await Promise.all(Array.from({ length: Math.min(3, count) }, async (_, worker) => {
+    for (let i = worker; i < count; i += Math.min(3, count)) {
+      const key = isGzip ? `${base}.p${i}.gz` : `${base}.p${i}.json`;
+      const buf = await blobReadRaw(store, key);
+      if (!buf) throw new Error(`快照分片缺失：${key}`);
+      parts[i] = buf;
     }
   }));
   const raw = Buffer.concat(parts);
   if (isGzip) {
     let text;
     try { text = zlib.gunzipSync(raw).toString("utf8"); }
-    catch (_) {
-      /* 兼容早期按 base64 字符串切分、逐片均有效的历史快照 */
-      try {
-        const legacy = Buffer.from(parts.map(p => p.toString("base64")).join(""), "base64");
-        text = zlib.gunzipSync(legacy).toString("utf8");
-      } catch (e) { throw new Error("压缩快照分片解压失败，请重新上传该模块"); }
-    }
+    catch (e) { throw new Error("压缩快照解压失败，请重新上传该模块"); }
     return parseJsonSafe(text, "压缩快照");
   }
   return parseJsonSafe(raw.toString("utf8"), "快照");
 }
 async function ghGetRawJson(path) {
-  const body = await ghFetch(`contents/${path}?ref=${encodeURIComponent(GH_BRANCH)}`);
-  if (body && body.content && body.encoding === "base64") {
-    return parseJsonSafe(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8"), "文件");
-  }
-  /* GitHub Contents API 对超过 1MB 的文件只返回空 content，需回退 Git Blob API 读取完整快照 */
-  const sha = (await ghTreeMap()).get(path);
-  if (!sha) return null;
-  const blob = await ghFetch(`git/blobs/${sha}`);
-  if (!blob || !blob.content) return null;
-  return parseJsonSafe(Buffer.from(blob.content.replace(/\s+/g, ""), "base64").toString("utf8"), "文件");
+  const store = await getDataStore();
+  const buf = await blobReadRaw(store, path);
+  if (!buf) return null;
+  return parseJsonSafe(buf.toString("utf8"), "文件");
 }
 async function ghGetFile(path) {
   return expandSnapshotParts(path, await ghGetRawJson(path));
 }
 /* 一次原子提交：创建若干 blob → 基于当前 HEAD tree 生成新 tree → commit → 更新分支引用 */
 async function ghCommit(files, message) {
-  const ref = await ghFetch(`git/ref/heads/${encodeURIComponent(GH_BRANCH)}`);
-  if (!ref || !ref.object || !ref.object.sha) throw new Error("无法读取仓库分支引用");
-  const headSha = ref.object.sha;
-  const headCommit = await ghFetch(`git/commits/${headSha}`);
-  const baseTree = headCommit && headCommit.tree && headCommit.tree.sha;
-  const ordered = new Array(files.length);
-  const queue = files.map((f, i) => ({ f, i }));
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-    while (queue.length) {
-      const { f, i } = queue.shift();
-      if (f.delete) { ordered[i] = { path: f.path, mode: "100644", type: "blob", sha: null }; continue; }
-      if (f.sha) { ordered[i] = { path: f.path, mode: "100644", type: "blob", sha: f.sha }; continue; }
-      const blob = await ghFetch("git/blobs", {
-        method: "POST",
-        body: JSON.stringify({ content: Buffer.from(f.content, "utf8").toString("base64"), encoding: "base64" })
-      });
-      if (!blob || !blob.sha) throw new Error("blob 创建失败：" + f.path);
-      ordered[i] = { path: f.path, mode: "100644", type: "blob", sha: blob.sha };
+  const store = await getDataStore();
+  await Promise.all(files.map(async f => {
+    if (f.delete) return store.delete(f.path);
+    if (f.sha) {
+      const buf = await blobReadRaw(store, `blobs/${f.sha}.bin`);
+      if (!buf) throw new Error(`快照分片缺失：${f.sha}`);
+      return store.set(f.path, buf);
     }
+    return store.set(f.path, Buffer.isBuffer(f.content) ? f.content : String(f.content || ""));
   }));
-  const newTree = await ghFetch("git/trees", { method: "POST", body: JSON.stringify({ base_tree: baseTree, tree: ordered }) });
-  const commit = await ghFetch("git/commits", {
-    method: "POST", body: JSON.stringify({ message, tree: newTree.sha, parents: [headSha] })
-  });
-  await ghFetch(`git/refs/heads/${encodeURIComponent(GH_BRANCH)}`, {
-    method: "PATCH", body: JSON.stringify({ sha: commit.sha })
-  });
-  treeCache.delete(GH_BRANCH);
-  return commit.sha;
+  manifestCache.clear();
+  treeCache.clear();
+  return crypto.createHash("sha1").update(`${message}|${Date.now()}`).digest("hex");
 }
 /* 按 UTF-8 字符边界切片，避免中文字符被截断 */
 function utf8Slice(buf, start, end) {
@@ -574,7 +544,7 @@ async function handleModules(url, request) {
   });
   return json({ ok: true, warehouse: wh, warehouseName: WAREHOUSES[wh], updatedAt: manifest.updatedAt,
     source: list.some(m => m.uploaded) ? "uploaded" : "builtin",
-    warning, storage: GH_TOKEN ? "github" : "unconfigured", modules: list }, 200, request);
+    warning, storage: "edgeone-blob", modules: list }, 200, request);
 }
 async function handleHistory(url, request) {
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
@@ -739,18 +709,27 @@ async function handleRestore(request) {
   manifest.updatedAt = stamp();
   let files;
   if (idx._snapshotGzipParts) {
-    /* 压缩分片快照恢复：直接复用原 blob SHA，无需解压重组 */
+    /* 压缩分片快照恢复：从 Blob 复制二进制分片，无需解压重组 */
     const oldBase = oldPath.replace(/\.json$/, "");
-    const map = await ghTreeMap();
-    const shas = [];
-    for (let i = 0; i < idx._snapshotGzipParts; i++) {
-      const s = map.get(`${oldBase}.p${i}.gz`);
-      if (!s) throw new Error("历史快照分片缺失，请重新上传");
-      shas.push(s);
+    const newBase = snapshotPath(wh, key, newTs).replace(/\.json$/, "");
+    const store = await getDataStore();
+    const count = idx._snapshotGzipParts;
+    const partFiles = [];
+    for (let i = 0; i < count; i++) {
+      const buf = await blobReadRaw(store, `${oldBase}.p${i}.gz`);
+      if (!buf) throw new Error("历史快照分片缺失，请重新上传");
+      partFiles.push({ path: `${newBase}.p${i}.gz`, content: buf });
     }
-    meta.gzipParts = shas.length;
-    files = buildDirectGzipFiles(wh, key, newTs, shas,
-      { ts: newTs, warehouse: wh, module: key, filename: meta.filename, sheetNames: meta.sheetNames, rowCount: meta.rowCount }, manifest);
+    meta.gzipParts = count;
+    files = [
+      ...partFiles,
+      { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
+      { path: snapshotPath(wh, key, newTs), content: JSON.stringify({
+        _blobGzip: true, _snapshotGzipParts: count,
+        ts: newTs, warehouse: wh, module: key, filename: meta.filename,
+        sheetNames: meta.sheetNames, rowCount: meta.rowCount
+      }) }
+    ];
   } else {
     const snap = await ghGetFile(oldPath);
     if (!snap || !snap.sheets) throw new Error("未找到该历史版本");
@@ -791,20 +770,6 @@ function base64Chunks(b64, size) {
   const out = [];
   for (let i = 0; i < b64.length; i += size) out.push(b64.slice(i, i + size));
   return out;
-}
-/* 兼容各版本 @edgeone/pages-blob 的 get() 返回形态 */
-async function blobPayloadToBuffer(obj) {
-  if (!obj) return null;
-  if (Buffer.isBuffer(obj)) return obj;
-  if (obj instanceof ArrayBuffer) return Buffer.from(obj);
-  if (ArrayBuffer.isView(obj)) return Buffer.from(obj.buffer, obj.byteOffset, obj.byteLength);
-  if (typeof obj.arrayBuffer === "function") return Buffer.from(await obj.arrayBuffer());
-  if (obj.body) {
-    const r = obj instanceof Response ? obj : new Response(obj.body);
-    return Buffer.from(await r.arrayBuffer());
-  }
-  if (obj.data) return blobPayloadToBuffer(obj.data);
-  return null;
 }
 async function createBlobFromBase64(content) {
   const blob = await ghFetch("git/blobs", { method: "POST", body: JSON.stringify({ content, encoding: "base64" }) });
@@ -971,7 +936,7 @@ async function getBlobStore() {
   if (BLOB_STORE) return BLOB_STORE;
   try {
     const m = await import("@edgeone/pages-blob");
-    BLOB_STORE = m.getStore("yjc_upload_staging", { consistency: "strong" });
+    BLOB_STORE = m.getStore({ name: STAGING_STORE_NAME, consistency: "strong" });
     return BLOB_STORE;
   } catch (e) { throw new Error("云端 Blob 暂存区不可用：" + (e.message || e)); }
 }
@@ -1028,26 +993,37 @@ async function processBlobStaging(meta) {
       if (!buf || !buf.length) throw new Error("暂存文件不存在或已过期，请重新上传");
       gzParts.push(buf);
     }
-    /* 按二进制边界切片后逐片独立 base64 编码，保证每个 GitHub blob 可单独正确解码 */
+    /* 按二进制边界切片后直接写入 EdgeOne Blob（同区域、强一致，无跨境 API） */
     const raw = Buffer.concat(gzParts);
-    const partSize = Math.round(1.6 * 1024 * 1024);
-    const encodedParts = [];
-    for (let i = 0; i < raw.length; i += partSize) encodedParts.push(raw.subarray(i, i + partSize).toString("base64"));
-    const snapShas = await parallelMap(encodedParts, 3, createBlobFromBase64);
     const manifest = await loadManifest(wh);
     invalidateManifest(wh);
     let ts = fileStamp();
     const state = manifest.modules[key] || { current: null, history: [] };
     const history = Array.isArray(state.history) ? state.history : [];
     if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+    const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
+    const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
+    const partFiles = [];
+    for (let i = 0; i < Math.ceil(raw.length / partSize); i++) {
+      partFiles.push({ path: `${base}.p${i}.gz`, content: raw.subarray(i * partSize, Math.min(raw.length, (i + 1) * partSize)) });
+    }
+    const partCount = partFiles.length || 1;
+    if (!partFiles.length) partFiles.push({ path: `${base}.p0.gz`, content: Buffer.alloc(0) });
     const snapshotMeta = {
       ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
-      commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: snapShas.length
+      commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: partCount
     };
     manifest.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
     manifest.updatedAt = stamp();
-    const files = buildDirectGzipFiles(wh, key, ts, snapShas,
-      { ts, warehouse: wh, module: key, filename: meta.filename, sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount }, manifest);
+    const files = [
+      ...partFiles,
+      { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
+      { path: snapshotPath(wh, key, ts), content: JSON.stringify({
+        _blobGzip: true, _snapshotGzipParts: partCount,
+        ts, warehouse: wh, module: key, filename: meta.filename,
+        sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount
+      }) }
+    ];
     const commitSha = await ghCommit(files, `[dashboard] ${WAREHOUSES[wh]} 直传更新 ${MODULE_BY_KEY.get(key).name} (${ts})`);
     snapshotMeta.commitSha = commitSha;
     manifest.modules[key].current = snapshotMeta;
@@ -1082,6 +1058,84 @@ async function handleStagingStatus(url, request) {
   return json({ ok: true, ...meta }, 200, request);
 }
 
+/* 一次性迁移：将已上传在 GitHub 仓库中的历史数据导入 EdgeOne Blob（保留原历史版本） */
+async function handleMigrateFromGithub(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "仅管理员可执行数据迁移" }, 403, request);
+  if (!GH_TOKEN) return json({ ok: false, error: "未配置 GITHUB_TOKEN，无法读取原 GitHub 数据；可直接上传新文件使用 Blob 存储" }, 400, request);
+  const gh = async (p) => {
+    const r = await fetch(`${GH_API}/${GH_REPO}/${p}`, {
+      headers: { Authorization: `Bearer ${GH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "yjc-dashboard-online" }
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`GitHub ${r.status}: ${(await r.text()).slice(0, 120)}`);
+    return r.json();
+  };
+  const tree = await gh(`git/trees/${encodeURIComponent(GH_BRANCH)}?recursive=1`);
+  const pathToSha = new Map();
+  for (const item of (tree && tree.tree) || []) if (item.type === "blob" && item.path) pathToSha.set(item.path, item.sha);
+  const readBuf = async (p) => {
+    const sha = pathToSha.get(p);
+    if (!sha) return null;
+    const b = await gh(`git/blobs/${sha}`);
+    return b && b.content ? Buffer.from(b.content.replace(/\s+/g, ""), "base64") : null;
+  };
+  const readText = async (p) => {
+    const buf = await readBuf(p);
+    return buf ? buf.toString("utf8") : null;
+  };
+  const store = await getDataStore();
+  const summary = { warehouses: 0, modules: 0, snapshots: 0, parts: 0, errors: [] };
+  for (const wh of Object.keys(WAREHOUSES)) {
+    const mText = await readText(`${STORE_PREFIX}/${wh}/manifest.json`);
+    if (!mText) continue;
+    let mf;
+    try { mf = JSON.parse(mText); } catch (_) { summary.errors.push(`${wh}: manifest 解析失败`); continue; }
+    await store.set(manifestPath(wh), mText);
+    summary.warehouses++;
+    for (const [key, state] of Object.entries(mf.modules || {})) {
+      const versions = [];
+      if (state?.current?.ts) versions.push(state.current.ts);
+      for (const h of (Array.isArray(state.history) ? state.history : []).slice(-10)) {
+        if (h && h.ts && !versions.includes(h.ts)) versions.push(h.ts);
+      }
+      for (const ts of versions) {
+        const p = snapshotPath(wh, key, ts);
+        const idxText = await readText(p);
+        if (!idxText) continue;
+        try {
+          const idx = JSON.parse(idxText);
+          if (idx._snapshotGzipParts || idx._snapshotParts) {
+            const isGzip = !!idx._snapshotGzipParts;
+            const base = p.replace(/\.json$/, "");
+            const count = isGzip ? idx._snapshotGzipParts : idx._snapshotParts;
+            const parts = [];
+            for (let i = 0; i < count; i++) {
+              const k = isGzip ? `${base}.p${i}.gz` : `${base}.p${i}.json`;
+              const buf = await readBuf(k);
+              if (buf === null) throw new Error(`缺少分片 ${k}`);
+              parts.push(buf);
+            }
+            const raw = Buffer.concat(parts);
+            const newBase = p.replace(/\.json$/, "");
+            for (let i = 0; i < Math.ceil(raw.length / (18 * 1024 * 1024)); i++) {
+              await store.set(`${newBase}.p${i}.gz`, raw.subarray(i * 18 * 1024 * 1024, (i + 1) * 18 * 1024 * 1024));
+              summary.parts++;
+            }
+            await store.set(p, JSON.stringify({ ...idx, _blobGzip: !!isGzip, _snapshotGzipParts: isGzip ? Math.ceil(raw.length / (18 * 1024 * 1024)) : undefined }));
+          } else {
+            await store.set(p, idxText);
+          }
+          summary.snapshots++;
+        } catch (e) { summary.errors.push(`${wh}/${key}/${ts}: ${e.message}`); }
+      }
+      summary.modules++;
+    }
+  }
+  manifestCache.clear();
+  return json({ ok: true, ...summary, message: `迁移完成：${summary.warehouses} 个仓库 / ${summary.modules} 个模块 / ${summary.snapshots} 个历史版本` }, 200, request);
+}
+
 export default async function onRequest(context) {
   const { request } = context || {};
   const url = new URL(request.url, "https://edgeone.local");
@@ -1092,23 +1146,20 @@ export default async function onRequest(context) {
 
   try {
     if (pathname === "/api/health") {
-      let githubRead = "skipped", manifestInfo = "";
-      if (GH_TOKEN) {
-        try {
-          const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-          const mf = await loadManifest(wh);
-          githubRead = "ok";
-          manifestInfo = `${Object.keys(mf.modules || {}).length} 个模块`;
-        } catch (e) {
-          githubRead = "error";
-          manifestInfo = e.message || "GitHub 读取失败";
-        }
+      let blobRead = "error", manifestInfo = "";
+      try {
+        const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+        const mf = await loadManifest(wh);
+        blobRead = "ok";
+        manifestInfo = `${Object.keys(mf.modules || {}).length} 个模块已上传`;
+      } catch (e) {
+        manifestInfo = e.message || "Blob 读取失败";
       }
       return json({
-        ok: true, time: stamp(), source: "EdgeOne 在线版（GitHub 仓库存储）",
+        ok: true, time: stamp(), source: "EdgeOne 在线版（EdgeOne Blob 强一致存储）",
         runtime: "edgeone-node", dataDate: (seedData || {}).updatedAt || "",
-        storage: GH_TOKEN ? "github" : "unconfigured",
-        githubRead, manifestInfo, repo: GH_REPO, branch: GH_BRANCH
+        storage: "edgeone-blob", blobRead, manifestInfo,
+        blobStore: DATA_STORE_NAME, stagingStore: STAGING_STORE_NAME
       }, 200, request);
     }
     if (pathname === "/api/session") {
@@ -1126,6 +1177,7 @@ export default async function onRequest(context) {
     if (pathname === "/api/logout" && method === "POST") {
       return json({ ok: true }, 200, request, { "Set-Cookie": sessionCookie("", request, 0) });
     }
+    if (pathname === "/api/migrate-from-github" && method === "POST") return await handleMigrateFromGithub(request);
     if (pathname === "/api/modules" && method === "GET") return await handleModules(url, request);
     if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
     if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);

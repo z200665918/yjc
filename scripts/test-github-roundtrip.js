@@ -112,11 +112,15 @@ function makeTempEsmCopy() {
   fs.writeFileSync(path.join(mockDir, "package.json"), '{"name":"@edgeone/pages-blob","type":"module","main":"index.js"}\n', "utf8");
   fs.writeFileSync(path.join(mockDir, "index.js"), `
     const base = (process.env.GITHUB_API_BASE || "").replace(/\\/repos$/, "");
-    export function getStore(){
+    export function getStore(nameOrOpts){
+      const name = typeof nameOrOpts === "string" ? nameOrOpts : nameOrOpts.name;
+      const u = k => base + "/blob/" + encodeURIComponent(name) + "/" + encodeURIComponent(k);
       return {
-        async createUploadUrl(key){ return { url: base + "/blob/" + encodeURIComponent(key), key, expiresAt: Math.floor(Date.now()/1000) + 1800 }; },
-        async get(key){ const r = await fetch(base + "/blob/" + encodeURIComponent(key)); return r.ok ? await r.arrayBuffer() : null; },
-        async delete(key){ await fetch(base + "/blob/" + encodeURIComponent(key), { method: "DELETE" }); }
+        async createUploadUrl(key){ return { url: u(key), key, expiresAt: Math.floor(Date.now()/1000) + 1800 }; },
+        async get(key){ const r = await fetch(u(key)); return r.ok ? await r.arrayBuffer() : null; },
+        async set(key, value){ const r = await fetch(u(key), { method: "PUT", body: value }); if(!r.ok) throw new Error("blob set failed " + r.status); },
+        async delete(key){ await fetch(u(key), { method: "DELETE" }); },
+        async list(){ const r = await fetch(base + "/blob-list/" + encodeURIComponent(name)); return r.ok ? await r.json() : { blobs: [] }; }
       };
     }
   `, "utf8");
@@ -136,24 +140,33 @@ async function main() {
     throw new Error("请先运行 scripts/build-edgeone.js 生成 dist/cloud-functions/api");
   }
   const gh = createMockGitHub();
-  const blobObjects = new Map();
+  const stores = new Map();
+  const storeMap = name => { if (!stores.has(name)) stores.set(name, new Map()); return stores.get(name); };
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname.startsWith("/blob-list/")) {
+      const name = decodeURIComponent(u.pathname.slice("/blob-list/".length));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ blobs: [...storeMap(name).keys()].map(key => ({ key, etag: "mock" })) }));
+    }
     if (u.pathname.startsWith("/blob/")) {
-      const key = decodeURIComponent(u.pathname.slice(6));
+      const seg = u.pathname.slice(6).split("/");
+      const name = decodeURIComponent(seg[0]);
+      const key = seg.slice(1).map(decodeURIComponent).join("/");
+      const m = storeMap(name);
       if (req.method === "PUT") {
         const chunks = [];
         req.on("data", c => chunks.push(c));
-        req.on("end", () => { blobObjects.set(key, Buffer.concat(chunks)); res.writeHead(200); res.end("ok"); });
+        req.on("end", () => { m.set(key, Buffer.concat(chunks)); res.writeHead(200); res.end("ok"); });
         return;
       }
       if (req.method === "GET") {
-        const b = blobObjects.get(key);
+        const b = m.get(key);
         if (!b) { res.writeHead(404); return res.end("not found"); }
         res.writeHead(200, { "Content-Type": "application/octet-stream" });
         return res.end(b);
       }
-      if (req.method === "DELETE") { blobObjects.delete(key); res.writeHead(204); return res.end(); }
+      if (req.method === "DELETE") { m.delete(key); res.writeHead(204); return res.end(); }
     }
     return gh.handler(req, res);
   });
@@ -186,8 +199,8 @@ async function main() {
 
   try {
     const health = await call("/api/health", "GET", undefined, false);
-    assert(health.storage === "github", "health 应识别 GitHub 存储配置");
-    console.log("✓ /api/health → storage=github");
+    assert(health.storage === "edgeone-blob" && health.blobRead === "ok", "health 应识别 EdgeOne Blob 强一致存储");
+    console.log("✓ /api/health → storage=edgeone-blob（强一致）");
 
     const margin = await call("/api/delivery-margin", "GET", undefined, false);
     assert(margin.data.category.length > 0 && margin.data.store.length > 0, "轻量毛利率摘要应可读取");
@@ -218,7 +231,7 @@ async function main() {
     console.log("✓ 权限校验：yjc 只读账号导入/导出接口均返回 403");
 
     const before = await call("/api/modules?warehouse=tongren");
-    assert(before.storage === "github" && before.modules.length === 13, "模块目录应返回 13 个模块");
+    assert(before.storage === "edgeone-blob" && before.modules.length === 13, "模块目录应返回 13 个模块");
     assert(before.modules.every(m => !m.uploaded), "初始应无上传快照");
     console.log("✓ /api/modules 初始读取正常（13 模块）");
 
@@ -409,7 +422,7 @@ async function main() {
       const first = sheetNames[0];
       assert(snap.snapshot.sheets[first].length === sheets[first].length, "Blob 直传快照行数应一致");
       assert(JSON.stringify(snap.snapshot.sheets[first][sheets[first].length - 1]) === JSON.stringify(sheets[first][sheets[first].length - 1]), "末行应完全一致");
-      assert(blobObjects.size === 0, "处理后应清理 Blob 暂存对象");
+      assert(storeMap("yjc_upload_staging").size === 0, "处理后应清理 Blob 暂存对象");
       console.log(`✓ Blob 直传：${(fs.statSync(f).size / 1048576).toFixed(1)} MB 原文件 → ${(text.length / 1048576).toFixed(1)} MB JSON → ${(gz.length / 1048576).toFixed(1)} MB gzip / ${blobKeys.length} 个直传对象 → ${rowCount} 行，${((Date.now() - t0) / 1000).toFixed(1)}s，blob 已清理`);
     }
 
@@ -432,7 +445,36 @@ async function main() {
       "最新快照损坏时应回溯到历史可用版本");
     console.log("✓ 损坏快照自动回溯历史版本，避免整块看板退回内置数据");
 
-    console.log("\nGitHub 存储模拟统计：", gh.stats());
+    /* 迁移校验：在模拟 GitHub 中放入旧版 manifest + 快照，验证一键导入 EdgeOne Blob */
+    const ghRoot = process.env.GITHUB_API_BASE + "/" + GH_REPO;
+    const ghHeaders = { Authorization: "Bearer mock-token", "Content-Type": "application/json" };
+    const putBlob = async text => {
+      const r = await fetch(ghRoot + "/git/blobs", { method: "POST", headers: ghHeaders,
+        body: JSON.stringify({ content: Buffer.from(text, "utf8").toString("base64"), encoding: "base64" }) });
+      return (await r.json()).sha;
+    };
+    const manifestSha = await putBlob(JSON.stringify({
+      modules: { "store-business-daily": { current: { ts: "20261220_100000" }, history: [{ ts: "20261220_100000" }] } },
+      updatedAt: "2026-12-20 10:00"
+    }));
+    const snapSha = await putBlob(JSON.stringify({ ts: "20261220_100000", warehouse: "tongren", module: "store-business-daily", sheets: { A: [[1]] } }));
+    const ref = await (await fetch(ghRoot + "/git/ref/heads/" + GH_BRANCH, { headers: ghHeaders })).json();
+    const head = await (await fetch(ghRoot + "/git/commits/" + ref.object.sha, { headers: ghHeaders })).json();
+    const tree = await (await fetch(ghRoot + "/git/trees", { method: "POST", headers: ghHeaders,
+      body: JSON.stringify({ base_tree: head.tree.sha, tree: [
+        { path: "data/store/tongren/manifest.json", mode: "100644", type: "blob", sha: manifestSha },
+        { path: "data/store/tongren/store-business-daily/20261220_100000.json", mode: "100644", type: "blob", sha: snapSha }
+      ] }) })).json();
+    const commit = await (await fetch(ghRoot + "/git/commits", { method: "POST", headers: ghHeaders,
+      body: JSON.stringify({ message: "seed legacy", tree: tree.sha, parents: [ref.object.sha] }) })).json();
+    await fetch(ghRoot + "/git/refs/heads/" + GH_BRANCH, { method: "PATCH", headers: ghHeaders, body: JSON.stringify({ sha: commit.sha }) });
+    const migrated = await call("/api/migrate-from-github", "POST", {});
+    assert(migrated.ok && migrated.snapshots >= 1 && migrated.modules >= 1, "旧数据迁移应导入历史快照：" + JSON.stringify(migrated));
+    const migratedMods = await call("/api/modules?warehouse=tongren");
+    assert(migratedMods.modules.find(m => m.key === "store-business-daily").uploaded, "迁移后模块应显示为已上传");
+    console.log(`✓ GitHub 旧数据迁移：${migrated.modules} 个模块 / ${migrated.snapshots} 个历史版本导入 Blob`);
+
+    console.log("\nEdgeOne Blob 存储对象：", [...stores.entries()].map(([k,v])=>k+"="+v.size).join(", "));
     console.log("PASS：上传 → GitHub 提交 → 目录/历史/快照读取 → 看板合成 → 历史恢复 全链路通行");
   } finally {
     server.close();

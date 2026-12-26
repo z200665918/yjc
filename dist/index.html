@@ -1239,7 +1239,7 @@ tfoot td,tfoot td:first-child{background:var(--footBg)!important}
 
 <div class="foot">
   口径说明：<code>时间进度 = 已过工作日权重 ÷ 周期工作日权重</code>（周末 0 权重，故周末当天进度条不前进）；<code>应完成进度 = 已过期间计划 ÷ 全周期计划</code>；<code>累计达成率 = 累计实际 ÷ 累计计划</code>；<code>追赶差 = 累计达成率 − 应完成进度</code>（单位 pp，正值＝跑在时间前面）；周期明细状态：按日达成率判断，日达成率 ≥ 100% 显示「已达成」，否则显示「未达成」。<br>  三条进度条口径不同，勿直接横向比较长度：时间条回答"周期走完多少"，应完成条回答"按排布该做完多少"，实际条回答"全周期计划已拿下多少"；判断快慢只看 <b>追赶差</b> 与仪表盘橙线。<br>
-  所有数据均标注为<strong>截止到前一日 24:00</strong> 的数据，门店与品类均按<strong>累计达成率</strong>口径计算。本系统为<strong>纯在线部署版本</strong>，数据以 GitHub 仓库为持久存储：管理员在「数据上传与历史」中按 13 个源文件独立上传、独立更新（每日 11 项：ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、订货数据日常核验、安得预警；每月 2 项：门店销售计划、督导片区划分对照表）。每次上传自动保存带时间戳的历史版本并存于 <code>data/store/&lt;仓库&gt;/</code>，代码更新部署不影响历史数据，可随时倒查与恢复；各仓库数据独立存放、互不干扰。
+  所有数据均标注为<strong>截止到前一日 24:00</strong> 的数据，门店与品类均按<strong>累计达成率</strong>口径计算。本系统为<strong>纯在线部署版本</strong>，数据以 EdgeOne Blob（腾讯云同区域强一致存储）为持久存储：管理员在「数据上传与历史」中按 13 个源文件独立上传、独立更新（每日 11 项：ABC分析、部门汇总、贵阳可用库存、贵阳日期审核淘汰、门店商品汇总、门店-营业日汇总、批发订单明细、全区库存查询-商品库存、商品汇总、订货数据日常核验、安得预警；每月 2 项：门店销售计划、督导片区划分对照表）。每次上传自动保存带时间戳的历史版本并存于 <code>data/store/&lt;仓库&gt;/</code>，代码更新部署不影响历史数据，可随时倒查与恢复；各仓库数据独立存放、互不干扰。
 </div>
 
 </div>
@@ -1306,7 +1306,10 @@ tfoot td,tfoot td:first-child{background:var(--footBg)!important}
   <div class="box">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
       <h3>在线数据上传与历史倒查</h3>
-      <button type="button" class="ghost" id="dcClose" style="padding:6px 12px">关闭</button>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="ghost exportOnly" id="dcMigrateBtn" style="padding:6px 12px" title="将此前上传在 GitHub 仓库中的历史数据导入 EdgeOne Blob">迁移旧数据</button>
+        <button type="button" class="ghost" id="dcClose" style="padding:6px 12px">关闭</button>
+      </div>
     </div>
     <div class="tip">13 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
     <div class="dcWhBar" id="dcWhBar">当前仓库：<b id="dcWhName">铜仁云聚仓</b> · 铜仁与重庆数据独立存放、互不干扰</div>
@@ -1327,7 +1330,7 @@ tfoot td,tfoot td:first-child{background:var(--footBg)!important}
       <div class="dcGrid" id="dcDailyGrid"></div>
       <div class="dcSecHead" style="margin-top:16px"><div class="dcSecTitle">每月更新（2 项）</div></div>
       <div class="dcGrid" id="dcMonthlyGrid"></div>
-      <div class="dcNote">数据持久化于 GitHub 仓库 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传、恢复与导出；只读账号 <code>yjc</code> 仅可查看数据与历史，无导入、恢复和导出权限。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
+      <div class="dcNote">数据持久化于 EdgeOne Blob 云端存储 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传、恢复与导出；只读账号 <code>yjc</code> 仅可查看数据与历史，无导入、恢复和导出权限。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
     </div>
     <div id="dcHistoryPane" style="display:none">
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -4021,6 +4024,21 @@ function dcOpen(){
 function dcClose(){ $("#dataOverlay").style.display = "none"; }
 $("#dataCenterBtn")?.addEventListener("click", dcOpen);
 $("#dcClose")?.addEventListener("click", dcClose);
+$("#dcMigrateBtn")?.addEventListener("click", ()=>{
+  if(!isAdmin()) return;
+  showConfirm("迁移旧数据到云端 Blob", "将读取原 GitHub 仓库中已上传的历史版本并导入当前云端强一致存储，原历史记录保留。是否继续？", async ()=>{
+    dcStartProgress("正在迁移历史数据", "读取原 GitHub 快照并写入 EdgeOne Blob…");
+    try{
+      const j = await api("/api/migrate-from-github", { method:"POST", body:"{}", timeout:180000 });
+      alert(j.message || "迁移完成");
+      DC_CACHE[CURRENT_WAREHOUSE] = null;
+      await dcLoadModules(true);
+      if($("#dcHistoryPane").style.display !== "none") await dcLoadHistory();
+      await refreshDashboard(msg=>setDcProgress(98, msg));
+    }catch(e){ alert("迁移失败：" + e.message); }
+    finally{ dcStopProgress(); }
+  });
+});
 document.querySelectorAll(".dcTab").forEach(b=>b.addEventListener("click", ()=>{
   document.querySelectorAll(".dcTab").forEach(x=>x.classList.toggle("on", x===b));
   const isUp = b.dataset.dctab === "upload";

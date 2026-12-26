@@ -7,8 +7,9 @@
 
 - **前端**：`index.html`（同源 `/api/*` 为唯一数据服务），浏览器端用 `vendor/xlsx.full.min.js` 解析上传的 Excel。
 - **后端**：EdgeOne Pages Cloud Functions（Node.js 20），真实账号登录 + HMAC 无状态会话令牌，按仓库隔离数据。
-- **持久存储**：以 GitHub 仓库为唯一持久层（`GITHUB_TOKEN` / `GITHUB_REPO` / `GITHUB_BRANCH` 环境变量）。
-  - 每次上传通过 Git Data API 单次原子提交，写入 `data/store/<tongren|chongqing>/<module>/<YYYYMMDD_HHMMSS>.json` 快照并更新 `manifest.json`。
+- **持久存储**：以 EdgeOne Blob（腾讯云同区域、强一致）为唯一持久层，命名空间 `yjc_data_store`（上传暂存 `yjc_upload_staging`），无需 GitHub Token 或任何额外环境变量。
+  - 每次上传写入 `data/store/<tongren|chongqing>/<module>/<YYYYMMDD_HHMMSS>.json` 索引与 `.p*.gz` 压缩分片并更新 `manifest.json`。
+  - 原 GitHub 仓库中已上传的数据可在「数据上传与历史 → 迁移旧数据」中一键导入（管理员，`POST /api/migrate-from-github`，需临时配置 `GITHUB_TOKEN`）。
   - 每次上传自动保存带时间戳的不可变历史版本，同一模块最多保留最近 60 个版本，支持历史倒查与恢复；恢复同样是新增当前版本，原历史全部保留。
   - **代码更新/重新部署不会改动 `data/store/` 中的历史数据**；铜仁云聚仓与重庆云聚仓数据独立存放、互不干扰。
 - **内置基础数据**：构建时把 `data/*.json` 按接口拆分为 `_seed.generated.js`、`_store.generated.js`、`_shortage.generated.js`、`_inventory.generated.js`、`_supplier.generated.js` 与 `_exports.generated.js`，云函数按请求动态 import 所需分片并启用 gzip 压缩，运行时不依赖本地文件系统。
@@ -82,9 +83,9 @@ git push -u origin main
 
 | 变量名 | 是否必填 | 说明 |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | 必填 | 第 0 步生成的 PAT，用于上传/恢复历史写入仓库；不填则上传面板会提示“云端尚未配置”，但看板仍可只读浏览 |
-| `GITHUB_REPO` | 可选 | 默认 `z200665918/YJC`，格式 `owner/repo` |
-| `GITHUB_BRANCH` | 可选 | 默认 `main` |
+| `GITHUB_TOKEN` | 可选 | 仅用于「迁移旧数据」从原 GitHub 仓库导入历史；日常上传/读取完全不依赖 GitHub |
+| `GITHUB_REPO` | 可选 | 迁移源仓库，默认 `z200665918/YJC` |
+| `GITHUB_BRANCH` | 可选 | 迁移源分支，默认 `main` |
 | `AUTH_SECRET` | 可选 | 会话令牌签名密钥；不填时由账号哈希派生，多实例冷启动一致。建议设为一个固定随机串 |
 
 保存后触发一次重新部署（或等待 Git 推送自动部署）。
@@ -93,8 +94,8 @@ git push -u origin main
 
 1. 打开 EdgeOne 分配的域名，应出现登录页（微信内打开会显示「请在浏览器中打开」引导）。
 2. 用 `yjccg / 52511314`（管理员）登录 → 选择仓库 → 应能进入看板。
-3. 访问 `https://<你的域名>/api/health`，返回 `storage: "github"` 表示凭据已生效（若为 `unconfigured` 请检查 `GITHUB_TOKEN`）。
-4. 点击右上角「数据上传与历史」→ 选择某模块上传一个 Excel → 确认提示“历史版本已自动保存”→ 切到「历史版本倒查」可查看/预览/恢复；此时 GitHub 仓库 `data/store/<tongren|chongqing>/<module>/` 下会出现带时间戳的快照 json，`manifest.json` 同步更新。
+3. 访问 `https://<你的域名>/api/health`，返回 `storage: "edgeone-blob", blobRead: "ok"` 表示 Blob 持久化已生效（首次请求会自动创建 `yjc_data_store` 命名空间）。
+4. 点击右上角「数据上传与历史」→ 选择某模块上传一个 Excel → 确认提示“历史版本已自动保存”→ 页面自动同步看板数据；切到「历史版本倒查」可查看/预览/恢复。如需保留此前 GitHub 中的历史数据，先配置 `GITHUB_TOKEN` 并点击「迁移旧数据」。
 5. 用 `yjc / 12346`（只读）登录，确认上传/恢复按钮不可用，仅可查看与导出。
 
 ### 备选方式：GitHub Actions 自动部署
@@ -113,7 +114,7 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 
 ### 常见问题
 
-- **上传面板提示“云端尚未配置 GITHUB_TOKEN”**：EdgeOne 未配置 `GITHUB_TOKEN` 或该 PAT 无仓库写权限，回到第 0/3 步检查。
+- **上传后看板未更新**：确认 `/api/health` 的 `blobRead: "ok"`；若使用了旧版代码，请重新部署本包。旧 GitHub 历史数据需点击「迁移旧数据」导入。
 - **上传报 413 超过 32MB**：单模块解析后 JSON 上限 32MB，请精简表格列/行后重试。
 - **微信内打开被拦截**：页面已内置微信 UA 引导，按提示点右上角「···」→「在浏览器中打开」。
 - **登录失效 / 反复回到登录页**：检查 `AUTH_SECRET` 是否稳定、浏览器是否禁用了 Cookie；令牌同时支持 HttpOnly Cookie 与 `Authorization: Bearer`，会话有效期 12 小时。
