@@ -2,7 +2,7 @@
   "warehouse": "tongren",
   "name": "铜仁云聚仓",
   "createdAt": "2026-12-26 13:58",
-  "updatedAt": "2026-12-26 14:11",
+  "updatedAt": "2026-12-26 14:12",
   "modules": {
     "dept-summary": {
       "current": {
@@ -157,6 +157,32 @@
             "工作表0"
           ],
           "rowCount": 0
+        }
+      ]
+    },
+    "goods-summary": {
+      "current": {
+        "ts": "20261226_141242",
+        "filename": "1226商品汇总.xlsx",
+        "uploadedAt": "2026-12-26 14:12",
+        "uploadedBy": "yjccg",
+        "commitSha": "",
+        "sheetNames": [
+          "工作表0"
+        ],
+        "rowCount": 4428
+      },
+      "history": [
+        {
+          "ts": "20261226_141242",
+          "filename": "1226商品汇总.xlsx",
+          "uploadedAt": "2026-12-26 14:12",
+          "uploadedBy": "yjccg",
+          "commitSha": "",
+          "sheetNames": [
+            "工作表0"
+          ],
+          "rowCount": 4428
         }
       ]
     }
