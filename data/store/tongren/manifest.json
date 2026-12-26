@@ -2,7 +2,7 @@
   "warehouse": "tongren",
   "name": "铜仁云聚仓",
   "createdAt": "2026-12-26 13:58",
-  "updatedAt": "2026-12-26 13:59",
+  "updatedAt": "2026-12-26 14:08",
   "modules": {
     "dept-summary": {
       "current": {
@@ -79,6 +79,32 @@
             "Sheet1"
           ],
           "rowCount": 41
+        }
+      ]
+    },
+    "store-business-daily": {
+      "current": {
+        "ts": "20261226_140823",
+        "filename": "1226门店-营业日汇总.xlsx",
+        "uploadedAt": "2026-12-26 14:08",
+        "uploadedBy": "yjccg",
+        "commitSha": "",
+        "sheetNames": [
+          "工作表0"
+        ],
+        "rowCount": 654
+      },
+      "history": [
+        {
+          "ts": "20261226_140823",
+          "filename": "1226门店-营业日汇总.xlsx",
+          "uploadedAt": "2026-12-26 14:08",
+          "uploadedBy": "yjccg",
+          "commitSha": "",
+          "sheetNames": [
+            "工作表0"
+          ],
+          "rowCount": 654
         }
       ]
     }
