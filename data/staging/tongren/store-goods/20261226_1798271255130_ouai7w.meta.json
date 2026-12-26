@@ -9,5 +9,14 @@
   "createdAt": "2026-12-26 15:56",
   "updatedAt": "2026-12-26 15:56",
   "uploadedBy": "yjccg",
-  "stage": "parsing"
+  "stage": "sheets_ready",
+  "snapShas": [
+    "16bad1c44d2de2befcdb76f69cfc2ded9fa11e2e",
+    "2f57ea6fe54aed75ebf6fc0388004b2d8c9e03f2",
+    "b23bfcf5e52997642ea71b8ef962be3696b7b044"
+  ],
+  "sheetNames": [
+    "工作表0"
+  ],
+  "rowCount": 48938
 }
