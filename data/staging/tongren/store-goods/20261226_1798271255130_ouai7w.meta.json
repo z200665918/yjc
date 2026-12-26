@@ -5,18 +5,16 @@
   "filename": "1226门店商品汇总.xlsx",
   "size": 11217771,
   "parts": 11,
-  "status": "processing",
+  "status": "done",
   "createdAt": "2026-12-26 15:56",
-  "updatedAt": "2026-12-26 15:56",
+  "updatedAt": "2026-12-26 15:57",
   "uploadedBy": "yjccg",
-  "stage": "sheets_ready",
-  "snapShas": [
-    "16bad1c44d2de2befcdb76f69cfc2ded9fa11e2e",
-    "2f57ea6fe54aed75ebf6fc0388004b2d8c9e03f2",
-    "b23bfcf5e52997642ea71b8ef962be3696b7b044"
-  ],
   "sheetNames": [
     "工作表0"
   ],
-  "rowCount": 48938
+  "rowCount": 48938,
+  "ts": "20261226_155705",
+  "commitSha": "b8b651550d015ce26586512942aba119990d258e",
+  "processedAt": "2026-12-26 15:57",
+  "message": "已更新【铜仁云聚仓】的【门店商品汇总】模块，历史版本已自动保存"
 }
