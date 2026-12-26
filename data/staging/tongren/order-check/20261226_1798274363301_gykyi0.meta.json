@@ -34,8 +34,9 @@
     "商品档案表"
   ],
   "rowCount": 165902,
-  "status": "queued",
+  "status": "processing",
   "createdAt": "2026-12-26 16:40",
   "updatedAt": "2026-12-26 16:40",
-  "uploadedBy": "yjccg"
+  "uploadedBy": "yjccg",
+  "stage": "blob_commit"
 }
