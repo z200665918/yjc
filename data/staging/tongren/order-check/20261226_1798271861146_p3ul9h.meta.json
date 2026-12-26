@@ -5,8 +5,9 @@
   "filename": "铜仁云聚仓订货数据日常核验-1226_releast.xlsm",
   "size": 41661076,
   "parts": 40,
-  "status": "queued",
+  "status": "processing",
   "createdAt": "2026-12-26 16:32",
   "updatedAt": "2026-12-26 16:32",
-  "uploadedBy": "yjccg"
+  "uploadedBy": "yjccg",
+  "stage": "parsing"
 }
