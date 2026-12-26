@@ -138,11 +138,14 @@ function sessionCookie(token, request, maxAge = SESSION_MAX_AGE) {
 const GH_TOKEN = process.env.GITHUB_TOKEN || "";
 const GH_REPO = process.env.GITHUB_REPO || "z200665918/YJC";
 const GH_BRANCH = process.env.GITHUB_BRANCH || "main";
+const GH_API = process.env.GITHUB_API_BASE || "https://api.github.com/repos";
 const STORE_PREFIX = "data/store";
 const MAX_UPLOAD_BYTES = 32 * 1024 * 1024; /* 单模块解析后 JSON 上限 32MB */
 /* 轻量 manifest 读缓存：减少打开上传面板时的 GitHub 往返；写入时立即失效 */
 const MANIFEST_TTL_MS = 8000;
 const manifestCache = new Map();
+const TREE_TTL_MS = 10000;
+const treeCache = new Map();
 
 function ghHeaders() {
   return {
@@ -155,7 +158,7 @@ function ghHeaders() {
 }
 async function ghFetch(path, options = {}) {
   if (!GH_TOKEN) throw new Error("云端尚未配置 GITHUB_TOKEN，无法写入仓库存储，请在 EdgeOne 环境变量中配置后重试");
-  const r = await fetch(`https://api.github.com/repos/${GH_REPO}/${path}`, {
+  const r = await fetch(`${GH_API}/${GH_REPO}/${path}`, {
     ...options, headers: { ...ghHeaders(), ...(options.headers || {}) }
   });
   if (r.status === 404) return null;
@@ -165,10 +168,29 @@ async function ghFetch(path, options = {}) {
   if (!r.ok) throw new Error(`GitHub API ${r.status}: ${(body && body.message) || text || "请求失败"}`);
   return body;
 }
+/* Git Tree 路径→blob SHA 映射（短缓存，写入后立即失效），用于读取 >1MB 快照 */
+async function ghTreeMap() {
+  const cached = treeCache.get(GH_BRANCH);
+  if (cached && Date.now() - cached.at < TREE_TTL_MS) return cached.map;
+  const tree = await ghFetch(`git/trees/${encodeURIComponent(GH_BRANCH)}?recursive=1`);
+  const map = new Map();
+  for (const item of (tree && tree.tree) || []) {
+    if (item.type === "blob" && item.path) map.set(item.path, item.sha);
+  }
+  treeCache.set(GH_BRANCH, { at: Date.now(), map });
+  return map;
+}
 async function ghGetFile(path) {
   const body = await ghFetch(`contents/${path}?ref=${encodeURIComponent(GH_BRANCH)}`);
-  if (!body || !body.content) return null;
-  return JSON.parse(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8"));
+  if (body && body.content && body.encoding === "base64") {
+    return JSON.parse(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8"));
+  }
+  /* GitHub Contents API 对超过 1MB 的文件只返回空 content，需回退 Git Blob API 读取完整快照 */
+  const sha = (await ghTreeMap()).get(path);
+  if (!sha) return null;
+  const blob = await ghFetch(`git/blobs/${sha}`);
+  if (!blob || !blob.content) return null;
+  return JSON.parse(Buffer.from(blob.content.replace(/\s+/g, ""), "base64").toString("utf8"));
 }
 /* 一次原子提交：创建若干 blob → 基于当前 HEAD tree 生成新 tree → commit → 更新分支引用 */
 async function ghCommit(files, message) {
@@ -192,6 +214,7 @@ async function ghCommit(files, message) {
   await ghFetch(`git/refs/heads/${encodeURIComponent(GH_BRANCH)}`, {
     method: "PATCH", body: JSON.stringify({ sha: commit.sha })
   });
+  treeCache.delete(GH_BRANCH);
   return commit.sha;
 }
 const VALID_WH = new Set(Object.keys(WAREHOUSES));
@@ -228,8 +251,11 @@ async function warehouseDataset(wh, kind, base) {
   const keys = kind === "store-analysis"
     ? [...new Set([...warehouseData.MODULE_OF["store-analysis"], ...warehouseData.MODULE_OF["dashboard"], ...warehouseData.MODULE_OF["inventory-analysis"]])]
     : (warehouseData.MODULE_OF[kind] || []);
+  let mf;
+  try { mf = await loadManifest(wh); }
+  catch (_) { mf = blankManifest(wh); }
   let bundle;
-  try { bundle = await warehouseData.loadBundle(wh, keys); }
+  try { bundle = await warehouseData.loadBundle(wh, keys, mf); }
   catch (e) { return { data: base, meta: { warehouse: wh, source: "builtin", error: e.message } }; }
   const meta = { ...warehouseData.info(bundle, kind), derived: false };
   if (!bundle.hasUploads) return { data: base, meta };
@@ -345,7 +371,8 @@ async function handleSupplierExport(url, request) {
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
   const wn = WAREHOUSES[wh] || WAREHOUSES.tongren;
   /* 当前仓库上传了核验表时，直接按该仓库供货数据生成导出文件 */
-  const bundle = await warehouseData.loadBundle(wh, ["order-check"]);
+  let mf; try { mf = await loadManifest(wh); } catch (_) { mf = blankManifest(wh); }
+  const bundle = await warehouseData.loadBundle(wh, ["order-check"], mf);
   let files = [], asOf = manifest.asOf || "当日", basis = manifest.basis || "", count = 0;
   if (bundle.hasUploads) {
     const sup = warehouseData.buildSupplierStock(bundle, supplierStockData) || supplierStockData;
@@ -380,7 +407,8 @@ async function handleWarningExport(type, request) {
   const { exportFiles } = await import("./_exports.generated.js");
   const url = urlOf(request);
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-  const bundle = await warehouseData.loadBundle(wh, ["order-check", "ande-warning"]);
+  let mf; try { mf = await loadManifest(wh); } catch (_) { mf = blankManifest(wh); }
+  const bundle = await warehouseData.loadBundle(wh, ["order-check", "ande-warning"], mf);
   if (bundle.hasUploads) {
     const { shortageData } = await import("./_shortage.generated.js");
     const sh = warehouseData.buildShortage(bundle, shortageData);

@@ -224,10 +224,10 @@ function makeXlsx(rows, zipFiles) {
 export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/store", snapshotTtlMs = 60000 }) {
   const snapshotCache = new Map();
 
-  async function loadBundle(wh, keys) {
+  async function loadBundle(wh, keys, manifestOverride) {
     const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "" };
     try {
-      const manifest = await ghGetFile(`${storePrefix}/${wh}/manifest.json`);
+      const manifest = manifestOverride || await ghGetFile(`${storePrefix}/${wh}/manifest.json`);
       if (manifest && manifest.modules) result.manifest = manifest;
     } catch (e) {
       result.error = e.message || "无法读取仓库目录";
@@ -258,7 +258,8 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       warehouse: bundle.warehouse,
       source: bundle.hasUploads ? "uploaded" : "builtin",
       updatedAt: bundle.updatedAt,
-      modules: Object.keys(bundle.modules)
+      modules: Object.keys(bundle.modules),
+      error: bundle.error || ""
     };
   }
 

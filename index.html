@@ -551,6 +551,83 @@ td[contenteditable]:focus{color:var(--txt)!important}
 #dataOverlay .dcPreview td{border-color:var(--line)!important;color:var(--txt)!important}
 @media(max-width:1180px){.clock{align-items:flex-start}.clock .adminTools{justify-content:flex-start}}
 @media(max-width:560px){.mainTabs{gap:4px}.tabBtn{padding:8px 10px;font-size:12px}}
+
+/* ============ H5 彩色主题与流畅动效增强（仅用 transform/opacity，避免重排） ============ */
+:root{
+  --teal:#0f9d8a; --cyan:#12a594; --blue:#5b7cf6; --purple:#9b6ef3;
+  --green:#22a06b; --amber:#f0a930; --red:#e76b5a; --pink:#e86c8c;
+  --bg:#f2f7f3; --bg2:#e4f1e8; --card:rgba(255,255,255,.92); --line:rgba(88,120,100,.22);
+}
+html{scroll-behavior:smooth;-webkit-overflow-scrolling:touch}
+body{background:linear-gradient(160deg,#e8f6ee 0%,#f4f8ee 44%,#eef3fb 100%)!important;position:relative}
+body::before{content:"";position:fixed;inset:-18%;z-index:0;pointer-events:none;
+  background:
+    radial-gradient(580px 420px at 16% 12%,rgba(15,157,138,.22),transparent 64%),
+    radial-gradient(520px 380px at 84% 8%,rgba(91,124,246,.16),transparent 64%),
+    radial-gradient(600px 440px at 52% 88%,rgba(240,169,48,.14),transparent 62%),
+    radial-gradient(420px 380px at 8% 78%,rgba(232,108,140,.12),transparent 62%);
+  animation:h5Aurora 22s ease-in-out infinite alternate;will-change:transform}
+@keyframes h5Aurora{0%{transform:translate3d(-2%,-1%,0) scale(1)}50%{transform:translate3d(2%,1%,0) scale(1.06)}100%{transform:translate3d(-1%,2%,0) scale(1.03)}}
+@keyframes h5Flow{from{background-position:0% 50%}to{background-position:200% 50%}}
+@keyframes h5Rise{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}
+@keyframes h5Panel{from{opacity:0;transform:translate3d(0,10px,0)}to{opacity:1;transform:none}}
+@keyframes h5Shimmer{from{transform:translate3d(-100%,0,0)}to{transform:translate3d(100%,0,0)}}
+@keyframes h5Pulse{0%,100%{opacity:1}50%{opacity:.55}}
+.top,.mainTabs,.tabPanel,.sectionBreak{position:relative;z-index:1}
+.top::after{width:min(420px,62%);height:3px;border-radius:3px;
+  background:linear-gradient(90deg,var(--teal),var(--blue),var(--amber),var(--pink),transparent);
+  background-size:200% 100%;animation:h5Flow 8s linear infinite;box-shadow:0 0 16px rgba(15,157,138,.35)}
+h1{background:linear-gradient(92deg,#1c5a4b 0%,var(--teal) 32%,var(--blue) 62%,#d9822b 92%);
+  background-size:200% 100%;animation:h5Flow 12s linear infinite}
+.card{box-shadow:0 8px 28px rgba(47,84,66,.07);animation:h5Rise .46s cubic-bezier(.22,.9,.32,1) backwards;
+  transition:transform .32s cubic-bezier(.22,.9,.32,1),box-shadow .32s ease,border-color .32s ease}
+.card:nth-child(2n){animation-delay:.06s}
+.card:nth-child(3n){animation-delay:.12s}
+.card:hover{transform:translate3d(0,-4px,0);box-shadow:0 16px 40px rgba(47,84,66,.13);border-color:rgba(15,157,138,.34)}
+.card::before{height:2px;background:linear-gradient(90deg,var(--teal),var(--blue),var(--amber),transparent)}
+.card h3 i{background:linear-gradient(180deg,var(--teal),var(--blue));box-shadow:0 0 10px rgba(15,157,138,.35)}
+.tabPanel.on{animation:h5Panel .38s cubic-bezier(.22,.9,.32,1) backwards}
+.kpi{animation:h5Rise .42s cubic-bezier(.22,.9,.32,1) backwards;border-top:3px solid var(--teal);
+  transition:transform .28s cubic-bezier(.22,.9,.32,1),box-shadow .28s ease}
+.kpi:nth-child(1){--c:#0f9d8a;border-top-color:#0f9d8a;animation-delay:.02s}
+.kpi:nth-child(2){--c:#5b7cf6;border-top-color:#5b7cf6;animation-delay:.06s}
+.kpi:nth-child(3){--c:#f0a930;border-top-color:#f0a930;animation-delay:.10s}
+.kpi:nth-child(4){--c:#9b6ef3;border-top-color:#9b6ef3;animation-delay:.14s}
+.kpi:nth-child(5){--c:#e76b5a;border-top-color:#e76b5a;animation-delay:.18s}
+.kpi:hover{transform:translate3d(0,-4px,0);box-shadow:0 14px 32px rgba(47,84,66,.12)}
+.sumItem.clickable{transition:transform .24s cubic-bezier(.22,.9,.32,1),box-shadow .24s,border-color .24s}
+.sumItem.clickable:hover{transform:translate3d(0,-3px,0);box-shadow:0 10px 22px rgba(47,84,66,.12)}
+.track i,.mbBar i,.miniProg i,.imBar i{position:relative;overflow:hidden}
+.track i::after,.mbBar i::after,.miniProg i::after,.imBar i::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(100deg,transparent 20%,rgba(255,255,255,.42) 50%,transparent 80%);
+  transform:translate3d(-100%,0,0);animation:h5Shimmer 2.4s ease-in-out infinite}
+tbody tr{transition:background .18s ease}
+tbody tr:hover{background:rgba(15,157,138,.09)!important}
+.ghost,.importBtn,.whBtn,.miniBtn{transition:transform .2s cubic-bezier(.22,.9,.32,1),box-shadow .2s,background .2s,border-color .2s}
+.ghost:active,.importBtn:active,.whBtn:active,.miniBtn:active,.seg button:active{transform:scale(.96)}
+.tbWrap{contain:layout paint}
+
+/* 色条：未选中统一灰色，选中高亮突出显示 */
+.mainTabs{background:linear-gradient(180deg,#e9edf0,#dde4e8);border:1px solid #cdd6da;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.05),0 4px 14px rgba(47,64,48,.06)}
+.tabBtn{background:linear-gradient(180deg,#eceff1,#dee3e6)!important;border:1px solid #cdd5d9!important;
+  color:#6f787e!important;font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.04);
+  transition:transform .24s cubic-bezier(.22,.9,.32,1),background .24s,color .24s,box-shadow .24s}
+.tabBtn:hover{background:linear-gradient(180deg,#e3e8eb,#d3dade)!important;color:#465056!important;transform:translate3d(0,-1px,0)}
+.tabBtn.on{background:linear-gradient(125deg,#0f9d8a 0%,#22a06b 45%,#f0a930 100%)!important;
+  color:#fff!important;border-color:transparent!important;transform:translate3d(0,-2px,0);
+  box-shadow:0 8px 20px rgba(15,157,138,.34),inset 0 0 0 1px rgba(255,255,255,.35);text-shadow:0 1px 2px rgba(0,0,0,.16)}
+.tabBtn.loading{animation:h5Pulse 1s ease-in-out infinite}
+.seg{background:#e2e7ea!important;border-color:#cdd5d9!important}
+.seg button{border-radius:8px;color:#6f787e;font-weight:600;transition:background .22s,color .22s,box-shadow .22s,transform .22s}
+.seg button:hover{background:#d4dbe0!important;color:#465056!important}
+.seg button.on{background:linear-gradient(125deg,#0f9d8a,#22a06b)!important;color:#fff!important;
+  box-shadow:0 4px 12px rgba(15,157,138,.28)}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
 </style>
 </head>
 <body>
@@ -2023,11 +2100,9 @@ function ensureHeavy(key, loader){
   return heavyPromises[key];
 }
 function loadAllHeavy(){
-  return Promise.all([
-    ensureHeavy("shortage", loadShortage),
-    ensureHeavy("inventory", loadInventory),
-    ensureHeavy("supplier", loadSupplierStock)
-  ]);
+  /* 首屏后台仅预取缺货预警（当日更新提示需要）；
+     库存结构分析(5MB)与供应商备货(0.9MB)改为切换对应页签时按需加载，显著降低首屏流量与卡顿 */
+  return ensureHeavy("shortage", loadShortage);
 }
 
 async function reload(){
@@ -2970,9 +3045,14 @@ $("#mainTabs").addEventListener("click", async e=>{
   const panel = b.dataset.panel;
   document.querySelectorAll("#mainTabs .tabBtn").forEach(x=>x.classList.toggle("on", x===b));
   document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", p.id === `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`));
-  if(panel === "shortage" || panel === "shortagelist" || panel === "awshortage") await ensureHeavy("shortage", loadShortage);
-  if(panel === "inventory") await ensureHeavy("inventory", loadInventory);
-  if(panel === "supplier") await ensureHeavy("supplier", loadSupplierStock);
+  const need = (panel === "shortage" || panel === "shortagelist" || panel === "awshortage") ? "shortage"
+    : panel === "inventory" ? "inventory" : panel === "supplier" ? "supplier" : "";
+  if(need && !heavyPromises[need]) b.classList.add("loading");
+  try{
+    if(need === "shortage") await ensureHeavy("shortage", loadShortage);
+    else if(need === "inventory") await ensureHeavy("inventory", loadInventory);
+    else if(need === "supplier") await ensureHeavy("supplier", loadSupplierStock);
+  }finally{ b.classList.remove("loading"); }
   if(panel === "shortage") shRender();
   if(panel === "shortagelist") renderShortageList();
   if(panel === "awshortage") awRender();

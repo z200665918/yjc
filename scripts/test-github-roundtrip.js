@@ -1,0 +1,213 @@
+/* GitHub 仓库存储端到端通行性测试（本地模拟 GitHub REST API，不依赖真实凭据）。
+   覆盖：/api/health → /api/upload（含 >1MB 大快照） → /api/modules → /api/history
+   → /api/snapshot → /api/shortage 读回合成 → /api/restore 历史恢复。
+   运行：先执行 scripts/build-edgeone.js，再执行 node scripts/test-github-roundtrip.js */
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const http = require("node:http");
+const crypto = require("node:crypto");
+
+const ROOT = path.join(__dirname, "..");
+const CF_DIR = path.join(ROOT, "dist", "cloud-functions", "api");
+const GH_REPO = "test/yjc";
+const GH_BRANCH = "main";
+const sha = s => crypto.createHash("sha1").update(String(s)).digest("hex");
+
+function createMockGitHub() {
+  const blobs = new Map();
+  const trees = new Map();
+  const commits = new Map();
+  let head = "";
+  const emptyTree = sha("empty-tree");
+  trees.set(emptyTree, []);
+  const rootCommit = sha("root-commit");
+  commits.set(rootCommit, { sha: rootCommit, tree: { sha: emptyTree } });
+  head = rootCommit;
+
+  const currentTree = () => trees.get(commits.get(head).tree.sha) || [];
+  return {
+    handler(req, res) {
+      const u = new URL(req.url, "http://127.0.0.1");
+      const p = u.pathname.replace(/^\/repos\/[^/]+\/[^/]+\//, "");
+      let body = "";
+      req.on("data", c => body += c);
+      req.on("end", () => {
+        let j = {};
+        try { j = body ? JSON.parse(body) : {}; } catch (_) {}
+        const send = (status, obj) => {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(obj));
+        };
+        if (req.method === "GET" && p === `git/ref/heads/${GH_BRANCH}`) {
+          return send(200, { object: { sha: head } });
+        }
+        if (req.method === "GET" && p.startsWith("git/commits/")) {
+          return send(200, commits.get(p.slice(12)) || null);
+        }
+        if (req.method === "GET" && p.startsWith("git/trees/")) {
+          const ref = p.slice(10).split("?")[0];
+          const tsha = commits.get(ref)?.tree.sha
+            || (ref === GH_BRANCH ? commits.get(head).tree.sha : ref);
+          const entries = trees.get(tsha);
+          if (!entries) return send(404, { message: "tree not found" });
+          return send(200, { sha: tsha, tree: entries.map(e => ({ ...e, type: "blob" })), truncated: false });
+        }
+        if (req.method === "POST" && p === "git/blobs") {
+          const id = sha(j.content);
+          blobs.set(id, j.content);
+          return send(201, { sha: id });
+        }
+        if (req.method === "POST" && p === "git/trees") {
+          const base = trees.get(j.base_tree) || [];
+          const map = new Map(base.map(e => [e.path, e]));
+          for (const e of j.tree || []) map.set(e.path, e);
+          const id = sha("tree:" + [...map.entries()].map(([k, v]) => k + v.sha).join("|"));
+          trees.set(id, [...map.values()]);
+          return send(201, { sha: id });
+        }
+        if (req.method === "POST" && p === "git/commits") {
+          const id = sha("commit:" + j.tree + ":" + j.message + ":" + head);
+          commits.set(id, { sha: id, tree: { sha: j.tree }, message: j.message });
+          return send(201, { sha: id });
+        }
+        if (req.method === "PATCH" && p === `git/refs/heads/${GH_BRANCH}`) {
+          if (!commits.has(j.sha)) return send(422, { message: "commit not found" });
+          head = j.sha;
+          return send(200, { object: { sha: head } });
+        }
+        if (req.method === "GET" && p.startsWith("contents/")) {
+          const filePath = decodeURIComponent(p.slice(9).split("?")[0]);
+          const entry = currentTree().find(e => e.path === filePath);
+          if (!entry) return send(404, { message: "Not Found" });
+          const content = blobs.get(entry.sha) || "";
+          /* 模拟 GitHub Contents API 对 >1MB 文件不返回 content */
+          if (Buffer.byteLength(content, "base64") > 1024 * 1024) {
+            return send(200, { encoding: "none", content: "", size: Buffer.byteLength(content, "base64") });
+          }
+          return send(200, { encoding: "base64", content, size: Buffer.byteLength(content, "base64") });
+        }
+        if (req.method === "GET" && p.startsWith("git/blobs/")) {
+          const content = blobs.get(p.slice(10));
+          return content === undefined ? send(404, { message: "blob not found" }) : send(200, { encoding: "base64", content });
+        }
+        return send(404, { message: `unhandled ${req.method} ${p}` });
+      });
+    },
+    stats() { return { commits: commits.size, blobs: blobs.size, files: currentTree().length }; }
+  };
+}
+
+function makeTempEsmCopy() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yjc-cf-test-"));
+  fs.cpSync(CF_DIR, dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n', "utf8");
+  return dir;
+}
+
+function adminToken(secret) {
+  const payload = Buffer.from(JSON.stringify({
+    username: "yjccg", role: "admin", displayName: "管理员", exp: Date.now() + 3600000
+  })).toString("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+async function main() {
+  if (!fs.existsSync(path.join(CF_DIR, "[[default]].js"))) {
+    throw new Error("请先运行 scripts/build-edgeone.js 生成 dist/cloud-functions/api");
+  }
+  const gh = createMockGitHub();
+  const server = http.createServer(gh.handler);
+  await new Promise(r => server.listen(0, "127.0.0.1", r));
+  const port = server.address().port;
+  const esmDir = makeTempEsmCopy();
+  process.env.GITHUB_TOKEN = "mock-token";
+  process.env.GITHUB_REPO = GH_REPO;
+  process.env.GITHUB_BRANCH = GH_BRANCH;
+  process.env.GITHUB_API_BASE = `http://127.0.0.1:${port}/repos`;
+  process.env.AUTH_SECRET = "roundtrip-test-secret";
+
+  const { default: onRequest } = await import("file://" + path.join(esmDir, "[[default]].js").replace(/\\/g, "/"));
+  const token = adminToken(process.env.AUTH_SECRET);
+  const call = async (pathname, method = "GET", body, auth = true) => {
+    const headers = { "Accept-Encoding": "identity", ...(auth ? { Authorization: `Bearer ${token}` } : {}) };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const r = await onRequest({ request: new Request(`https://edgeone.local${pathname}`, {
+      method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+    }) });
+    const text = await r.text();
+    let out;
+    try { out = JSON.parse(text); } catch (_) { out = text; }
+    if (!r.ok || out?.ok === false) throw new Error(`${method} ${pathname} 失败 ${r.status}: ${JSON.stringify(out).slice(0, 300)}`);
+    return out;
+  };
+  const assert = (cond, msg) => { if (!cond) throw new Error("断言失败：" + msg); };
+
+  try {
+    const health = await call("/api/health", "GET", undefined, false);
+    assert(health.storage === "github", "health 应识别 GitHub 存储配置");
+    console.log("✓ /api/health → storage=github");
+
+    const before = await call("/api/modules?warehouse=tongren");
+    assert(before.storage === "github" && before.modules.length === 13, "模块目录应返回 13 个模块");
+    assert(before.modules.every(m => !m.uploaded), "初始应无上传快照");
+    console.log("✓ /api/modules 初始读取正常（13 模块）");
+
+    /* 上传一个 >1MB 的大快照，验证 Contents API >1MB 回退 Git Blob API 读回 */
+    const bigPad = "X".repeat(1.3 * 1024 * 1024);
+    const orderSheets = {
+      "1、自动订货表-底表": [
+        ["铜仁云聚仓订货数据日常核验"],
+        ["商品编码", "商品条码", "商品名称", "规格型号", "单位", "采购单位", "采购系数", "大类", "商品类别", "贵铜配ABC", "当前库存", "配送系数", "供应商", "理论大仓库存数量"],
+        ["020001", "6901234567890", "测试商品A", "1*1", "包", "包", 1, "休食", "休食", "A", 2, 5, "测试供应商", 1],
+        ["020002", "6901234567891", "测试商品B", "1*1", "包", "包", 1, "粮油", "粮油", "A", 8, 5, "测试供应商", 8]
+      ],
+      "商品档案表": [
+        ["商品条码", "商品代码", "商品名称", "商品部门", "总部畅销商品"],
+        ["6901234567890", "020001", "测试商品A", "休食", "A类商品"]
+      ],
+      "滞销促销情况-根据促销更新": [
+        ["行号", "是否中止", "商品代码", "商品条码", "商品名称", "商品规格", "单位", "配送特价", "基本单价特价", "起始数量", "活动数量", "档案配送价", "基本单位进价", "备注"],
+        [1, "否", "020001", "6901234567890", "测试商品A", "1*1", "包", 1, 1, 0, 10, 1, 1, 100]
+      ],
+      "基础数据-日均配送量-日更新": [["商品条码", "商品代码", "基本数量"], ["6901234567890", "020001", 30], ["PAD", bigPad, 0]]
+    };
+    const up = await call("/api/upload", "POST", {
+      warehouse: "tongren", module: "order-check", filename: "测试核验表.xlsx", sheets: orderSheets
+    });
+    assert(up.ok && up.commitSha && up.ts, "上传应返回提交 SHA 与版本 ts");
+    console.log(`✓ /api/upload → 提交 ${up.commitSha.slice(0, 8)}，版本 ${up.ts}，行数 ${up.rowCount}`);
+
+    const after = await call("/api/modules?warehouse=tongren");
+    const oc = after.modules.find(m => m.key === "order-check");
+    assert(oc.uploaded && oc.current.ts === up.ts && oc.historyCount === 1, "上传后模块状态应即时更新（缓存已失效）");
+    console.log("✓ /api/modules 回读：uploaded=true，历史 1 版");
+
+    const hist = await call("/api/history?warehouse=tongren&module=order-check");
+    assert(hist.current.ts === up.ts && hist.history.length === 1, "/api/history 应返回当前版本与历史");
+    console.log("✓ /api/history 回读正常");
+
+    const snap = await call(`/api/snapshot?warehouse=tongren&module=order-check&ts=${encodeURIComponent(up.ts)}`);
+    assert(snap.snapshot.sheets["基础数据-日均配送量-日更新"][2][1] === bigPad, ">1MB 大快照应通过 Git Blob API 完整读回");
+    console.log("✓ /api/snapshot 回读：>1MB 大快照完整一致");
+
+    const sh = await call("/api/shortage?warehouse=tongren");
+    assert(sh.source === "uploaded" && sh.data.shortageList.length === 1, "/api/shortage 应基于上传快照实时合成 1 条缺货明细");
+    console.log(`✓ /api/shortage 基于 GitHub 快照合成：source=${sh.source}，缺货清单 ${sh.data.shortageList.length} 行`);
+
+    const restore = await call("/api/restore", "POST", { warehouse: "tongren", module: "order-check", ts: up.ts });
+    assert(restore.commitSha && restore.ts !== up.ts, "/api/restore 应生成新版本提交");
+    const snap2 = await call(`/api/snapshot?warehouse=tongren&module=order-check&ts=${encodeURIComponent(restore.ts)}`);
+    assert(JSON.stringify(snap2.snapshot.sheets) === JSON.stringify(orderSheets), "恢复后的快照内容应完全一致");
+    console.log(`✓ /api/restore → 新版本 ${restore.ts} 内容与源快照一致`);
+
+    console.log("\nGitHub 存储模拟统计：", gh.stats());
+    console.log("PASS：上传 → GitHub 提交 → 目录/历史/快照读取 → 看板合成 → 历史恢复 全链路通行");
+  } finally {
+    server.close();
+    fs.rmSync(esmDir, { recursive: true, force: true });
+  }
+}
+
+main().catch(e => { console.error("FAIL:", e.message); process.exitCode = 1; });

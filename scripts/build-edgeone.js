@@ -12,11 +12,12 @@ const ROOT = path.join(__dirname, "..");
 const DIST = path.join(ROOT, "dist");
 const EXPORTS = path.join(ROOT, "exports");
 const CF_API = path.join(ROOT, "cloud-functions", "api");
+/* 部署包只保留静态 JSON 兜底文件；data/*.js 为本地构建校验用镜像，前端不加载，避免重复体积 */
 const DATA_FILES = [
-  "seed.json", "seed.js",
-  "store-analysis.json", "store-analysis.js",
-  "shortage.json", "shortage.js",
-  "inventory-analysis.json", "inventory-analysis.js",
+  "seed.json",
+  "store-analysis.json",
+  "shortage.json",
+  "inventory-analysis.json",
   "supplier-stock-plan.json",
   "shortage-reasons.json"
 ];
@@ -173,7 +174,7 @@ function main() {
   copyFileIfExists(path.join(ROOT, "package.json"), path.join(DIST, "package.json"));
   copyFileIfExists(path.join(ROOT, "package-lock.json"), path.join(DIST, "package-lock.json"));
   fs.copyFileSync(path.join(ROOT, "index.html"), path.join(DIST, "index.html"));
-  copyDir(EXPORTS, path.join(DIST, "exports"));
+  /* 导出文件已随 _exports.generated.js 内联到云函数，dist 无需再拷贝 95 个 xlsx 静态副本 */
   /* 浏览器端 Excel 解析组件（13 模块独立上传用） */
   const localXlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
   let xlsxBrowser = localXlsxBrowser;
