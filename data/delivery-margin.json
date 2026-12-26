@@ -1,0 +1,689 @@
+{
+  "basis": "全看板配送出库数据统一取配送计划下的配送数据1225商品汇总.xlsx（当月实际，与配送计划累计实际额一致，不折月均）；库存金额统一取库存结构分析（《基础数据-当日库存表-日更新》含税库存金额）。品类口径：配送额与毛利取配送计划配送数据，库存金额取库存结构分析含税金额，毛利率=毛利÷配送额。门店口径：配送额取《看板数据.xlsx》门店日数据实际额，毛利率按门店品类销售结构加权品类毛利率，库存金额按门店库存数量×全盘平均单件含税库存金额估算。二级商品口径：仅选品类口径未选二级品类时显示全品类口径数据；选择具体品类后按《商品汇总》该品类商品明细统计配送额、毛利率=毛利÷配送额、含税库存金额按商品代码匹配当日库存表。选具体品类后可切换“按商品/按二级分类”：二级分类按《商品汇总》“商品类别”列在该品类下聚合，口径同商品明细。",
+  "category": [
+    {
+      "name": "酒水",
+      "deliveryAmount": 230.82,
+      "margin": 3.55,
+      "invAmount": 148.83,
+      "deliveryRank": 1,
+      "marginRank": 7
+    },
+    {
+      "name": "散称食品",
+      "deliveryAmount": 94.68,
+      "margin": 9.73,
+      "invAmount": 73.78,
+      "deliveryRank": 2,
+      "marginRank": 3
+    },
+    {
+      "name": "休食",
+      "deliveryAmount": 80.28,
+      "margin": 9.73,
+      "invAmount": 86.63,
+      "deliveryRank": 3,
+      "marginRank": 4
+    },
+    {
+      "name": "粮油",
+      "deliveryAmount": 58.6,
+      "margin": 6.44,
+      "invAmount": 47.21,
+      "deliveryRank": 4,
+      "marginRank": 5
+    },
+    {
+      "name": "日化",
+      "deliveryAmount": 53.42,
+      "margin": 12.03,
+      "invAmount": 63.3,
+      "deliveryRank": 5,
+      "marginRank": 2
+    },
+    {
+      "name": "牛奶",
+      "deliveryAmount": 35.73,
+      "margin": 5.02,
+      "invAmount": 33.39,
+      "deliveryRank": 6,
+      "marginRank": 6
+    },
+    {
+      "name": "百货",
+      "deliveryAmount": 24.79,
+      "margin": 15.15,
+      "invAmount": 72.28,
+      "deliveryRank": 7,
+      "marginRank": 1
+    }
+  ],
+  "store": [
+    {
+      "name": "1228-贵州铜仁德江文化城店",
+      "deliveryAmount": 82.78,
+      "margin": 7.86,
+      "invAmount": -2.24,
+      "deliveryRank": 1,
+      "marginRank": 46
+    },
+    {
+      "name": "2098-贵州铜仁石阡花桥镇店",
+      "deliveryAmount": 26.23,
+      "margin": 8.4,
+      "invAmount": 0,
+      "deliveryRank": 2,
+      "marginRank": 15
+    },
+    {
+      "name": "2102-贵州铜仁德江步行街店",
+      "deliveryAmount": 24.21,
+      "margin": 0,
+      "invAmount": 0,
+      "deliveryRank": 3,
+      "marginRank": 75
+    },
+    {
+      "name": "1607-贵州铜仁沿河谯家镇店",
+      "deliveryAmount": 22.4,
+      "margin": 8.43,
+      "invAmount": 11.63,
+      "deliveryRank": 4,
+      "marginRank": 14
+    },
+    {
+      "name": "2080-贵州铜仁思南桃园小区店",
+      "deliveryAmount": 21.56,
+      "margin": 0,
+      "invAmount": 0,
+      "deliveryRank": 5,
+      "marginRank": 76
+    },
+    {
+      "name": "1277-贵州铜仁石阡本庄镇店",
+      "deliveryAmount": 19.86,
+      "margin": 8.56,
+      "invAmount": 12.63,
+      "deliveryRank": 6,
+      "marginRank": 12
+    },
+    {
+      "name": "1869-贵州铜仁沿河生态移民房店",
+      "deliveryAmount": 15.94,
+      "margin": 8.12,
+      "invAmount": 7.62,
+      "deliveryRank": 7,
+      "marginRank": 31
+    },
+    {
+      "name": "2010-贵州铜仁德江煎茶镇店",
+      "deliveryAmount": 14.04,
+      "margin": 8.39,
+      "invAmount": 7.95,
+      "deliveryRank": 8,
+      "marginRank": 17
+    },
+    {
+      "name": "1936-贵州铜仁塘头镇店",
+      "deliveryAmount": 11.45,
+      "margin": 8.13,
+      "invAmount": 1.57,
+      "deliveryRank": 9,
+      "marginRank": 30
+    },
+    {
+      "name": "1179-贵州铜仁德江城北红砖厂店",
+      "deliveryAmount": 10.47,
+      "margin": 7.88,
+      "invAmount": 12.42,
+      "deliveryRank": 10,
+      "marginRank": 42
+    },
+    {
+      "name": "1177-贵州铜仁沿河官舟镇店",
+      "deliveryAmount": 9.89,
+      "margin": 8.32,
+      "invAmount": 9.2,
+      "deliveryRank": 11,
+      "marginRank": 20
+    },
+    {
+      "name": "1999-贵州铜仁思南合朋溪镇店",
+      "deliveryAmount": 9.41,
+      "margin": 9.12,
+      "invAmount": 6.95,
+      "deliveryRank": 12,
+      "marginRank": 3
+    },
+    {
+      "name": "1588-贵州铜仁德江大龙阡店",
+      "deliveryAmount": 9.13,
+      "margin": 8.32,
+      "invAmount": -5.47,
+      "deliveryRank": 13,
+      "marginRank": 21
+    },
+    {
+      "name": "1979-贵州铜仁石阡平阳社区店",
+      "deliveryAmount": 8.94,
+      "margin": 8.11,
+      "invAmount": 1.96,
+      "deliveryRank": 14,
+      "marginRank": 32
+    },
+    {
+      "name": "1400-贵州铜仁职业技术学院店",
+      "deliveryAmount": 8.68,
+      "margin": 7.04,
+      "invAmount": 1.79,
+      "deliveryRank": 15,
+      "marginRank": 69
+    },
+    {
+      "name": "1982-贵州铜仁石阡宴明店",
+      "deliveryAmount": 8.68,
+      "margin": 8.63,
+      "invAmount": 7.55,
+      "deliveryRank": 16,
+      "marginRank": 10
+    },
+    {
+      "name": "1242-贵州铜仁印江黔江新城店",
+      "deliveryAmount": 8.42,
+      "margin": 7.98,
+      "invAmount": -1.91,
+      "deliveryRank": 17,
+      "marginRank": 37
+    },
+    {
+      "name": "1660-湖南湘西凤凰诚信家苑店",
+      "deliveryAmount": 8.03,
+      "margin": 8.06,
+      "invAmount": -52.73,
+      "deliveryRank": 18,
+      "marginRank": 33
+    },
+    {
+      "name": "1392-贵州铜仁新华都店",
+      "deliveryAmount": 7.96,
+      "margin": 7.87,
+      "invAmount": 2.15,
+      "deliveryRank": 19,
+      "marginRank": 44
+    },
+    {
+      "name": "2009-贵州铜仁江口江城凯悦店",
+      "deliveryAmount": 7.9,
+      "margin": 8.32,
+      "invAmount": 3.15,
+      "deliveryRank": 20,
+      "marginRank": 22
+    },
+    {
+      "name": "1630-贵州铜仁大十字店",
+      "deliveryAmount": 7.5,
+      "margin": 7.87,
+      "invAmount": -5.22,
+      "deliveryRank": 21,
+      "marginRank": 45
+    },
+    {
+      "name": "1502-贵州铜仁松桃永兴花苑店",
+      "deliveryAmount": 7.32,
+      "margin": 8.23,
+      "invAmount": -23.59,
+      "deliveryRank": 22,
+      "marginRank": 25
+    },
+    {
+      "name": "1311-贵州铜仁德江时代上层店",
+      "deliveryAmount": 6.97,
+      "margin": 7.27,
+      "invAmount": 0.79,
+      "deliveryRank": 23,
+      "marginRank": 65
+    },
+    {
+      "name": "1736-湖南吉首金坪家园店",
+      "deliveryAmount": 6.67,
+      "margin": 7.95,
+      "invAmount": 3.5,
+      "deliveryRank": 24,
+      "marginRank": 39
+    },
+    {
+      "name": "2019-贵州铜仁德江玉龙湖店",
+      "deliveryAmount": 6.49,
+      "margin": 7.98,
+      "invAmount": 4.08,
+      "deliveryRank": 25,
+      "marginRank": 38
+    },
+    {
+      "name": "1512-贵州铜仁德江复兴镇店",
+      "deliveryAmount": 6.45,
+      "margin": 8.01,
+      "invAmount": 3.31,
+      "deliveryRank": 26,
+      "marginRank": 35
+    },
+    {
+      "name": "1227-贵州铜仁德江惠田二期店",
+      "deliveryAmount": 6.42,
+      "margin": 7.22,
+      "invAmount": -24.28,
+      "deliveryRank": 27,
+      "marginRank": 67
+    },
+    {
+      "name": "1762-贵州铜仁思南孙家坝镇店",
+      "deliveryAmount": 6.15,
+      "margin": 8.32,
+      "invAmount": 11.47,
+      "deliveryRank": 28,
+      "marginRank": 23
+    },
+    {
+      "name": "1299-贵州铜仁石阡龙井乡店",
+      "deliveryAmount": 6.05,
+      "margin": 8.18,
+      "invAmount": 18.28,
+      "deliveryRank": 29,
+      "marginRank": 27
+    },
+    {
+      "name": "1789-贵州铜仁思南宽坪乡店",
+      "deliveryAmount": 5.94,
+      "margin": 8.77,
+      "invAmount": 31.37,
+      "deliveryRank": 30,
+      "marginRank": 5
+    },
+    {
+      "name": "1362-贵州铜仁印江紫薇路店",
+      "deliveryAmount": 5.75,
+      "margin": 7.9,
+      "invAmount": 3.68,
+      "deliveryRank": 31,
+      "marginRank": 40
+    },
+    {
+      "name": "1925-贵州铜仁沿河崔家村店",
+      "deliveryAmount": 5.66,
+      "margin": 8.39,
+      "invAmount": 5.42,
+      "deliveryRank": 32,
+      "marginRank": 18
+    },
+    {
+      "name": "2062-贵州铜仁印江天堂镇店",
+      "deliveryAmount": 5.62,
+      "margin": 8.21,
+      "invAmount": 5.52,
+      "deliveryRank": 33,
+      "marginRank": 26
+    },
+    {
+      "name": "1190-贵州铜仁德江碧桂园店",
+      "deliveryAmount": 5.6,
+      "margin": 8.55,
+      "invAmount": 14.55,
+      "deliveryRank": 34,
+      "marginRank": 13
+    },
+    {
+      "name": "1677-贵州铜仁德江枫香溪镇店",
+      "deliveryAmount": 5.57,
+      "margin": 11.27,
+      "invAmount": 3.92,
+      "deliveryRank": 35,
+      "marginRank": 1
+    },
+    {
+      "name": "2002-贵州铜仁松桃盘信镇二店",
+      "deliveryAmount": 5.52,
+      "margin": 7.82,
+      "invAmount": 8.02,
+      "deliveryRank": 36,
+      "marginRank": 47
+    },
+    {
+      "name": "1586-贵州铜仁德江印象店",
+      "deliveryAmount": 5.5,
+      "margin": 7.61,
+      "invAmount": -5.01,
+      "deliveryRank": 37,
+      "marginRank": 54
+    },
+    {
+      "name": "1141-贵州铜仁德江江与城二店",
+      "deliveryAmount": 5.42,
+      "margin": 7.57,
+      "invAmount": 1.17,
+      "deliveryRank": 38,
+      "marginRank": 58
+    },
+    {
+      "name": "1272-贵州铜仁德江稳坪镇店",
+      "deliveryAmount": 5.4,
+      "margin": 8.67,
+      "invAmount": 12.81,
+      "deliveryRank": 39,
+      "marginRank": 9
+    },
+    {
+      "name": "1316-贵州铜仁印江中心街店",
+      "deliveryAmount": 5.31,
+      "margin": 7.27,
+      "invAmount": -5.96,
+      "deliveryRank": 40,
+      "marginRank": 66
+    },
+    {
+      "name": "1185-贵州铜仁德江业康小区店",
+      "deliveryAmount": 5.29,
+      "margin": 7.58,
+      "invAmount": 1.26,
+      "deliveryRank": 41,
+      "marginRank": 55
+    },
+    {
+      "name": "2037-贵州铜仁思南大坝场镇店",
+      "deliveryAmount": 5.27,
+      "margin": 9.43,
+      "invAmount": 0,
+      "deliveryRank": 42,
+      "marginRank": 2
+    },
+    {
+      "name": "1625-贵州铜仁江口象狮大道店",
+      "deliveryAmount": 5.17,
+      "margin": 7.31,
+      "invAmount": 0.75,
+      "deliveryRank": 43,
+      "marginRank": 63
+    },
+    {
+      "name": "1369-贵州铜仁松桃盘信镇店",
+      "deliveryAmount": 5.04,
+      "margin": 7.78,
+      "invAmount": 21.96,
+      "deliveryRank": 44,
+      "marginRank": 50
+    },
+    {
+      "name": "1312-贵州铜仁松桃江上城店",
+      "deliveryAmount": 4.93,
+      "margin": 7.58,
+      "invAmount": -2.03,
+      "deliveryRank": 45,
+      "marginRank": 56
+    },
+    {
+      "name": "1667-贵州铜仁松桃麻阳街店",
+      "deliveryAmount": 4.9,
+      "margin": 7.8,
+      "invAmount": -1.38,
+      "deliveryRank": 46,
+      "marginRank": 49
+    },
+    {
+      "name": "1766-贵州铜仁观山雅居店",
+      "deliveryAmount": 4.72,
+      "margin": 8,
+      "invAmount": 6.85,
+      "deliveryRank": 47,
+      "marginRank": 36
+    },
+    {
+      "name": "2035-贵州铜仁思南青杠坡镇店",
+      "deliveryAmount": 4.44,
+      "margin": 8.84,
+      "invAmount": 6.69,
+      "deliveryRank": 48,
+      "marginRank": 4
+    },
+    {
+      "name": "1805-贵州铜仁沿河淇滩镇店",
+      "deliveryAmount": 4.4,
+      "margin": 8.3,
+      "invAmount": 3.03,
+      "deliveryRank": 49,
+      "marginRank": 24
+    },
+    {
+      "name": "1738-贵州铜仁玉屏印山学府店",
+      "deliveryAmount": 4.37,
+      "margin": 6.84,
+      "invAmount": 2.38,
+      "deliveryRank": 50,
+      "marginRank": 73
+    },
+    {
+      "name": "1099-贵州铜仁德江江与城店",
+      "deliveryAmount": 4.32,
+      "margin": 7.43,
+      "invAmount": -7.23,
+      "deliveryRank": 51,
+      "marginRank": 61
+    },
+    {
+      "name": "1270-贵州铜仁德江伟才学府壹号店",
+      "deliveryAmount": 4.24,
+      "margin": 8.05,
+      "invAmount": 0.22,
+      "deliveryRank": 52,
+      "marginRank": 34
+    },
+    {
+      "name": "1701-贵州铜仁沿河官舟镇二店",
+      "deliveryAmount": 4.13,
+      "margin": 7.73,
+      "invAmount": 4.75,
+      "deliveryRank": 53,
+      "marginRank": 52
+    },
+    {
+      "name": "1853-贵州铜仁思南亭子坝店",
+      "deliveryAmount": 4.11,
+      "margin": 8.38,
+      "invAmount": 15.9,
+      "deliveryRank": 54,
+      "marginRank": 19
+    },
+    {
+      "name": "1235-贵州铜仁德江泉口镇店",
+      "deliveryAmount": 4.04,
+      "margin": 8.17,
+      "invAmount": 21.23,
+      "deliveryRank": 55,
+      "marginRank": 28
+    },
+    {
+      "name": "1922-贵州铜仁玉屏舞阳欣城店",
+      "deliveryAmount": 4.04,
+      "margin": 7.55,
+      "invAmount": 0.15,
+      "deliveryRank": 56,
+      "marginRank": 59
+    },
+    {
+      "name": "1716-贵州铜仁德江多维国际店",
+      "deliveryAmount": 3.99,
+      "margin": 6.58,
+      "invAmount": -4.2,
+      "deliveryRank": 57,
+      "marginRank": 74
+    },
+    {
+      "name": "1898-贵州铜仁石阡中医院店",
+      "deliveryAmount": 3.98,
+      "margin": 7.88,
+      "invAmount": 1.3,
+      "deliveryRank": 58,
+      "marginRank": 43
+    },
+    {
+      "name": "1966-贵州铜仁盛世铭城店",
+      "deliveryAmount": 3.87,
+      "margin": 7.3,
+      "invAmount": 2.13,
+      "deliveryRank": 59,
+      "marginRank": 64
+    },
+    {
+      "name": "1919-贵州铜仁江口江城国际店",
+      "deliveryAmount": 3.57,
+      "margin": 8.7,
+      "invAmount": 5.58,
+      "deliveryRank": 60,
+      "marginRank": 8
+    },
+    {
+      "name": "1899-贵州铜仁松桃宝润国际店",
+      "deliveryAmount": 3.21,
+      "margin": 7.04,
+      "invAmount": 6.42,
+      "deliveryRank": 61,
+      "marginRank": 70
+    },
+    {
+      "name": "1262-贵州铜仁德江麒龙公园里店",
+      "deliveryAmount": 3.15,
+      "margin": 8.17,
+      "invAmount": -1.47,
+      "deliveryRank": 62,
+      "marginRank": 29
+    },
+    {
+      "name": "1669-贵州铜仁锦江广场店",
+      "deliveryAmount": 3.04,
+      "margin": 7.11,
+      "invAmount": -27.27,
+      "deliveryRank": 63,
+      "marginRank": 68
+    },
+    {
+      "name": "1525-贵州铜仁印江东馨园店",
+      "deliveryAmount": 2.97,
+      "margin": 7.9,
+      "invAmount": 17.9,
+      "deliveryRank": 64,
+      "marginRank": 41
+    },
+    {
+      "name": "1868-贵州铜仁沿河思州花园店",
+      "deliveryAmount": 2.9,
+      "margin": 7.63,
+      "invAmount": 2.21,
+      "deliveryRank": 65,
+      "marginRank": 53
+    },
+    {
+      "name": "1926-贵州铜仁石阡汤山镇店",
+      "deliveryAmount": 2.75,
+      "margin": 7.58,
+      "invAmount": 3.37,
+      "deliveryRank": 66,
+      "marginRank": 57
+    },
+    {
+      "name": "1737-贵州铜仁川硐学院店",
+      "deliveryAmount": 2.72,
+      "margin": 6.87,
+      "invAmount": 5.24,
+      "deliveryRank": 67,
+      "marginRank": 72
+    },
+    {
+      "name": "1765-贵州铜仁松桃大兴镇二店",
+      "deliveryAmount": 2.31,
+      "margin": 7.82,
+      "invAmount": 5.61,
+      "deliveryRank": 68,
+      "marginRank": 48
+    },
+    {
+      "name": "1366-贵州铜仁松桃乌罗镇店",
+      "deliveryAmount": 2.13,
+      "margin": 8.76,
+      "invAmount": 2.26,
+      "deliveryRank": 69,
+      "marginRank": 6
+    },
+    {
+      "name": "1314-贵州铜仁五环江华小区店",
+      "deliveryAmount": 2.06,
+      "margin": 7.55,
+      "invAmount": 1.07,
+      "deliveryRank": 70,
+      "marginRank": 60
+    },
+    {
+      "name": "1767-贵州铜仁沙子坳店",
+      "deliveryAmount": 1.97,
+      "margin": 7.34,
+      "invAmount": 1.18,
+      "deliveryRank": 71,
+      "marginRank": 62
+    },
+    {
+      "name": "1300-贵州铜仁思南瓮溪镇店",
+      "deliveryAmount": 1.16,
+      "margin": 8.4,
+      "invAmount": 18.02,
+      "deliveryRank": 72,
+      "marginRank": 16
+    },
+    {
+      "name": "2078-贵州铜仁德江水岸豪庭店",
+      "deliveryAmount": 0.94,
+      "margin": 8.57,
+      "invAmount": 0,
+      "deliveryRank": 73,
+      "marginRank": 11
+    },
+    {
+      "name": "1662-贵州铜仁职业技术大学店",
+      "deliveryAmount": 0.58,
+      "margin": 7.76,
+      "invAmount": 3.7,
+      "deliveryRank": 74,
+      "marginRank": 51
+    },
+    {
+      "name": "1391-贵州铜仁印江司法路店",
+      "deliveryAmount": 0.3,
+      "margin": 7.03,
+      "invAmount": 2.91,
+      "deliveryRank": 75,
+      "marginRank": 71
+    },
+    {
+      "name": "2070-贵州铜仁金麟尚城店",
+      "deliveryAmount": 0,
+      "margin": 8.73,
+      "invAmount": -0.08,
+      "deliveryRank": 76,
+      "marginRank": 7
+    }
+  ],
+  "productCategories": [
+    "百货",
+    "酒水",
+    "粮油",
+    "牛奶",
+    "日化",
+    "散称食品",
+    "休食"
+  ],
+  "subCategoryCategories": [
+    "百货",
+    "酒水",
+    "粮油",
+    "牛奶",
+    "日化",
+    "散称食品",
+    "休食"
+  ]
+}

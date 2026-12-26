@@ -606,6 +606,10 @@ export default async function onRequest(context) {
     if (pathname === "/api/upload" && method === "POST") return await handleUpload(request);
     if (pathname === "/api/restore" && method === "POST") return await handleRestore(request);
 
+    if (pathname === "/api/delivery-margin") {
+      const { marginData } = await import("./_margin.generated.js");
+      return json({ ok: true, data: marginData }, 200, request);
+    }
     if (pathname === "/api/dashboard") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { data, meta } = await warehouseDataset(wh, "dashboard", requireData(seedData, "seed.json"));

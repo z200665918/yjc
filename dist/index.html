@@ -637,6 +637,9 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
 .seg button.on{background:linear-gradient(125deg,#0f9d8a,#22a06b)!important;color:#fff!important;
   box-shadow:0 4px 12px rgba(15,157,138,.28)}
 
+/* 只读账号隐藏全部导出入口（管理员默认可见） */
+body.role-viewer .exportOnly{display:none!important}
+
 /* 表格动态汇总行：随表格自然流排布（取消吸底，避免与数据行重叠） */
 tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-index:auto!important;box-shadow:none!important}
 .dynamicFoot td{background:linear-gradient(90deg,rgba(15,157,138,.12),rgba(240,169,48,.10))!important;
@@ -770,7 +773,8 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
   </div>
   <input type="date" id="asOf">
   <button class="ghost" id="btnToday">回到今天</button>
-  <button class="ghost" id="btnCsv">导出 CSV</button>
+  <button class="ghost exportOnly" id="btnCsv">导出 CSV</button>
+  <button class="ghost exportOnly" data-export-panel="panelDelivery" style="color:var(--green);border-color:rgba(106,168,122,.5)">导出当前表格</button>
   <div class="hint"><span class="dot"></span><span id="saveTip">在线版 · 请在「数据上传与历史」中按模块上传源文件更新</span></div>
 </div>
 <div id="offlineTip" onclick="reload()" title="点击重试连接" style="display:none;background:rgba(201,106,90,.14);border:1px solid rgba(201,106,90,.4);color:#9a4d42;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12.5px;cursor:pointer">
@@ -1115,7 +1119,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>临期商品预警</h3><div class="sub" id="shExpirySub">长保 ≤60天 / 短保 ≤45天</div></div>
-        <button class="ghost" id="shExpiryExport" style="padding:6px 11px">导出 Excel</button>
+        <button class="ghost exportOnly" id="shExpiryExport" style="padding:6px 11px">导出 Excel</button>
       </div>
       <div class="histCats" id="shExpirySummary"></div>
       <div class="tbWrap"><table><thead><tr><th>安得是否预警</th><th>序号</th><th>类型</th><th>品类</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>单位</th><th>数量</th><th>金额</th><th>生产日期</th><th>过期日期</th><th>保质期</th><th>剩余天数</th></tr></thead><tbody id="shExpiryList"></tbody></table></div>
@@ -1123,7 +1127,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>滞销商品预警</h3><div class="sub" id="shSlowSub">入库满30天且月均配送数量为0（90天÷3）</div></div>
-        <button class="ghost" id="shSlowExport" style="padding:6px 11px">导出 Excel</button>
+        <button class="ghost exportOnly" id="shSlowExport" style="padding:6px 11px">导出 Excel</button>
       </div>
       <div class="histCats" id="shSlowSummary"></div>
       <div class="tbWrap"><table><thead><tr><th>序号</th><th>品类</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>单位</th><th>数量</th><th>金额</th><th>最后入库</th><th>入库天数</th><th>月均配送</th></tr></thead><tbody id="shSlowList"></tbody></table></div>
@@ -1148,7 +1152,8 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 </div>
 
 <div class="tabPanel" id="panelShortagelist">
-  <div class="ctrl"><div class="hint"><span class="dot"></span><span id="shListStatus">缺货清单加载中…</span></div></div>
+  <div class="ctrl"><div class="hint"><span class="dot"></span><span id="shListStatus">缺货清单加载中…</span></div>
+    <button class="ghost exportOnly" data-export-panel="panelShortagelist" style="margin-left:auto;color:var(--green);border-color:rgba(106,168,122,.5)">导出当前清单 Excel</button></div>
   <section class="card">
     <h3><i></i><span id="shListTitle">缺货清单</span><small id="shListSub">--</small></h3>
     <div class="psFilters" id="shListFilters"></div>
@@ -1164,6 +1169,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
   <div class="card shortCard" style="margin-bottom:16px">
     <div class="listHead" style="justify-content:space-between">
       <div><h3 style="margin:0"><i></i>还原后缺货率看板（AW列）</h3><div class="sub">以核验表底表全部商品为清单 · AW「理论大仓库存数量」≤ 0 判定缺货</div></div>
+      <button class="ghost exportOnly" data-export-panel="panelAwshortage" style="padding:6px 11px;color:var(--green);border-color:rgba(106,168,122,.5)">导出当前清单 Excel</button>
     </div>
   </div>
   <div class="shDayStatus" id="awDayStatus">当前显示：--</div>
@@ -1196,7 +1202,8 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 </div>
 
 <div class="tabPanel" id="panelInventory">
-  <div class="ctrl"><div class="hint"><span class="dot"></span><span id="invStatus">库存结构分析加载中…</span></div></div>
+  <div class="ctrl"><div class="hint"><span class="dot"></span><span id="invStatus">库存结构分析加载中…</span></div>
+    <button class="ghost exportOnly" data-export-panel="panelInventory" style="margin-left:auto;color:var(--green);border-color:rgba(106,168,122,.5)">导出当前分析 Excel</button></div>
   <div style="background:rgba(247,250,233,.92);border:1px solid rgba(104,138,82,.28);color:var(--txt2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;line-height:1.6"><b style="color:var(--green)">金额口径：含税</b>　全区库存金额、库存金额占比、周转天数中的库存均以本页库存结构分析为准，取核验表《基础数据-当日库存表-日更新》“含税库存金额”列（按各商品品类适用税率由不含税金额还原，主要为13%/9%/1%/免税）；全看板配送/出库数据统一拉取配送计划下的配送数据（当月实际，与配送计划累计实际额一致）。</div>
   <section class="kpis" id="invKpis"></section>
 
@@ -1292,7 +1299,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
   <div class="ctrl">
     <input type="search" id="supSearch" placeholder="供应商关键词筛选，如：TR / 贵阳仓 / 贸易" aria-label="供应商关键词筛选" style="min-width:280px">
     <select id="supCategory" aria-label="大类筛选"><option value="">全部大类</option></select>
-    <button class="ghost" id="supExport" style="color:var(--green);border-color:rgba(106,168,122,.5)">导出备货需求表（每供应商独立Excel·ZIP）</button>
+    <button class="ghost exportOnly" id="supExport" style="color:var(--green);border-color:rgba(106,168,122,.5)">导出备货需求表（每供应商独立Excel·ZIP）</button>
     <span class="hint" id="supStatus">备货计划加载中…</span>
   </div>
   <div class="hint" id="supBasis" style="margin-bottom:10px"></div>
@@ -1383,6 +1390,7 @@ let DATA = JSON.parse(JSON.stringify(SEED));
 let SA = window.STORE_ANALYSIS || null;
 let SHORTAGE = window.SHORTAGE_DATA || null;
 let INVENTORY = window.INVENTORY_DATA || null;
+let DELIVERY_MARGIN = window.DELIVERY_MARGIN_DATA || null;
 let SUPPLIER_STOCK = window.SUPPLIER_STOCK_DATA || null;
 let saStoreFilter = "", saDeptFilter = "", saKeyword = "";
 let AUTH_REQUIRED = false, CURRENT_USER = null, AUTH_TOKEN = "";
@@ -1583,18 +1591,17 @@ function showConfirm(title, msg, onOk){
 function applyAuthUI(){
   const userBox = $("#userBox"), resetBtn = $("#btnReset");
   const adminTools = $("#adminTools");
+  /* 用角色类统一控制导出入口：管理员默认全部显示，只读账号隐藏，避免内联样式状态残留 */
+  const admin = isAdmin();
+  document.body.classList.toggle("role-viewer", !!CURRENT_USER && !admin);
+  const allTpl = $("#dcDownloadAllTpl");
+  if(allTpl) allTpl.disabled = !admin;
   if(CURRENT_USER){
     userBox.style.display = "flex";
-    $("#userName").textContent = `${CURRENT_USER.displayName || CURRENT_USER.username} · ${CURRENT_USER.role === "admin" ? "管理员" : "只读"}`;
-    /* 数据上传与历史面板对所有已登录用户可见；只读账号仅可查看状态与历史，不可导入或导出 */
+    $("#userName").textContent = `${CURRENT_USER.displayName || CURRENT_USER.username} · ${admin ? "管理员" : "只读"}`;
     adminTools.style.display = "inline-flex";
     if(resetBtn) resetBtn.style.display = "none";
-    ["#btnCsv", "#supExport", "#shExpiryExport", "#shSlowExport"].forEach(sel=>{
-      const el = $(sel); if(el) el.style.display = isAdmin() ? "" : "none";
-    });
-    const allTpl = $("#dcDownloadAllTpl");
-    if(allTpl) allTpl.disabled = !isAdmin();
-    $("#saveTip").textContent = isAdmin()
+    $("#saveTip").textContent = admin
       ? "在线版 · 请在「数据上传与历史」中按模块上传源文件更新"
       : "只读模式 · yjc 账号仅可查看数据，无导入与导出权限";
   }else{
@@ -1726,6 +1733,17 @@ async function loadSupplierStock(){
 async function loadStoreAnalysis(){
   try{ const j = await api("/api/store-analysis?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE)); return j && j.data; }catch(_){}
   return await staticJson("/data/store-analysis.json");
+}
+async function loadDeliveryMargin(){
+  const bases = apiBases();
+  for(const base of bases){
+    try{
+      const r = await fetch(base + "/api/delivery-margin", { credentials:"same-origin" });
+      const j = await r.json().catch(()=>({}));
+      if(r.ok && j.ok && j.data) return j.data;
+    }catch(_){}
+  }
+  return await staticJson("/data/delivery-margin.json") || window.DELIVERY_MARGIN_DATA || null;
 }
 function shPie(el, items, total, label){
   const rows = (items||[]).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
@@ -2035,6 +2053,39 @@ async function exportSupplierStock(){
   finally{ if(btn){ btn.disabled=false; btn.textContent="导出备货需求表（每供应商独立Excel·ZIP）"; } }
 }
 
+/* ---------- 各看板通用导出：导出当前筛选后的表格（含动态汇总行） ---------- */
+async function exportPanelTables(panelId){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
+  const panel = document.getElementById(panelId); if(!panel) return;
+  const tables = [...panel.querySelectorAll("table")].filter(t =>
+    t.tHead && t.tHead.rows[0] && t.tBodies[0] && [...t.tBodies[0].rows].some(r => r.cells.length > 1 && !/暂无数据/.test(r.textContent))
+  );
+  if(!tables.length){ alert("当前看板没有可导出的表格数据"); return; }
+  try{
+    const XLSX = await ensureXlsx();
+    const wb = XLSX.utils.book_new();
+    let added = 0;
+    tables.forEach((t, idx) => {
+      const head = [...t.tHead.rows[0].children].map(th => th.textContent.trim().replace(/[ ▲▼]/g, ""));
+      const body = [...t.tBodies[0].rows].filter(r => !r.hidden && r.style.display !== "none")
+        .map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, " ")));
+      const foot = t.tFoot && t.tFoot.rows[0] && t.tFoot.rows[0].cells.length
+        ? [[...t.tFoot.rows[0].cells].map(c => c.textContent.trim())] : [];
+      const ws = XLSX.utils.aoa_to_sheet([head, ...body, ...foot]);
+      ws["!cols"] = head.map(() => ({ wch: 16 }));
+      XLSX.utils.book_append_sheet(wb, ws, `明细${idx + 1}`);
+      added++;
+    });
+    if(!added){ alert("当前看板没有可导出的表格数据"); return; }
+    const buf = XLSX.write(wb, { bookType:"xlsx", type:"array", compression:true });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `${(panel.querySelector("h3")?.textContent || panelId).replace(/[\\/?*\[\]:]/g, "_").slice(0, 30)}_${beijingYmd(0)}.xlsx`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  }catch(e){ alert("导出失败：" + (e.message || e)); }
+}
+
 /* ---------- 周转与健康度：ABC 标签筛选 + 点击分类下钻商品清单 ---------- */
 let invHealthSel = "";
 let invHealthAbc = "";
@@ -2255,6 +2306,7 @@ function ensureHeavy(key, loader){
     if(d){
       if(key==="shortage") SHORTAGE = d;
       if(key==="inventory") INVENTORY = d;
+      if(key==="margin") DELIVERY_MARGIN = d;
       if(key==="supplier") SUPPLIER_STOCK = d;
     }
     updateShortageTabLabel();
@@ -2264,9 +2316,12 @@ function ensureHeavy(key, loader){
   return heavyPromises[key];
 }
 function loadAllHeavy(){
-  /* 首屏后台仅预取缺货预警（当日更新提示需要）；
-     库存结构分析(5MB)与供应商备货(0.9MB)改为切换对应页签时按需加载，显著降低首屏流量与卡顿 */
-  return ensureHeavy("shortage", loadShortage);
+  /* 首屏后台预取缺货预警与轻量毛利率排名摘要（约12KB），保障配送计划毛利率排名默认显示；
+     库存结构分析(5MB)与供应商备货(0.9MB)改为切换对应页签时按需加载 */
+  return Promise.all([
+    ensureHeavy("shortage", loadShortage),
+    ensureHeavy("margin", loadDeliveryMargin)
+  ]);
 }
 
 async function reload(){
@@ -2675,10 +2730,12 @@ function renderSummary(p, done, rows){
 /* ---------- 配送毛利率排名 ---------- */
 function renderMargin(){
   const t = $("#marginTbl"); if(!t) return;
-  const dm = (INVENTORY && INVENTORY.deliveryMargin) || {};
+  const dm = DELIVERY_MARGIN || (INVENTORY && INVENTORY.deliveryMargin) || {};
   const catSel = $("#marginProductCat");
   const lvlSel = $("#marginLevel");
   const catSelected = marginScope === "category" && marginProductCat;
+  /* 二级商品/二级分类下钻明细在 5MB 库存结构数据中，按需加载 */
+  if(catSelected && !INVENTORY) ensureHeavy("inventory", loadInventory);
   const inProduct = catSelected && dm.product && dm.product[marginProductCat];
   const inSubcat = catSelected && dm.subCategory && dm.subCategory[marginProductCat];
   const isSubcat = catSelected && marginLevel === "subcat" && !!(inSubcat || (dm.subCategoryCategories || []).includes(marginProductCat));
@@ -2739,7 +2796,7 @@ function renderMargin(){
     `<td class="mono" data-sort-num="${r.marginRank||""}">${r.marginRank||""}</td>`
   ].join("");
   const rowCls = (isSubcat&&!drilled) ? "clickableRow" : "";
-  t.tBodies[0].innerHTML = rows.map((r,i)=>`<tr class="${rowCls}" data-subcat="${isSubcat&&!drilled?esc(r.name):""}">${cells(r,i)}</tr>`).join("") || `<tr><td colspan="${showCode?7:6}" style="text-align:center;color:var(--txt3);padding:18px">暂无数据</td></tr>`;
+  t.tBodies[0].innerHTML = rows.map((r,i)=>`<tr class="${rowCls}" data-subcat="${isSubcat&&!drilled?esc(r.name):""}">${cells(r,i)}</tr>`).join("") || `<tr><td colspan="${showCode?7:6}" style="text-align:center;color:var(--txt3);padding:18px">${catSelected && !INVENTORY ? "正在加载下钻明细…" : "暂无数据"}</td></tr>`;
   applySavedSorts();
 }
 
@@ -3288,6 +3345,10 @@ $("#mainTabs").addEventListener("click", async e=>{
 $("#supSearch").addEventListener("input", renderSupplierStock);
 $("#supCategory").addEventListener("change", renderSupplierStock);
 $("#supExport").addEventListener("click", exportSupplierStock);
+document.addEventListener("click", e=>{
+  const b = e.target.closest("[data-export-panel]");
+  if(b) exportPanelTables(b.dataset.exportPanel);
+});
 /* 缺货清单：筛选（input/change 事件委托） */
 document.addEventListener("input", e=>{
   const el = e.target.closest("[data-shkey]"); if(!el || !el.closest("#shListFilters")) return;

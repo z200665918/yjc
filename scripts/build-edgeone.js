@@ -18,6 +18,7 @@ const DATA_FILES = [
   "store-analysis.json",
   "shortage.json",
   "inventory-analysis.json",
+  "delivery-margin.json",
   "supplier-stock-plan.json",
   "shortage-reasons.json"
 ];
@@ -107,6 +108,15 @@ function main() {
   ].join("\n"), "utf8");
   fs.writeFileSync(path.join(CF_API, "_inventory.generated.js"), jsConst("inventoryData", inventory), "utf8");
   fs.writeFileSync(path.join(CF_API, "_supplier.generated.js"), jsConst("supplierStockData", supplier), "utf8");
+  /* 配送毛利率排名默认视图（品类/门店）拆分为轻量数据，配送计划首屏无需加载 5MB 库存结构数据 */
+  const dmFull = (inventory && inventory.deliveryMargin) || {};
+  const marginLight = {
+    basis: dmFull.basis || "", category: dmFull.category || [], store: dmFull.store || [],
+    productCategories: dmFull.productCategories || [], subCategoryCategories: dmFull.subCategoryCategories || []
+  };
+  fs.writeFileSync(path.join(ROOT, "data", "delivery-margin.json"), JSON.stringify(marginLight, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(ROOT, "data", "delivery-margin.js"), `window.DELIVERY_MARGIN_DATA = ${JSON.stringify(marginLight)};\n`, "utf8");
+  fs.writeFileSync(path.join(CF_API, "_margin.generated.js"), jsConst("marginData", marginLight), "utf8");
   /* 在线版账号鉴权配置：优先 auth.json，否则回退 scripts/auth.default.json（发布包不含明文凭据文件）
      供云函数校验登录与签发会话令牌；代码更新不影响账号配置。 */
   const auth = readJson("auth.json") || readJson("scripts/auth.default.json") || { enabled: false, users: [] };
