@@ -144,6 +144,19 @@ h1{font-size:27px;letter-spacing:2px;font-weight:700;background:linear-gradient(
 .dcStatusBar .dcStatChip.up{background:rgba(79,157,105,.14);color:var(--green);border-color:rgba(79,157,105,.4)}
 .dcStatusBar .dcStatChip.stale{background:rgba(223,174,79,.12);color:var(--amber);border-color:rgba(223,174,79,.4)}
 .dcStatusBar .dcStatChip.none{background:rgba(201,106,90,.1);color:var(--red);border-color:rgba(201,106,90,.35)}
+.dcFollow{padding:11px 13px;border-radius:11px;background:linear-gradient(120deg,rgba(15,157,138,.10),rgba(240,169,48,.10));border:1px solid rgba(15,157,138,.30);margin-bottom:12px}
+.dcFollowTop{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--txt2)}
+.dcFollowTop b{font-size:13.5px;color:var(--teal);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dcFollowBar{height:8px;border-radius:6px;background:rgba(120,145,130,.18);overflow:hidden;margin-top:8px}
+.dcFollowBar i{display:block;height:100%;width:0;border-radius:6px;background:linear-gradient(90deg,var(--teal),var(--green),var(--amber));transition:width .45s cubic-bezier(.22,.9,.32,1)}
+.dcSecHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.dcSecTitle{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--txt);white-space:nowrap}
+.dcDoneChip{font-size:11px;padding:2px 8px;border-radius:99px;background:rgba(15,157,138,.14);color:var(--teal);border:1px solid rgba(15,157,138,.35);font-variant-numeric:tabular-nums}
+.dcDateRow{font-size:12px;gap:7px}
+.dcDateRow b{font-size:12.5px;font-variant-numeric:tabular-nums}
+.dcMetaSub{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;line-height:1.5}
+.dcNum{display:inline-flex;align-items:center;padding:1px 6px;border-radius:6px;background:rgba(15,157,138,.10);color:var(--teal);font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dcNum.muted{background:rgba(120,145,130,.11);color:var(--txt2);font-weight:500}
 /* 微信内置浏览器引导 */
 #wxGuide{z-index:260;align-items:flex-start;justify-content:flex-end}
 #wxGuide .wxArrow{position:fixed;top:6px;right:16px;font-size:36px;line-height:1;color:var(--amber);animation:wxBounce 1.2s ease-in-out infinite}
@@ -624,6 +637,83 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
 .seg button.on{background:linear-gradient(125deg,#0f9d8a,#22a06b)!important;color:#fff!important;
   box-shadow:0 4px 12px rgba(15,157,138,.28)}
 
+/* 表格动态汇总行：浅青黄渐变，随筛选实时刷新 */
+.dynamicFoot td{background:linear-gradient(90deg,rgba(15,157,138,.12),rgba(240,169,48,.10))!important;
+  color:var(--txt)!important;font-weight:700;border-top:2px solid rgba(15,157,138,.38)!important;white-space:nowrap}
+.dynamicFoot td.footLabel{color:var(--teal)!important;letter-spacing:.4px}
+
+/* ============ 数据上传与历史：板式与色调与看板 H5 主题统一 ============ */
+#dataOverlay{background:rgba(22,48,44,.46)!important;backdrop-filter:blur(6px)}
+#dataOverlay .box{position:relative;width:960px;max-width:calc(100vw - 24px);max-height:calc(100vh - 48px);
+  overflow:auto;padding:24px 26px;border-radius:18px;
+  background:linear-gradient(90deg,var(--teal),var(--blue),var(--amber),transparent) top/100% 3px no-repeat,
+    rgba(255,255,255,.95)!important;border:1px solid rgba(88,120,100,.24)!important;
+  box-shadow:0 24px 70px rgba(28,64,52,.20)!important;
+  animation:h5Panel .36s cubic-bezier(.22,.9,.32,1) backwards}
+#dataOverlay h3{font-size:19px;font-weight:700;letter-spacing:.8px;
+  background:linear-gradient(92deg,#1c5a4b,var(--teal) 45%,var(--blue));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+#dataOverlay .tip{color:var(--txt3)!important;font-size:12px;line-height:1.65;padding:8px 11px;border-radius:9px;
+  background:rgba(15,157,138,.06);border:1px solid rgba(15,157,138,.16)}
+.dcWhBar{background:linear-gradient(100deg,rgba(15,157,138,.10),rgba(91,124,246,.07))!important;
+  border-color:rgba(15,157,138,.28)!important;color:var(--txt2)!important}
+.dcWhBar b{color:var(--teal)!important}
+.dcTabs{background:linear-gradient(180deg,#e9edf0,#dde4e8);border:1px solid #cdd6da;border-bottom:0;
+  border-radius:11px;padding:4px;gap:5px;margin-bottom:14px}
+.dcTab{border:1px solid transparent;color:#6f787e;font-weight:600;background:transparent;
+  transition:background .22s,color .22s,box-shadow .22s,transform .22s}
+.dcTab:hover{color:#465056;background:rgba(255,255,255,.55)}
+.dcTab.on{background:linear-gradient(125deg,#0f9d8a 0%,#22a06b 45%,#f0a930 100%)!important;color:#fff!important;
+  box-shadow:0 6px 16px rgba(15,157,138,.30);transform:translate3d(0,-1px,0)}
+#dataOverlay .dcBtn:not(:disabled){background:linear-gradient(125deg,#0f9d8a,#22a06b,#f0a930)!important;color:#fff!important;
+  box-shadow:0 4px 12px rgba(15,157,138,.24);transition:transform .2s,box-shadow .2s,background .2s}
+#dataOverlay .dcBtn:not(:disabled):hover{transform:translate3d(0,-1px,0);box-shadow:0 7px 18px rgba(15,157,138,.32)}
+#dataOverlay .dcBtn:not(:disabled):active{transform:scale(.97)}
+#dataOverlay .dcBtn.ghostBtn{background:#fff!important;color:var(--txt2)!important;border:1px solid #cfd8dc!important;box-shadow:none}
+#dataOverlay .dcBtn.ghostBtn:hover{border-color:var(--teal)!important;color:var(--teal)!important}
+#dataOverlay .dcBtn:disabled{opacity:.42;box-shadow:none}
+#dataOverlay #dcClose{background:#e3e8eb!important;color:#5a646a!important;border-color:#cdd5d9!important}
+.dcCard{background:rgba(255,255,255,.96)!important;border:1px solid rgba(88,120,100,.20)!important;border-radius:13px;
+  padding:13px 14px;position:relative;overflow:hidden;box-shadow:0 4px 14px rgba(47,84,66,.05);
+  transition:transform .26s cubic-bezier(.22,.9,.32,1),box-shadow .26s,border-color .26s}
+.dcCard::before{content:"";position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--teal),var(--blue),transparent)}
+.dcCard:hover{transform:translate3d(0,-3px,0);box-shadow:0 12px 26px rgba(47,84,66,.11);border-color:rgba(15,157,138,.36)}
+.dcCard .dcName{font-size:13.5px}
+.dcCard .dcFreq{background:rgba(15,157,138,.12);color:var(--teal);border-color:rgba(15,157,138,.32)}
+.dcCard .dcFreq.month{background:rgba(240,169,48,.14);color:#c7881c;border-color:rgba(240,169,48,.4)}
+.dcDateRow b,.dcCard .dcMeta b{color:var(--teal)!important}
+.dcDateBadge.today{background:rgba(15,157,138,.14);color:var(--teal);border-color:rgba(15,157,138,.4)}
+.dcDateBadge.stale{background:rgba(240,169,48,.14);color:#c7881c;border-color:rgba(240,169,48,.42)}
+.dcDateBadge.none{background:rgba(231,107,90,.12);color:var(--red);border-color:rgba(231,107,90,.4)}
+#dataOverlay .dcFile::file-selector-button{background:#fff!important;color:var(--txt2)!important;border:1px solid #cfd8dc!important;transition:border-color .2s,color .2s}
+#dataOverlay .dcFile::file-selector-button:hover{border-color:var(--teal)!important;color:var(--teal)!important}
+.dcStatusBar{background:linear-gradient(100deg,rgba(15,157,138,.08),rgba(91,124,246,.06))!important;border-color:rgba(15,157,138,.24)!important}
+.dcStatusBar b{color:var(--teal)!important}
+.dcStatusBar .dcStatChip.up{color:var(--teal)!important;border-color:rgba(15,157,138,.38)!important;background:rgba(15,157,138,.12)!important}
+.dcStatusBar .dcStatChip.stale{color:#c7881c!important;border-color:rgba(240,169,48,.38)!important;background:rgba(240,169,48,.12)!important}
+.dcStatusBar .dcStatChip.none{color:var(--red)!important;border-color:rgba(231,107,90,.35)!important;background:rgba(231,107,90,.10)!important}
+.dcHistRow{background:rgba(255,255,255,.92)!important;border-color:rgba(88,120,100,.20)!important;border-radius:11px}
+.dcHistRow.cur{border-color:rgba(15,157,138,.5)!important;background:linear-gradient(100deg,rgba(15,157,138,.10),rgba(240,169,48,.06))!important}
+#dataOverlay .dcPreview th{background:linear-gradient(180deg,#eaf4f0,#e4f1e8)!important;color:var(--txt2)!important}
+#dataOverlay .dcPreview td{color:var(--txt)!important;border-color:rgba(88,120,100,.18)!important}
+.dcNote{background:rgba(15,157,138,.06)!important;border:1px solid rgba(15,157,138,.18)!important;border-left:3px solid var(--teal)!important;color:var(--txt3)!important}
+
+/* 周转与健康度：ABC 分类标签（灰底未选中 / 彩色高亮选中） */
+.abcTagBar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:5px 6px;border-radius:10px;
+  background:linear-gradient(180deg,#e9edf0,#dde4e8);border:1px solid #cdd6da}
+.abcTagLabel{font-size:11px;color:#6f787e;font-weight:700;padding:0 6px;white-space:nowrap}
+.abcTag{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:8px;border:1px solid #cfd5d9;
+  background:linear-gradient(180deg,#eceff1,#dee3e6);color:#6f787e;font-family:inherit;font-size:11.5px;font-weight:600;
+  cursor:pointer;white-space:nowrap;transition:transform .22s cubic-bezier(.22,.9,.32,1),background .22s,color .22s,box-shadow .22s}
+.abcTag:hover{background:linear-gradient(180deg,#e3e8eb,#d3dade);color:#465056;transform:translate3d(0,-1px,0)}
+.abcTag .dot{width:6px;height:6px;border-radius:50%;display:inline-block;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
+.abcTag .mono{font-size:10.5px;opacity:.85}
+.abcTag.on{background:linear-gradient(125deg,#0f9d8a 0%,#22a06b 45%,#f0a930 100%);color:#fff;border-color:transparent;
+  box-shadow:0 5px 14px rgba(15,157,138,.30);transform:translate3d(0,-1px,0)}
+.abcTag.on .dot{box-shadow:0 0 0 1px rgba(255,255,255,.75)}
+.abcTag:active{transform:scale(.96)}
+
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
@@ -861,7 +951,7 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
     <label>密码<input id="loginPass" type="password" autocomplete="current-password"></label>
     <div class="err" id="loginErr"></div>
     <button type="submit">登录</button>
-    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 13 个源文件独立更新、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看与导出）</div>
+    <div class="permHint"><b>权限说明</b>：<code>yjccg</code> 管理员（可上传 13 个源文件独立更新、导出、倒查与恢复历史版本） · <code>yjc</code> 只读用户（仅查看数据与历史，无导入导出权限）</div>
   </form>
 </div>
 <div class="loginOverlay" id="warehouseOverlay">
@@ -925,14 +1015,18 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
     </div>
     <div id="dcUploadPane">
       <div class="dcStatusBar" id="dcStatusBar">正在加载模块状态…</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px">
-        <div style="font-size:11.5px;color:var(--txt3)">每日更新（11 项）</div>
+      <div class="dcFollow" id="dcFollow">
+        <div class="dcFollowTop"><span>每日更新判定跟进</span><b id="dcFollowText">每日需更新 11 个文件，当日已更新 0 / 11</b></div>
+        <div class="dcFollowBar"><i id="dcFollowBar"></i></div>
+      </div>
+      <div class="dcSecHead">
+        <div class="dcSecTitle">每日更新（11 项）<span class="dcDoneChip" id="dcDailyDone">当日 0/11</span></div>
         <button type="button" class="dcBtn ghostBtn" id="dcDownloadAllTpl" style="padding:5px 11px">下载全部模板</button>
       </div>
       <div class="dcGrid" id="dcDailyGrid"></div>
-      <div style="font-size:11.5px;color:var(--txt3);margin:16px 0 10px">每月更新（2 项）</div>
+      <div class="dcSecHead" style="margin-top:16px"><div class="dcSecTitle">每月更新（2 项）</div></div>
       <div class="dcGrid" id="dcMonthlyGrid"></div>
-      <div class="dcNote">数据持久化于 GitHub 仓库 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传，只读账号 <code>yjc</code> 仅可查看与下载模板。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
+      <div class="dcNote">数据持久化于 GitHub 仓库 <code>data/store/&lt;仓库&gt;/&lt;模块&gt;/</code>：代码更新部署不会改动历史数据；每次上传生成一个带时间戳的不可变快照，同一模块最多保留最近 60 个历史版本。需管理员账号 <code>yjccg</code> 上传、恢复与导出；只读账号 <code>yjc</code> 仅可查看数据与历史，无导入、恢复和导出权限。模板仅含标题栏，下载后按原格式填写数据即可上传。</div>
     </div>
     <div id="dcHistoryPane" style="display:none">
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -1113,6 +1207,7 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
   <section class="grid g-sub">
     <div class="card">
       <h3><i></i>周转与健康度<small id="invHealthSub">--</small></h3>
+      <div class="abcTagBar" id="invHealthAbcTags" aria-label="按 ABC 分类查看库存健康度"></div>
       <div class="pieBlock"><div class="pie" id="invHealthPie"></div><div class="legend" id="invHealthLegend"></div></div>
       <div class="sumGrid" id="invHealthSummary"></div>
       <div id="invHealthDrill" style="display:none;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
@@ -1427,8 +1522,8 @@ function applyWarehouseUI(){
 }
 /* 权限管理模块：明确角色能力矩阵 */
 const PERM_MATRIX = {
-  admin:   { label:"管理员", allow:["查看全部看板", "导出报表", "13 个源文件独立上传更新", "历史版本倒查与恢复", "切换仓库看板"] },
-  viewer:  { label:"只读用户", allow:["查看全部看板", "导出报表", "查看历史版本记录", "切换仓库看板"], deny:["上传更新数据", "恢复历史版本", "编辑单元格"] }
+  admin:   { label:"管理员", allow:["查看全部看板", "导出报表与模板", "13 个源文件独立上传更新", "历史版本倒查与恢复", "切换仓库看板"] },
+  viewer:  { label:"只读用户", allow:["查看全部看板", "查看历史版本记录", "切换仓库看板"], deny:["上传更新数据", "恢复历史版本", "导出报表与模板", "编辑单元格"] }
 };
 function showPermModal(){
   const role = (CURRENT_USER && CURRENT_USER.role) || "viewer";
@@ -1439,7 +1534,7 @@ function showPermModal(){
   $("#permBody").innerHTML =
     `<div><b>账号权限说明</b></div>` +
     `<div><code>yjccg</code>：管理员，可上传 13 个源文件独立更新、倒查并恢复历史版本</div>` +
-    `<div><code>yjc</code>：只读用户，仅可查看与导出，不能上传或恢复</div>` +
+    `<div><code>yjc</code>：只读用户，仅可查看数据与历史，无导入与导出权限</div>` +
     `<div style="margin-top:8px"><b>当前角色可用能力</b></div>` +
     p.allow.map(x=>`<div>✓ ${esc(x)}</div>`).join("") +
     (p.deny ? p.deny.map(x=>`<div style="color:var(--red)">✕ ${esc(x)}</div>`).join("") : "");
@@ -1473,12 +1568,17 @@ function applyAuthUI(){
   if(CURRENT_USER){
     userBox.style.display = "flex";
     $("#userName").textContent = `${CURRENT_USER.displayName || CURRENT_USER.username} · ${CURRENT_USER.role === "admin" ? "管理员" : "只读"}`;
-    /* 数据上传与历史面板对所有已登录用户可见（只读用户可查看状态与下载模板） */
+    /* 数据上传与历史面板对所有已登录用户可见；只读账号仅可查看状态与历史，不可导入或导出 */
     adminTools.style.display = "inline-flex";
     if(resetBtn) resetBtn.style.display = "none";
+    ["#btnCsv", "#supExport", "#shExpiryExport", "#shSlowExport"].forEach(sel=>{
+      const el = $(sel); if(el) el.style.display = isAdmin() ? "" : "none";
+    });
+    const allTpl = $("#dcDownloadAllTpl");
+    if(allTpl) allTpl.disabled = !isAdmin();
     $("#saveTip").textContent = isAdmin()
       ? "在线版 · 请在「数据上传与历史」中按模块上传源文件更新"
-      : "只读模式 · 可在「数据上传与历史」中查看状态与下载模板";
+      : "只读模式 · yjc 账号仅可查看数据，无导入与导出权限";
   }else{
     userBox.style.display = "none";
     adminTools.style.display = "none";
@@ -1653,6 +1753,7 @@ function shWarnSummary(el, rows, withAnde){
   el.innerHTML = list.map(s=>`<span class="histChip">${s.category} ${fmt0(s.sku)}项 · ${fmt0(s.qty)}件 · ${fmt0(s.amount)}元${withAnde?` · 安得预警否 ${fmt0(s.andeAmount)}元`:""}</span>`).join("") || `<span class="histChip">暂无分类数据</span>`;
 }
 async function shExportWarning(type){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
   const bases = apiBases();
   for(const base of bases){
     try{
@@ -1883,6 +1984,7 @@ function renderSupplierStock(){
   applySavedSorts();
 }
 async function exportSupplierStock(){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
   const btn = $("#supExport"); if(btn){ btn.disabled=true; btn.textContent="导出中…"; }
   try{
     const rows = supFilteredRows();
@@ -1915,16 +2017,55 @@ async function exportSupplierStock(){
   finally{ if(btn){ btn.disabled=false; btn.textContent="导出备货需求表（每供应商独立Excel·ZIP）"; } }
 }
 
-/* ---------- 周转与健康度：点击分类下钻商品清单 ---------- */
+/* ---------- 周转与健康度：ABC 标签筛选 + 点击分类下钻商品清单 ---------- */
 let invHealthSel = "";
+let invHealthAbc = "";
 let invCatSel = "";   // 品类结构拆解：当前选中的大类
+const INV_ABC_TAGS = ["A", "B", "C", "滞销品", "新品"];
+const invAbcColor = t => ({"A":"var(--teal)","B":"var(--blue)","C":"var(--amber)","滞销品":"var(--red)","新品":"var(--purple)"}[t] || "var(--cyan)");
+function invHealthAllItems(){
+  const rows = (INVENTORY && INVENTORY.health && INVENTORY.health.rows) || [];
+  return rows.flatMap(r => (r.items || []).map(x => ({ ...x, health: r.label })));
+}
+function invHealthAbcItems(){
+  const all = invHealthAllItems();
+  return invHealthAbc ? all.filter(x => (x.abc || "未标") === invHealthAbc) : all;
+}
+function invHealthRowsForAbc(){
+  const baseRows = (INVENTORY && INVENTORY.health && INVENTORY.health.rows) || [];
+  if(!invHealthAbc) return baseRows;
+  const items = invHealthAbcItems();
+  const totalInv = items.reduce((s,x) => s + (Number(x.invAmount) || 0), 0);
+  const totalDel = items.reduce((s,x) => s + (Number(x.deliveryAmount) || 0), 0);
+  return baseRows.map(r => {
+    const list = items.filter(x => x.health === r.label);
+    const amount = list.reduce((s,x) => s + (Number(x.invAmount) || 0), 0);
+    const deliveryAmount = list.reduce((s,x) => s + (Number(x.deliveryAmount) || 0), 0);
+    return { label:r.label, sku:list.length, amount,
+      amountShare: totalInv ? Math.round(amount / totalInv * 1000) / 10 : 0,
+      deliveryAmount, deliveryShare: totalDel ? Math.round(deliveryAmount / totalDel * 1000) / 10 : 0,
+      items:list };
+  });
+}
+function invRenderHealthAbcTags(){
+  const box = $("#invHealthAbcTags"); if(!box) return;
+  const all = invHealthAllItems();
+  const counts = new Map();
+  for(const x of all){ const k = x.abc || "未标"; counts.set(k, (counts.get(k) || 0) + 1); }
+  const abcRows = (INVENTORY && INVENTORY.abc && INVENTORY.abc.rows) || [];
+  const tags = ["", ...INV_ABC_TAGS.filter(t => counts.has(t) || abcRows.some(r => r.level === t))];
+  box.innerHTML = `<span class="abcTagLabel">ABC 分类</span>` + tags.map(t =>
+    `<button type="button" class="abcTag ${invHealthAbc===t?"on":""}" data-abc="${esc(t)}" title="${t?`查看 ${esc(t)} 类库存健康度`:"查看全部商品库存健康度"}">` +
+    (t ? `<i class="dot" style="background:${invAbcColor(t)}"></i>${esc(t)} <span class="mono">${fmt0(counts.get(t)||0)}</span>`
+       : `全部 <span class="mono">${fmt0(all.length)}</span>`) + `</button>`).join("");
+}
 function invRenderHealthDrill(){
   const box = $("#invHealthDrill"); if(!box) return;
   if(!invHealthSel){ box.style.display = "none"; return; }
   box.style.display = "block";
-  const row = ((INVENTORY && INVENTORY.health && INVENTORY.health.rows) || []).find(x=>x.label===invHealthSel);
+  const row = invHealthRowsForAbc().find(x=>x.label===invHealthSel);
   const items = (row && row.items) || [];
-  $("#invHealthDrillTitle").textContent = `${invHealthSel} · 商品清单（${fmt0(row?row.sku:0)} SKU）`;
+  $("#invHealthDrillTitle").textContent = `${invHealthAbc ? invHealthAbc + " · " : ""}${invHealthSel} · 商品清单（${fmt0(row?row.sku:0)} SKU）`;
   const catSel = $("#invHealthDrillCat"), prev = catSel.value;
   const cats = [...new Set(items.map(x=>x.category).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"zh-CN"));
   catSel.innerHTML = `<option value="">全部品类</option>` + cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("");
@@ -2016,10 +2157,15 @@ function invRender(){
   shBar($("#invAgeBar"), age.map(x=>({category:x.label,value:x.amount})));
   $("#invAgeTbl").innerHTML = age.map(x=>`<tr><td>${x.label}</td><td class="mono">${fmt0(x.sku)}</td><td class="mono">${fmt2(x.amount)}</td><td class="mono">${x.amountShare}%</td><td class="mono">${fmt2(x.deliveryAmount)}</td></tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--txt3);padding:18px">暂无数据</td></tr>`;
 
-  const health = (d.health && d.health.rows) || [];
+  const health = invHealthRowsForAbc();
   const healthColor = {"偏紧":"var(--red)","健康":"var(--green)","偏慢":"var(--amber)","积压":"var(--red)","无出库积压":"var(--red)","零/负库存":"var(--txt3)"};
-  $("#invHealthSub").textContent = (d.health && d.health.basis) || "--";
-  shPie($("#invHealthPie"), health.map(x=>({name:x.label,value:x.amount})), s.invAmount||0, "健康库存");
+  const healthSku = health.reduce((a,r) => a + (Number(r.sku) || 0), 0);
+  const healthAmt = health.reduce((a,r) => a + (Number(r.amount) || 0), 0);
+  invRenderHealthAbcTags();
+  $("#invHealthSub").textContent = ((d.health && d.health.basis) || "--") +
+    (invHealthAbc ? ` · 当前 ABC：${invHealthAbc}（${fmt0(healthSku)} SKU）` : "");
+  shPie($("#invHealthPie"), health.map(x=>({name:x.label,value:x.amount})), healthAmt || s.invAmount || 0,
+    invHealthAbc ? `${invHealthAbc}健康库存` : "健康库存");
   $("#invHealthSummary").innerHTML = health.map(x=>`<div class="sumItem clickable ${invHealthSel===x.label?"sel":""}" data-health="${esc(x.label)}" title="点击查看该分类商品清单"><div class="k">${x.label} <span style="font-size:9px;opacity:.6">▸清单</span></div><div class="v mono" style="color:${healthColor[x.label]||"var(--cyan)"}">${fmt2(x.amount)}万</div><div class="d">${fmt0(x.sku)} SKU · 库存占比 ${x.amountShare}%</div></div>`).join("");
   invRenderHealthDrill();
 
@@ -2137,7 +2283,7 @@ async function reload(){
 
 let t1;
 function flash(){ const t=$("#saveTip"); t.textContent="✓ 已更新"; t.style.color="var(--green)";
-  clearTimeout(t1); t1=setTimeout(()=>{t.textContent=isAdmin()?"在线版 · 请在「数据上传与历史」中按模块上传源文件更新":"只读模式 · 当前账号仅可查看与导出数据";t.style.color="";},1600); }
+  clearTimeout(t1); t1=setTimeout(()=>{t.textContent=isAdmin()?"在线版 · 请在「数据上传与历史」中按模块上传源文件更新":"只读模式 · yjc 账号仅可查看数据，无导入与导出权限";t.style.color="";},1600); }
 
 /* ---------- 周期界定 ---------- */
 function period(r, base){
@@ -3006,6 +3152,67 @@ function initTableSort(){
 }
 initTableSort();
 
+/* ================= 表格底部动态汇总（随筛选/排序实时计算当前可见行） ================= */
+const FOOT_SUM = /(数量|金额|库存|出库|配送|销售|计划|实际|缺口|差额|毛利|SKU|数|项|家|笔|件|包|万|元|量)/;
+const FOOT_AVG = /(占比|率|进展|进度|周转|库龄|天数|均值|系数)/;
+const FOOT_SKIP = /(代码|条码|编码|名称|规格|单位|品类|类别|大类|部门|供应商|日期|时间|状态|备注|原因|到货|操作|类型|分级|ABC|是否|记录|结论|建议|清单|说明|标题|标签|等级|月份|星期|周$|排名|名次|门店$|区域$|督导)/;
+const CUSTOM_FOOT_IDS = new Set(["tblFoot", "awCategoryFoot", "supFoot"]);
+function footCellNum(s){
+  const t = String(s === null || s === undefined ? "" : s).replace(/,/g, "").trim();
+  if(!t || /^[-—–]+$/.test(t)) return null;
+  const m = t.match(/^(-?\d+(?:\.\d+)?)\s*(%|万|元|天|个|包|盒|箱|公斤|袋)?$/);
+  return m ? { v:Number(m[1]), unit:m[2] || "" } : null;
+}
+function fmtFootVal(v, unit){
+  const n = Math.round(v * 100) / 100;
+  const s = Number.isInteger(n) ? n.toLocaleString("zh-CN")
+    : n.toLocaleString("zh-CN", { minimumFractionDigits:1, maximumFractionDigits:2 });
+  return s + (unit || "");
+}
+function refreshTableFoot(table){
+  const tbody = table.tBodies[0]; if(!tbody) return;
+  const ths = [...(table.tHead?.rows[0]?.children || [])]; if(!ths.length) return;
+  const foot = table.tFoot;
+  if(foot && foot.rows[0] && CUSTOM_FOOT_IDS.has(foot.rows[0].id) && foot.rows[0].innerHTML.trim()) return;
+  const tf = foot || table.createTFoot();
+  const tr = tf.rows[0] || tf.insertRow();
+  const rows = [...tbody.rows].filter(r => !r.hidden && r.style.display !== "none");
+  const cells = ths.map((th, i) => {
+    const head = (th.textContent || "").trim();
+    let out = "", cls = "";
+    if(i === 0){ out = `动态汇总（${fmt0(rows.length)} 行）`; cls = "footLabel"; }
+    else if(!FOOT_SKIP.test(head)){
+      const vals = rows.map(r => footCellNum(r.cells[i]?.textContent)).filter(Boolean);
+      if(vals.length){
+        const unit = vals[0].unit;
+        if(FOOT_AVG.test(head)){
+          const avg = vals.reduce((s,x) => s + x.v, 0) / vals.length;
+          out = `均 ${fmtFootVal(avg, unit || (/占比|率|进展/.test(head) ? "%" : ""))}`;
+        } else if(FOOT_SUM.test(head)){
+          out = fmtFootVal(vals.reduce((s,x) => s + x.v, 0), unit === "%" ? "" : unit);
+        }
+      }
+    }
+    return `<td class="${cls}${out && i > 0 ? " mono" : ""}">${out}</td>`;
+  });
+  tr.className = "dynamicFoot";
+  tr.innerHTML = cells.join("");
+}
+function refreshAllTableFoots(){
+  const panel = $(".tabPanel.on"); if(!panel) return;
+  panel.querySelectorAll("table").forEach(refreshTableFoot);
+}
+let FOOT_RAF = 0;
+function scheduleFootRefresh(){
+  if(FOOT_RAF) return;
+  FOOT_RAF = requestAnimationFrame(()=>{ FOOT_RAF = 0; refreshAllTableFoots(); });
+}
+if(window.MutationObserver){
+  new MutationObserver(muts=>{
+    if(muts.some(m => m.target && m.target.tagName === "TBODY")) scheduleFootRefresh();
+  }).observe(document.body, { childList:true, subtree:true });
+}
+
 /* ================= 表格滚动提示（小屏/触屏易发现横向滚动） ================= */
 function setupScrollHints(){
   const wraps=[...document.querySelectorAll(".tbWrap")];
@@ -3058,6 +3265,7 @@ $("#mainTabs").addEventListener("click", async e=>{
   if(panel === "awshortage") awRender();
   if(panel === "inventory") invRender();
   if(panel === "supplier") renderSupplierStock();
+  scheduleFootRefresh();
 });
 $("#supSearch").addEventListener("input", renderSupplierStock);
 $("#supCategory").addEventListener("change", renderSupplierStock);
@@ -3096,6 +3304,13 @@ $("#shListTbl").addEventListener("focusin", e=>{
 ["#shTrSearch","#shTrCategory","#shTrSort","#shGySearch","#shGyCategory"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) shRender(); }));
 ["#awSearch","#awCategoryFilter"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) awRender(); }));
 ["#invPsSearch","#invPsCategory","#invPsSuggestion","#invPsHideCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderPs(); }));
+/* 周转与健康度：ABC 标签切换对应分类的库存健康度 */
+$("#invHealthAbcTags").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-abc]"); if(!b) return;
+  invHealthAbc = b.dataset.abc || "";
+  invHealthSel = "";
+  invRender();
+});
 /* 周转与健康度：点击分类卡片下钻/切换商品清单 */
 $("#invHealthSummary").addEventListener("click", e=>{
   const card = e.target.closest("[data-health]"); if(!card) return;
@@ -3185,14 +3400,15 @@ function dcCardHtml(m){
     ? `<span class="dcDateBadge ${isToday?"today":"stale"}" title="最后更新日期">${esc((cur.uploadedAt||"").slice(0,10))}</span>`
     : `<span class="dcDateBadge none" title="尚未上传">未更新</span>`;
   const meta = cur
-    ? `<div class="dcDateRow">最后更新：<b>${esc(cur.uploadedAt || "")}</b>${dateBadge}</div><div class="dcMetaSub">${esc(cur.filename || "")} · ${fmt0(cur.rowCount || 0)} 行 · ${m.historyCount} 个历史版本${isToday?" · 当日已更新":""}</div>`
+    ? `<div class="dcDateRow">最后更新：<b>${esc(cur.uploadedAt || "")}</b>${dateBadge}</div>
+       <div class="dcMetaSub"><span class="dcNum">${fmt0(cur.rowCount || 0)} 行</span><span class="dcNum muted">${fmt0(m.historyCount || 0)} 个历史版本</span>${isToday?`<span class="dcNum">当日已更新</span>`:""}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%" title="${esc(cur.filename || "")}">${esc(cur.filename || "")}</span></div>`
     : `<div class="dcDateRow">尚未上传${dateBadge}</div><div class="dcMetaSub">上传后自动保存历史版本</div>`;
   return `<div class="dcCard" data-key="${esc(m.key)}">
     <div class="dcHead"><span class="dcName">${esc(m.name)}</span><span class="dcFreq ${m.freq==="每月"?"month":""}">${esc(m.freq)}</span></div>
     <div class="dcMeta" data-role="meta">${meta}</div>
     <div class="dcBtns">
       <button type="button" class="dcBtn" data-role="up" ${isAdmin()?"":"disabled"}>上传更新</button>
-      <button type="button" class="dcBtn ghostBtn" data-role="tpl" title="下载该模块的空白模板（仅含标题行）">下载模板</button>
+      <button type="button" class="dcBtn ghostBtn" data-role="tpl" title="下载该模块的空白模板（仅含标题行）" ${isAdmin()?"":"disabled"}>下载模板</button>
       <button type="button" class="dcBtn ghostBtn" data-role="hist">历史</button>
       <input class="dcFile" type="file" accept=".xlsx,.xlsm" data-role="file" title="选择要上传的 Excel 文件" ${isAdmin()?"":"disabled"}>
     </div>
@@ -3206,22 +3422,30 @@ function dcRenderModules(){
   const prev = histSel.value;
   histSel.innerHTML = DC_MODULES.map(m=>`<option value="${esc(m.key)}">${esc(m.name)}（${esc(m.freq)}）</option>`).join("");
   if(prev && DC_MODULES.some(m=>m.key===prev)) histSel.value = prev;
-  /* 汇总 13 个模块更新状态：当日已更新数 / 待更新数 / 未上传数 */
+  /* 汇总 13 个模块更新状态，并单独跟进每日 11 个文件的当日完成进度 */
   const today = beijingYmd(0);
-  let upCnt=0, staleCnt=0, noneCnt=0;
+  let upCnt=0, staleCnt=0, noneCnt=0, dailyTotal=0, dailyToday=0;
   DC_MODULES.forEach(m=>{
-    if(!m.current){ noneCnt++; return; }
-    if(m.current.uploadedAt && m.current.uploadedAt.startsWith(today)) upCnt++;
-    else staleCnt++;
+    const todayHit = !!(m.current && m.current.uploadedAt && m.current.uploadedAt.startsWith(today));
+    if(!m.current){ noneCnt++; }
+    else if(todayHit){ upCnt++; }
+    else { staleCnt++; }
+    if(m.freq === "每日"){ dailyTotal++; if(todayHit) dailyToday++; }
   });
   const total = DC_MODULES.length;
-  $("#dcStatusBar").innerHTML = `<b>13 个模块更新状态</b> · ` +
+  const dailyPct = dailyTotal ? Math.round(dailyToday / dailyTotal * 100) : 0;
+  $("#dcStatusBar").innerHTML = `<b>${total} 个模块更新状态</b> · ` +
     `<span class="dcStatChip up">当日已更新 ${upCnt}</span>` +
     `<span class="dcStatChip stale">历史数据 ${staleCnt}</span>` +
     `<span class="dcStatChip none">未上传 ${noneCnt}</span>` +
-    ` · 共 ${total} 个模块 · 北京时间今日 ${today}`;
+    ` · 北京时间今日 ${today}`;
+  $("#dcFollowText").textContent = `每日需更新 ${dailyTotal} 个文件，当日已更新 ${dailyToday} / ${dailyTotal}` +
+    (dailyToday < dailyTotal ? ` · 待更新 ${dailyTotal - dailyToday} 个` : " · 已全部完成");
+  const bar = $("#dcFollowBar"); if(bar) bar.style.width = dailyPct + "%";
+  $("#dcDailyDone").textContent = `当日 ${dailyToday}/${dailyTotal}`;
 }
 async function dcDownloadAllTemplates(){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
   const keys = DC_MODULES.map(m=>m.key);
   for(const key of keys){
     try{ await dcDownloadTemplate(key); }catch(_){}
@@ -3287,6 +3511,7 @@ const DC_TEMPLATES = {
     headers: ["序号","门店名称","区域","督导","片区"] }
 };
 async function dcDownloadTemplate(key){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
   const m = DC_MODULES.find(x=>x.key===key);
   if(!m){ alert("未找到模块定义"); return; }
   const tpl = DC_TEMPLATES[key];
@@ -3489,6 +3714,7 @@ $("#dcHistList").addEventListener("click", async e=>{
   }
 });
 $("#btnCsv").onclick = ()=>{
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
   const p = period(range, asOf); const {rows} = series(p);
   const head = ["日期","星期","计划额(万)","实际额(万)","日达成率","累计计划","累计实际","累计达成率","时间进度","追赶差(pp)"];
   const body = rows.filter(r=>r.d<=asOf).map(r=>[r.d,WEEK[parseD(r.d).getDay()],r.plan,r.act,(r.rate*100).toFixed(2)+"%",

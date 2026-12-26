@@ -363,6 +363,7 @@ async function handleShortage(request) {
   return json({ ok: true, data: result, ...meta }, 200, request);
 }
 async function handleSupplierExport(url, request) {
+  if (!requireAdmin(request)) return json({ ok:false, error:"只读账号无数据导出权限，请使用管理员账号 yjccg" }, 403, request);
   const { exportManifest, exportFiles, supplierStockData } = await import("./_exports.generated.js").then(async m => ({
     ...m, ...(await import("./_supplier.generated.js"))
   }));
@@ -404,6 +405,7 @@ async function handleSupplierExport(url, request) {
   return binary(buffer, "application/zip", name, request);
 }
 async function handleWarningExport(type, request) {
+  if (!requireAdmin(request)) return json({ ok:false, error:"只读账号无数据导出权限，请使用管理员账号 yjccg" }, 403, request);
   const { exportFiles } = await import("./_exports.generated.js");
   const url = urlOf(request);
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));

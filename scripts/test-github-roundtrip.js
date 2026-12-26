@@ -149,6 +149,26 @@ async function main() {
     assert(health.storage === "github", "health 应识别 GitHub 存储配置");
     console.log("✓ /api/health → storage=github");
 
+    /* 只读账号 yjc：禁止导出、上传与恢复 */
+    const viewerPayload = Buffer.from(JSON.stringify({
+      username: "yjc", role: "viewer", displayName: "查看用户", exp: Date.now() + 3600000
+    })).toString("base64url");
+    const viewerSig = crypto.createHmac("sha256", process.env.AUTH_SECRET).update(viewerPayload).digest("base64url");
+    const viewerToken = `${viewerPayload}.${viewerSig}`;
+    for (const p of ["/api/export-supplier-stock?warehouse=tongren", "/api/export-warning/expiry?warehouse=tongren"]) {
+      const r = await onRequest({ request: new Request(`https://edgeone.local${p}`, {
+        headers: { Authorization: `Bearer ${viewerToken}` }
+      }) });
+      const j = await r.json();
+      assert(r.status === 403 && j.ok === false, `只读账号应禁止导出 ${p}`);
+    }
+    const vUp = await onRequest({ request: new Request("https://edgeone.local/api/upload", {
+      method: "POST", headers: { Authorization: `Bearer ${viewerToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ warehouse: "tongren", module: "ande-warning", sheets: {} })
+    }) });
+    assert(vUp.status === 403, "只读账号应禁止上传");
+    console.log("✓ 权限校验：yjc 只读账号导入/导出接口均返回 403");
+
     const before = await call("/api/modules?warehouse=tongren");
     assert(before.storage === "github" && before.modules.length === 13, "模块目录应返回 13 个模块");
     assert(before.modules.every(m => !m.uploaded), "初始应无上传快照");

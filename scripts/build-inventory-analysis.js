@@ -74,6 +74,15 @@ function refineCategory(category, yStatus) {
   if (y === "新品") return "新品";
   return "未分类";
 }
+/* 库存结构分析 ABC：W列A/B/C正常统计；W列非ABC时按Y列判定，老品→滞销品、新品→新品 */
+function classifyAbc(wVal, yStatus) {
+  const w = text(wVal).charAt(0).toUpperCase();
+  if (w === "A" || w === "B" || w === "C") return w;
+  const y = text(yStatus);
+  if (y === "老品") return "滞销品";
+  if (y === "新品") return "新品";
+  return "未标";
+}
 function col(header, label, fallback) {
   const i = header.findIndex(h => text(h) === label);
   return i >= 0 ? i : fallback;
@@ -173,11 +182,11 @@ const ORDER_Y = orderAbcHeader.indexOf("是否新品") >= 0 ? orderAbcHeader.ind
 const ORDER_BAR = col(orderAbcHeader, "商品条码", 2);
 for (const r of orderAbcRaw.slice(2)) {
   const code = normCode(r[ORDER_CODE]);
-  if (code && !orderAbc.has(code)) {
-    const m = text(r[ORDER_ABC]).match(/^[ABC]/i);
-    orderAbc.set(code, m ? m[0].toUpperCase() : "未标");
-  }
   const y = text(r[ORDER_Y]);
+  if (code && !orderAbc.has(code)) {
+    const yStatus = y || yStatusByCode.get(code) || yStatusByBar.get(normCode(r[ORDER_BAR])) || "";
+    orderAbc.set(code, classifyAbc(r[ORDER_ABC], yStatus));
+  }
   if (y) {
     if (code && !yStatusByCode.has(code)) yStatusByCode.set(code, y);
     const bar = normCode(r[ORDER_BAR]);
@@ -253,7 +262,7 @@ const totalDel = all.reduce((s, x) => s + x.deliveryAmount, 0);
 
 /* ---------- ABC（以商品档案 M 列为准） ---------- */
 const amountSorted = all.filter(x => x.invAmount > 0).sort((a, b) => b.invAmount - a.invAmount);
-const abcLevels = ["A", "B", "C", "未标"];
+const abcLevels = ["A", "B", "C", "滞销品", "新品", "未标"];
 const abcMeta = Object.fromEntries(abcLevels.map(level => [level, { sku: 0, amount: 0, deliveryAmount: 0 }]));
 for (const x of all) {
   const level = abcLevels.includes(x.abcTag) ? x.abcTag : "未标";
@@ -617,7 +626,7 @@ const result = {
     healthyRate: pct(healthyAmount, totalInv),
     avgAgeDays: r1(all.filter(x => x.ageDays !== null).reduce((s, x) => s + x.ageDays, 0) / Math.max(1, all.filter(x => x.ageDays !== null).length))
   },
-  abc: { basis: "全看板 ABC 统一按核验表《1、自动订货表-底表》W列“贵铜配ABC”判定 A/B/C；底表未收录商品标记为未标（非A）", rows: abc },
+  abc: { basis: "按核验表《1、自动订货表-底表》W列“贵铜配ABC”判定 A/B/C；W列非ABC时按Y列“是否新品”判定：老品→滞销品、新品→新品；其余标记为未标（非A）", rows: abc },
   aging: { basis: "库龄=分析日−最近收货日期", rows: agingRows },
   health: { basis: "周转天数=含税库存金额÷配送计划出库金额（当月实际）；库龄=分析日−核验表《基础数据-当日库存表-日更新》AL列最近收货日期；结合零/负库存与无出库判定", rows: healthRows },
   categories,
@@ -639,7 +648,7 @@ const result = {
   },
   topInventory: roundRows(topInventory, ["invAmount", "deliveryAmount", "turnoverDays"]),
   topDelivery: roundRows(topDelivery, ["invAmount", "deliveryAmount", "turnoverDays"]),
-  notes: `库存与出库按商品代码合并；全区库存金额统一以库存结构分析为准，取《基础数据-当日库存表-日更新》“含税库存金额”列（含税口径，按品类适用税率由不含税还原）；全看板配送出库金额/数量/毛利统一拉取配送计划下的${goodsName}（当月实际，与配送计划累计实际额一致，不折月均）；产品结构分析按品类-子品类对比销售与库存SKU数、金额占比并给出拓品/缩品建议；配送毛利率排名按品类/门店/二级商品口径汇总配送额、毛利与含税库存金额；全看板商品 ABC 统一取自核验表《1、自动订货表-底表》W列“贵铜配ABC”，底表未收录标记为未标（非A），不再使用商品档案兜底。仅读取用户工作簿，不修改源文件。`
+  notes: `库存与出库按商品代码合并；全区库存金额统一以库存结构分析为准，取《基础数据-当日库存表-日更新》“含税库存金额”列（含税口径，按品类适用税率由不含税还原）；全看板配送出库金额/数量/毛利统一拉取配送计划下的${goodsName}（当月实际，与配送计划累计实际额一致，不折月均）；产品结构分析按品类-子品类对比销售与库存SKU数、金额占比并给出拓品/缩品建议；配送毛利率排名按品类/门店/二级商品口径汇总配送额、毛利与含税库存金额；全看板商品 ABC 统一取自核验表《1、自动订货表-底表》W列“贵铜配ABC”，W列非ABC时按Y列“是否新品”判定：老品→滞销品、新品→新品，其余标记为未标（非A），不再使用商品档案兜底。仅读取用户工作簿，不修改源文件。`
 };
 
 fs.mkdirSync(path.dirname(OUT_JSON), { recursive: true });

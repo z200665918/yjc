@@ -77,6 +77,15 @@ function refineCategory(category, yStatus) {
   if (y === "新品") return "新品";
   return "未分类";
 }
+/* ABC 判定：底表 W列 A/B/C 正常统计；W列非ABC时按 Y列 老品→滞销品、新品→新品 */
+function classifyAbc(wVal, yStatus) {
+  const w = text(wVal).charAt(0).toUpperCase();
+  if (w === "A" || w === "B" || w === "C") return w;
+  const y = text(yStatus);
+  if (y === "老品") return "滞销品";
+  if (y === "新品") return "新品";
+  return "未标";
+}
 function buildYStatusMap(sh) {
   const map = { byCode: new Map(), byBar: new Map() };
   if (!sh) return map;
@@ -403,9 +412,13 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const abcMap = new Map();
     if (shAbc) {
       const cCode = col(shAbc.header, "商品编码", 1), cAbc = col(shAbc.header, "贵铜配ABC", 22);
+      const cBar = col(shAbc.header, "商品条码", 2);
       if (cCode >= 0 && cAbc >= 0) for (const r of shAbc.data) {
         const code = normCode(r[cCode]);
-        if (code && !abcMap.has(code)) abcMap.set(code, text(r[cAbc]).charAt(0).toUpperCase() || "未标");
+        if (code && !abcMap.has(code)) {
+          const y = yStatusOf(yMap, code, r[cBar]);
+          abcMap.set(code, classifyAbc(r[cAbc], y));
+        }
       }
     }
     const I = {
@@ -482,7 +495,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       if (x.ageDays !== null) { ageSum += x.ageDays; ageCnt++; }
       if (x.health === "健康") healthyCnt++;
     }
-    const abcLevels = ["A", "B", "C", "未标"];
+    const abcLevels = ["A", "B", "C", "滞销品", "新品", "未标"];
     const abcMeta = Object.fromEntries(abcLevels.map(l => [l, { sku: 0, amount: 0, deliveryAmount: 0 }]));
     for (const x of all) {
       const level = abcLevels.includes(x.abcTag) ? x.abcTag : "未标";
@@ -650,7 +663,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         invAmount: r2(totalInv), deliveryAmount: r2(totalDel),
         turnoverDays: totalDel > 0 ? r1(totalInv / totalDel) : null,
         healthyRate: pct(healthyCnt, all.length), avgAgeDays: ageCnt ? r1(ageSum / ageCnt) : 0 },
-      abc: { basis: base.abc?.basis || "底表 W列“贵铜配ABC”", rows: abc },
+      abc: { basis: base.abc?.basis || "底表 W列“贵铜配ABC”；非ABC按Y列老品→滞销品、新品→新品", rows: abc },
       aging: { basis: base.aging?.basis || "库龄＝分析日−最近收货日期", rows: agingRows },
       health: { basis: base.health?.basis || "", rows: health },
       categories, productStructure,
