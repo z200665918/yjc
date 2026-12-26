@@ -172,6 +172,15 @@ function main() {
   for (const name of DATA_FILES) {
     copyFileIfExists(path.join(ROOT, "data", name), path.join(DIST, "data", name));
   }
+  /* 云端暂存区后台解析：将 SheetJS UMD 包装为 ESM，避免边缘函数运行时依赖解析失败 */
+  const xlsxSource = path.join(path.dirname(require.resolve("xlsx")), "dist", "xlsx.full.min.js");
+  fs.writeFileSync(path.join(CF_API, "_xlsx.generated.js"), [
+    "/* 构建时自动生成，请勿手工修改 */",
+    "const exports = {};",
+    "const module = { exports };",
+    fs.readFileSync(xlsxSource, "utf8"),
+    "export default exports;\n"
+  ].join("\n"), "utf8");
   copyDir(path.join(ROOT, "cloud-functions"), path.join(DIST, "cloud-functions"));
   /* 云函数以 ESM 运行，根目录 lib/zip.js 为 CommonJS（server.js 使用）；
      在 dist 中输出等价的 ESM 版本，确保 import("../../lib/zip.js") 在云端可用。 */

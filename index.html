@@ -3696,7 +3696,8 @@ async function dcDownloadTemplate(key){
   }
 }
 /* 逐表解析、裁掉尾部空单元格，显著减小 JSON 体积并让进度条实时绘制 */
-const dcNextPaint = ()=>new Promise(r=>requestAnimationFrame(()=>setTimeout(r, 0)));
+/* 使用宏任务让出主线程（不依赖 requestAnimationFrame，后台标签页同样不会被节流卡住） */
+const dcNextPaint = ()=>new Promise(r=>setTimeout(r, 0));
 async function dcParseExcel(file, onProgress){
   const XLSX = await ensureXlsx();
   if(onProgress) onProgress(2, "正在读取文件…");
@@ -3825,6 +3826,36 @@ async function dcUploadChunked(payload){
     })
   }), 2);
 }
+/* 大文件新链路：浏览器不解析 Excel，仅按 3MB 直传原文件至 GitHub 暂存区，随后轮询云端后台更新结果 */
+async function dcUploadStaging(key, file, onProgress){
+  const uploadId = `${beijingYmd(0).replace(/-/g,"")}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
+  const slice = 3 * 1024 * 1024;
+  const total = Math.ceil(file.size / slice);
+  const shas = [];
+  for(let i=0;i<total;i++){
+    const buf = await file.slice(i*slice, Math.min(file.size, (i+1)*slice)).arrayBuffer();
+    const j = await dcRetry(()=>api("/api/staging/chunk", {
+      method:"POST", body: JSON.stringify({ content: bytesToBase64(new Uint8Array(buf)) })
+    }), 3);
+    shas.push(j.sha);
+    onProgress(2 + Math.round((i+1)/total * 68), `原文件直传暂存区 ${i+1}/${total}（${(file.size/1048576).toFixed(1)} MB，浏览器不解析）…`);
+    await dcNextPaint();
+  }
+  onProgress(72, "原文件已保存至暂存区，正在创建后台更新任务…");
+  await dcRetry(()=>api("/api/staging/commit", { method:"POST", body: JSON.stringify({
+    uploadId, warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, size: file.size, shas
+  })}), 2);
+  onProgress(76, "上传成功，云端正在后台解析并更新数据（大文件约需 1 分钟）…");
+  await dcNextPaint();
+  for(let i=0;i<90;i++){
+    await new Promise(r=>setTimeout(r, 3000));
+    const st = await api(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}&module=${encodeURIComponent(key)}`, { timeout: 180000 });
+    if(st.status === "done") return st;
+    if(st.status === "error") throw new Error(st.error || "后台更新失败");
+    onProgress(Math.min(94, 76 + (i%6)*3), st.status === "processing" ? "云端后台解析 Excel 并保存历史版本…" : "等待后台处理…");
+  }
+  throw new Error("后台处理超时，请稍后刷新历史记录查看结果");
+}
 async function dcUpload(key, file){
   if(!isAdmin()){ alert("当前账号没有上传权限，请使用管理员账号 yjccg 登录"); return; }
   if(!file) return;
@@ -3834,16 +3865,22 @@ async function dcUpload(key, file){
     "模块数据更新确认",
     `即将使用【${file.name}】更新【${wn}】的【${moduleName}】模块（仅更新该模块，不影响其他模块与历史数据），请确认是否继续？`,
     async ()=>{
-      dcStartProgress(`正在更新：${moduleName}`, `准备解析 ${file.name}`);
+      const useStaging = file.size > 2 * 1024 * 1024;
+      dcStartProgress(`正在更新：${moduleName}`, useStaging ? `原文件直传云端暂存区（不解析 Excel）：${file.name}` : `准备解析 ${file.name}`);
       try{
-        const sheets = await dcParseExcel(file, setDcProgress);
-        setDcProgress(60, "解析完成，正在上传并保存历史版本…");
-        await dcNextPaint();
-        const body = { warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets };
-        const isLarge = JSON.stringify(body).length > 6 * 1024 * 1024;
-        const j = isLarge
-          ? await dcUploadChunked(body)
-          : await api("/api/upload", { method:"POST", body: JSON.stringify(body) });
+        let j;
+        if(useStaging){
+          j = await dcUploadStaging(key, file, setDcProgress);
+        }else{
+          const sheets = await dcParseExcel(file, setDcProgress);
+          setDcProgress(60, "解析完成，正在上传并保存历史版本…");
+          await dcNextPaint();
+          const body = { warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets };
+          const isLarge = JSON.stringify(body).length > 6 * 1024 * 1024;
+          j = isLarge
+            ? await dcUploadChunked(body)
+            : await api("/api/upload", { method:"POST", body: JSON.stringify(body) });
+        }
         setDcProgress(96, "上传完成，正在刷新模块状态…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true);

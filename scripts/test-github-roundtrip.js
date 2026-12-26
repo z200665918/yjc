@@ -290,6 +290,33 @@ async function main() {
       console.log(`✓ 大文件直存分片：${(raw.length / 1048576).toFixed(2)} MB 原始 / ${(gz.length / 1048576).toFixed(2)} MB gzip / ${shas.length} 片 → 提交 ${((Date.now() - tCommit) / 1000).toFixed(1)}s，总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s，读回与恢复一致`);
     }
 
+    /* 可选：原文件暂存区 + 云端后台解析更新（浏览器零解析，真实 27MB ABC 文件） */
+    if (process.env.TEST_STAGING_FILE) {
+      const f = process.env.TEST_STAGING_FILE;
+      const mod = process.env.TEST_STAGING_MODULE || "abc-analysis";
+      const t0 = Date.now();
+      const rawBuf = fs.readFileSync(f);
+      const sliceSize = 3 * 1024 * 1024;
+      const shas = [];
+      for (let i = 0; i < rawBuf.length; i += sliceSize) {
+        const r = await call("/api/staging/chunk", "POST", { content: rawBuf.subarray(i, i + sliceSize).toString("base64") });
+        shas.push(r.sha);
+      }
+      const uploadId = `20261226_${Date.now()}_test${Math.floor(Math.random() * 10000)}`;
+      const commit = await call("/api/staging/commit", "POST", {
+        uploadId, warehouse: "tongren", module: mod,
+        filename: path.basename(f), size: rawBuf.length, shas
+      });
+      assert(commit.status === "queued", "暂存区提交应返回 queued 状态");
+      const st = await call(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=tongren&module=${mod}`, "GET", undefined, true);
+      assert(st.status === "done" && st.ts && st.rowCount > 0, "后台处理应完成并返回版本号与行数：" + JSON.stringify(st));
+      const snap = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(st.ts)}`);
+      assert(snap.snapshot.sheets && Object.keys(snap.snapshot.sheets).length > 0, "后台解析快照应包含工作表");
+      const mList = await call("/api/modules?warehouse=tongren");
+      assert(mList.modules.find(m => m.key === mod).current.ts === st.ts, "模块状态应指向后台更新版本");
+      console.log(`✓ 暂存区后台更新：${(rawBuf.length / 1048576).toFixed(1)} MB 原文件 / ${shas.length} 片 → ${st.rowCount} 行，total ${((Date.now() - t0) / 1000).toFixed(1)}s（含浏览器等价分片与云端 Excel 解析）`);
+    }
+
     console.log("\nGitHub 存储模拟统计：", gh.stats());
     console.log("PASS：上传 → GitHub 提交 → 目录/历史/快照读取 → 看板合成 → 历史恢复 全链路通行");
   } finally {

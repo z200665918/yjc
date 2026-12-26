@@ -274,6 +274,7 @@ async function ghCommit(files, message) {
   await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
     while (queue.length) {
       const { f, i } = queue.shift();
+      if (f.delete) { ordered[i] = { path: f.path, mode: "100644", type: "blob", sha: null }; continue; }
       if (f.sha) { ordered[i] = { path: f.path, mode: "100644", type: "blob", sha: f.sha }; continue; }
       const blob = await ghFetch("git/blobs", {
         method: "POST",
@@ -763,6 +764,181 @@ async function handleRestore(request) {
   }, 200, request);
 }
 
+/* ---------- 原文件暂存区：浏览器不解析 Excel，仅直传原文件分片；云端后台解析并更新 ---------- */
+const STAGING_PREFIX = "data/staging";
+const STAGE_MAX_BYTES = 120 * 1024 * 1024;
+const STAGE_CHUNK_MAX = 4 * 1024 * 1024; /* 3MB 原文件 → 4MB base64，低于 EdgeOne 6MB 请求体上限 */
+let XLSX_LIB = null;
+async function loadServerXlsx() {
+  if (XLSX_LIB) return XLSX_LIB;
+  const m = await import("./_xlsx.generated.js");
+  XLSX_LIB = m.default || m;
+  return XLSX_LIB;
+}
+function stagingBase(wh, key, uploadId) { return `${STAGING_PREFIX}/${wh}/${key}/${uploadId}`; }
+function stagingMetaPath(wh, key, uploadId) { return `${stagingBase(wh, key, uploadId)}.meta.json`; }
+function stagingPartPath(wh, key, uploadId, i) { return `${stagingBase(wh, key, uploadId)}.p${i}.bin`; }
+function base64Chunks(b64, size) {
+  const out = [];
+  for (let i = 0; i < b64.length; i += size) out.push(b64.slice(i, i + size));
+  return out;
+}
+async function createBlobFromBase64(content) {
+  const blob = await ghFetch("git/blobs", { method: "POST", body: JSON.stringify({ content, encoding: "base64" }) });
+  if (!blob || !blob.sha) throw new Error("GitHub 分片保存失败");
+  return blob.sha;
+}
+async function fetchBlobBase64(sha) {
+  const blob = await ghFetch(`git/blobs/${sha}`);
+  if (!blob || !blob.content) throw new Error("GitHub 分片读取失败");
+  return blob.content.replace(/\s+/g, "");
+}
+async function parallelMap(items, limit, worker) {
+  const out = new Array(items.length);
+  const queue = items.map((item, i) => ({ item, i }));
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, async () => {
+    while (queue.length) { const { item, i } = queue.shift(); out[i] = await worker(item); }
+  }));
+  return out;
+}
+function parseStagingParams(url, request, strict = true) {
+  const q = url.searchParams;
+  const uploadId = String(q.get("uploadId") || (request && request.body && request.body.uploadId) || "").trim();
+  const wh = normalizeWarehouse(q.get("warehouse"));
+  const key = normalizeModule(q.get("module"));
+  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) throw new Error("无效的上传任务标识");
+  return { uploadId, wh, key };
+}
+async function saveStagingMeta(meta, extraFiles = []) {
+  const { uploadId } = meta, wh = meta.warehouse, key = meta.module;
+  await ghCommit([
+    ...extraFiles,
+    { path: stagingMetaPath(wh, key, uploadId), content: JSON.stringify(meta, null, 2) + "\n" }
+  ], `[dashboard] 暂存区状态 ${MODULE_BY_KEY.get(key).name} ${uploadId} ${meta.status}`);
+}
+function workbookToSheets(buf) {
+  const XLSX = XLSX_LIB;
+  const wb = XLSX.read(buf, { type: "buffer", cellDates: false, raw: true });
+  const sheets = {};
+  for (const name of wb.SheetNames || []) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: false });
+    const compact = [];
+    for (const r of rows) {
+      if (!Array.isArray(r)) continue;
+      let end = r.length;
+      while (end > 0 && (r[end - 1] === "" || r[end - 1] === null || r[end - 1] === undefined)) end--;
+      if (end > 0) compact.push(end === r.length ? r : r.slice(0, end));
+    }
+    sheets[name] = compact;
+  }
+  return sheets;
+}
+async function processStaging(meta) {
+  const { uploadId, parts } = meta, wh = meta.warehouse, key = meta.module;
+  meta.status = "processing";
+  meta.updatedAt = stamp();
+  await saveStagingMeta(meta);
+  try {
+    await loadServerXlsx();
+    /* 1) 从 GitHub 暂存区读取原文件二进制分片并还原 Excel Buffer */
+    const map = await ghTreeMap();
+    const shas = [];
+    for (let i = 0; i < parts; i++) {
+      const sha = map.get(stagingPartPath(wh, key, uploadId, i));
+      if (!sha) throw new Error("暂存区原文件分片缺失，请重新上传");
+      shas.push(sha);
+    }
+    const b64Parts = await parallelMap(shas, 3, fetchBlobBase64);
+    const fileBuf = Buffer.from(b64Parts.join(""), "base64");
+    /* 2) 云端解析 Excel（浏览器完全不参与解析，避免假死） */
+    const sheets = workbookToSheets(fileBuf);
+    const sheetNames = Object.keys(sheets);
+    const rowCount = sheetNames.reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
+    /* 3) 压缩为直存分片快照并原子提交到正式存储路径 */
+    const raw = Buffer.from(JSON.stringify({
+      sheets, sheetNames, rowCount, filename: meta.filename, warehouse: wh, module: key
+    }), "utf8");
+    const gzB64 = zlib.gzipSync(raw, { level: 6 }).toString("base64");
+    const snapShas = await parallelMap(base64Chunks(gzB64, Math.round(1.6 * 1024 * 1024)), 3, createBlobFromBase64);
+    const manifest = await loadManifest(wh);
+    invalidateManifest(wh);
+    let ts = fileStamp();
+    const state = manifest.modules[key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+    const snapshotMeta = {
+      ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
+      commitSha: "", sheetNames, rowCount, gzipParts: snapShas.length
+    };
+    manifest.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
+    manifest.updatedAt = stamp();
+    const files = buildDirectGzipFiles(wh, key, ts, snapShas,
+      { ts, warehouse: wh, module: key, filename: meta.filename, sheetNames, rowCount }, manifest);
+    /* 正式数据提交成功后同步清理暂存区原始分片，避免仓库膨胀 */
+    for (let i = 0; i < parts; i++) files.push({ path: stagingPartPath(wh, key, uploadId, i), delete: true });
+    const commitSha = await ghCommit(files, `[dashboard] ${WAREHOUSES[wh]} 后台更新 ${MODULE_BY_KEY.get(key).name} (${ts})`);
+    snapshotMeta.commitSha = commitSha;
+    manifest.modules[key].current = snapshotMeta;
+    manifest.modules[key].history[manifest.modules[key].history.length - 1] = snapshotMeta;
+    meta.status = "done";
+    meta.ts = ts;
+    meta.rowCount = rowCount;
+    meta.commitSha = commitSha;
+    meta.processedAt = stamp();
+    meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
+    delete meta.error;
+  } catch (e) {
+    meta.status = "error";
+    meta.error = e.message || "后台解析失败";
+    meta.updatedAt = stamp();
+  }
+  meta.updatedAt = stamp();
+  await saveStagingMeta(meta);
+  return meta;
+}
+async function handleStagingChunk(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有上传权限，请使用管理员账号" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "暂存分片格式错误" }, 400, request); }
+  const content = String(body.content || "").replace(/\s+/g, "");
+  if (!content || !/^[A-Za-z0-9+/=]+$/.test(content)) return json({ ok: false, error: "无效的分片内容" }, 400, request);
+  if (Buffer.byteLength(content, "ascii") > STAGE_CHUNK_MAX) return json({ ok: false, error: "暂存分片超过 4MB 上限" }, 413, request);
+  return json({ ok: true, sha: await createBlobFromBase64(content) }, 200, request);
+}
+async function handleStagingCommit(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有上传权限，请使用管理员账号" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
+  const uploadId = String(body.uploadId || "").trim();
+  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) return json({ ok: false, error: "无效的上传任务标识" }, 400, request);
+  const wh = normalizeWarehouse(body.warehouse), key = normalizeModule(body.module);
+  const shas = Array.isArray(body.shas) ? body.shas.filter(x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x)) : [];
+  if (!shas.length || shas.length > 60 || shas.length !== body.shas.length) return json({ ok: false, error: "无效的原文件分片列表" }, 400, request);
+  const size = Number(body.size) || 0;
+  if (size > STAGE_MAX_BYTES) return json({ ok: false, error: "原文件超过 120MB 上限" }, 413, request);
+  const meta = {
+    uploadId, warehouse: wh, module: key,
+    filename: String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160),
+    size, parts: shas.length, status: "queued",
+    createdAt: stamp(), updatedAt: stamp(), uploadedBy: user.username
+  };
+  const files = shas.map((sha, i) => ({ path: stagingPartPath(wh, key, uploadId, i), sha }));
+  files.push({ path: stagingMetaPath(wh, key, uploadId), content: JSON.stringify(meta, null, 2) + "\n" });
+  await ghCommit(files, `[dashboard] 暂存原文件 ${WAREHOUSES[wh]} ${MODULE_BY_KEY.get(key).name} ${uploadId}`);
+  return json({ ok: true, uploadId, status: "queued", parts: shas.length, message: "原文件已上传至 GitHub 暂存区，等待后台更新" }, 200, request);
+}
+async function handleStagingStatus(url, request) {
+  const user = requireUser(request);
+  if (!user) return json({ ok: false, error: "请先登录" }, 401, request);
+  const { uploadId, wh, key } = parseStagingParams(url, request);
+  let meta = await ghGetRawJson(stagingMetaPath(wh, key, uploadId));
+  if (!meta) return json({ ok: false, error: "未找到该上传任务" }, 404, request);
+  if (meta.status === "queued") meta = await processStaging(meta);
+  return json({ ok: true, ...meta }, 200, request);
+}
+
 export default async function onRequest(context) {
   const { request } = context || {};
   const url = new URL(request.url, "https://edgeone.local");
@@ -797,6 +973,9 @@ export default async function onRequest(context) {
     if (pathname === "/api/modules" && method === "GET") return await handleModules(url, request);
     if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
     if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);
+    if (pathname === "/api/staging/chunk" && method === "POST") return await handleStagingChunk(request);
+    if (pathname === "/api/staging/commit" && method === "POST") return await handleStagingCommit(request);
+    if (pathname === "/api/staging/status" && method === "GET") return await handleStagingStatus(url, request);
     if (pathname === "/api/upload/chunk" && method === "POST") return await handleUploadChunk(request);
     if (pathname === "/api/upload" && method === "POST") return await handleUpload(request);
     if (pathname === "/api/restore" && method === "POST") return await handleRestore(request);
