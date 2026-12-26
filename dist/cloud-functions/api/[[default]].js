@@ -245,7 +245,13 @@ async function expandSnapshotParts(path, obj) {
   if (isGzip) {
     let text;
     try { text = zlib.gunzipSync(raw).toString("utf8"); }
-    catch (e) { throw new Error("压缩快照分片解压失败，请重新上传"); }
+    catch (_) {
+      /* 兼容早期按 base64 字符串切分、逐片均有效的历史快照 */
+      try {
+        const legacy = Buffer.from(parts.map(p => p.toString("base64")).join(""), "base64");
+        text = zlib.gunzipSync(legacy).toString("utf8");
+      } catch (e) { throw new Error("压缩快照分片解压失败，请重新上传该模块"); }
+    }
     return parseJsonSafe(text, "压缩快照");
   }
   return parseJsonSafe(raw.toString("utf8"), "快照");

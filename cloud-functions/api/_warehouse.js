@@ -243,19 +243,45 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       return result;
     }
     const list = keys || Object.keys(MODULE_OF).flatMap(k => MODULE_OF[k]);
+    /* 单个模块快照损坏或读取失败时，自动沿历史版本回溯，避免整块看板退回内置数据 */
     await Promise.all([...new Set(list)].map(async key => {
-      const ts = result.manifest?.modules?.[key]?.current?.ts;
-      if (!ts) return;
-      const ck = `${wh}|${key}|${ts}`;
-      let snap = snapshotCache.get(ck);
-      if (!snap) {
-        snap = await ghGetFile(`${storePrefix}/${wh}/${key}/${ts}.json`);
-        if (snap && snapshotCache.size < 120) {
-          snapshotCache.set(ck, snap);
-          setTimeout(() => snapshotCache.delete(ck), snapshotTtlMs).unref?.();
+      const state = result.manifest?.modules?.[key];
+      const versions = [];
+      if (state?.current?.ts) versions.push(state.current.ts);
+      for (const h of (Array.isArray(state?.history) ? state.history : []).slice().reverse()) {
+        if (h && h.ts && !versions.includes(h.ts)) versions.push(h.ts);
+      }
+      let loaded = false;
+      for (const ts of versions) {
+        const ck = `${wh}|${key}|${ts}`;
+        let snap = snapshotCache.get(ck);
+        if (!snap) {
+          try {
+            snap = await ghGetFile(`${storePrefix}/${wh}/${key}/${ts}.json`);
+            if (snap && snapshotCache.size < 120) {
+              snapshotCache.set(ck, snap);
+              setTimeout(() => snapshotCache.delete(ck), snapshotTtlMs).unref?.();
+            }
+          } catch (e) {
+            if (!result.warnings) result.warnings = [];
+            result.warnings.push(`${key}@${ts}: ${e.message || "快照读取失败"}`);
+            continue;
+          }
+        }
+        if (snap && snap.sheets) {
+          result.modules[key] = snap;
+          if (ts !== state?.current?.ts) {
+            if (!result.fallbacks) result.fallbacks = {};
+            result.fallbacks[key] = ts;
+          }
+          loaded = true;
+          break;
         }
       }
-      if (snap && snap.sheets) result.modules[key] = snap;
+      if (!loaded && versions.length) {
+        if (!result.warnings) result.warnings = [];
+        result.warnings.push(`${key}: 历史快照均不可用`);
+      }
     }));
     result.hasUploads = Object.keys(result.modules).length > 0;
     result.updatedAt = result.manifest?.updatedAt || "";
@@ -268,7 +294,9 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       source: bundle.hasUploads ? "uploaded" : "builtin",
       updatedAt: bundle.updatedAt,
       modules: Object.keys(bundle.modules),
-      error: bundle.error || ""
+      error: bundle.error || "",
+      warning: (bundle.warnings || []).join("；"),
+      fallbacks: bundle.fallbacks || {}
     };
   }
 

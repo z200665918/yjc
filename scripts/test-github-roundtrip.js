@@ -413,6 +413,25 @@ async function main() {
       console.log(`✓ Blob 直传：${(fs.statSync(f).size / 1048576).toFixed(1)} MB 原文件 → ${(text.length / 1048576).toFixed(1)} MB JSON → ${(gz.length / 1048576).toFixed(1)} MB gzip / ${blobKeys.length} 个直传对象 → ${rowCount} 行，${((Date.now() - t0) / 1000).toFixed(1)}s，blob 已清理`);
     }
 
+    /* 单元校验：最新快照损坏时自动回溯最近可用的历史版本，而非整块退回内置数据 */
+    const whSrc = fs.readFileSync(path.join(CF_DIR, "_warehouse.js"), "utf8");
+    const { createWarehouseData } = await import("data:text/javascript;base64," + Buffer.from(whSrc).toString("base64"));
+    const goodSnap = { sheets: { A: [[1]] }, ts: "20261225_120000" };
+    const resilient = createWarehouseData({
+      ghGetFile: async p => {
+        if (p.endsWith("20261226_120000.json")) throw new Error("压缩快照分片解压失败，请重新上传该模块");
+        return goodSnap;
+      },
+      zipFiles: async () => ({})
+    });
+    const testManifest = { modules: {
+      "store-business-daily": { current: { ts: "20261226_120000" }, history: [{ ts: "20261226_120000" }, { ts: "20261225_120000" }] }
+    } };
+    const recovered = await resilient.loadBundle("tongren", ["store-business-daily"], testManifest);
+    assert(recovered.hasUploads && recovered.modules["store-business-daily"].ts === "20261225_120000",
+      "最新快照损坏时应回溯到历史可用版本");
+    console.log("✓ 损坏快照自动回溯历史版本，避免整块看板退回内置数据");
+
     console.log("\nGitHub 存储模拟统计：", gh.stats());
     console.log("PASS：上传 → GitHub 提交 → 目录/历史/快照读取 → 看板合成 → 历史恢复 全链路通行");
   } finally {
