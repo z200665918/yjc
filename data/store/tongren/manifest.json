@@ -107,6 +107,32 @@
           "rowCount": 654
         }
       ]
+    },
+    "wholesale-orders": {
+      "current": {
+        "ts": "20261226_140850",
+        "filename": "1226批发订单明细.xlsx",
+        "uploadedAt": "2026-12-26 14:08",
+        "uploadedBy": "yjccg",
+        "commitSha": "",
+        "sheetNames": [
+          "工作表0"
+        ],
+        "rowCount": 503
+      },
+      "history": [
+        {
+          "ts": "20261226_140850",
+          "filename": "1226批发订单明细.xlsx",
+          "uploadedAt": "2026-12-26 14:08",
+          "uploadedBy": "yjccg",
+          "commitSha": "",
+          "sheetNames": [
+            "工作表0"
+          ],
+          "rowCount": 503
+        }
+      ]
     }
   }
 }
