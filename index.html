@@ -364,8 +364,8 @@ td[contenteditable]:focus{outline:2px solid var(--cyan);background:rgba(34,211,2
   border-color:#ff4fa3;box-shadow:0 0 12px rgba(255,79,163,.35)}
 #storeTbl th:first-child,#storeTbl td:first-child{white-space:normal;min-width:210px;line-height:1.35;word-break:break-all}
 #catTbl th:first-child,#catTbl td:first-child{min-width:96px}
-tfoot td{position:sticky;bottom:0;background:#16224a;color:#fff;font-weight:700;z-index:3;border-top:1px solid rgba(94,124,190,.45);box-shadow:0 -4px 12px rgba(0,0,0,.35)}
-tfoot td:first-child{z-index:4;background:#16224a}
+tfoot td{background:#16224a;color:#fff;font-weight:700;border-top:1px solid rgba(94,124,190,.45)}
+tfoot td:first-child{background:#16224a}
 .sumGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:6px}
 .sumItem{background:rgba(8,14,32,.6);border:1px solid var(--line);border-radius:12px;padding:13px 15px}
 .sumItem.clickable{cursor:pointer;transition:.18s}
@@ -501,7 +501,7 @@ tbody tr:hover td{background:rgba(222,235,198,.75)!important}
 tbody tr.today td{background:rgba(201,106,90,.12)!important}
 tbody tr.today td:first-child{background:rgba(201,106,90,.18)!important;color:#9a4d42!important}
 td[contenteditable]:focus{outline:2px solid var(--green)!important;background:rgba(106,168,122,.14)!important;color:var(--txt)!important}
-tfoot td,tfoot td:first-child{background:#e3edd2!important;color:var(--txt)!important;border-color:rgba(104,138,82,.35)!important;box-shadow:0 -4px 12px rgba(79,105,62,.08)!important}
+tfoot td,tfoot td:first-child{background:#e3edd2!important;color:var(--txt)!important;border-color:rgba(104,138,82,.35)!important}
 .regionLinks a{color:var(--txt2)!important;border-color:rgba(104,138,82,.3)!important;background:rgba(247,250,233,.70)!important}
 .regionLinks a.on{color:#2f4030!important;background:linear-gradient(90deg,rgba(200,163,60,.45),rgba(224,181,81,.60))!important;border-color:var(--amber)!important;box-shadow:0 0 12px rgba(224,181,81,.30)!important}
 .foot code{background:rgba(159,184,92,.22)!important;color:var(--green)!important}
@@ -637,9 +637,10 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
 .seg button.on{background:linear-gradient(125deg,#0f9d8a,#22a06b)!important;color:#fff!important;
   box-shadow:0 4px 12px rgba(15,157,138,.28)}
 
-/* 表格动态汇总行：浅青黄渐变，随筛选实时刷新 */
+/* 表格动态汇总行：随表格自然流排布（取消吸底，避免与数据行重叠） */
+tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-index:auto!important;box-shadow:none!important}
 .dynamicFoot td{background:linear-gradient(90deg,rgba(15,157,138,.12),rgba(240,169,48,.10))!important;
-  color:var(--txt)!important;font-weight:700;border-top:2px solid rgba(15,157,138,.38)!important;white-space:nowrap}
+  color:var(--txt)!important;font-weight:700;border-top:2px solid rgba(15,157,138,.38)!important;white-space:nowrap;padding:8px 10px}
 .dynamicFoot td.footLabel{color:var(--teal)!important;letter-spacing:.4px}
 
 /* ============ 数据上传与历史：板式与色调与看板 H5 主题统一 ============ */
@@ -713,6 +714,14 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
   box-shadow:0 5px 14px rgba(15,157,138,.30);transform:translate3d(0,-1px,0)}
 .abcTag.on .dot{box-shadow:0 0 0 1px rgba(255,255,255,.75)}
 .abcTag:active{transform:scale(.96)}
+/* 周转与健康度判定标准说明 */
+.healthRules{display:flex;align-items:center;gap:5px 12px;flex-wrap:wrap;margin:0 0 12px;padding:9px 11px;
+  border-radius:10px;background:linear-gradient(100deg,rgba(15,157,138,.07),rgba(240,169,48,.06));
+  border:1px solid rgba(15,157,138,.20);font-size:11px;color:var(--txt2);line-height:1.6}
+.healthRules b{color:var(--teal);font-weight:700;white-space:nowrap}
+.healthRules .hrFormula{color:var(--txt3);font-size:10.5px}
+.healthRules span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.healthRules i{width:7px;height:7px;border-radius:50%;flex:0 0 auto;display:inline-block}
 
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
@@ -1209,6 +1218,15 @@ tbody tr:hover{background:rgba(15,157,138,.09)!important}
       <h3><i></i>周转与健康度<small id="invHealthSub">--</small></h3>
       <div class="abcTagBar" id="invHealthAbcTags" aria-label="按 ABC 分类查看库存健康度"></div>
       <div class="pieBlock"><div class="pie" id="invHealthPie"></div><div class="legend" id="invHealthLegend"></div></div>
+      <div class="healthRules" id="invHealthRules">
+        <b>健康度判定标准</b><span class="hrFormula">周转天数＝含税库存金额÷当月配送出库金额</span>
+        <span><i style="background:var(--red)"></i>偏紧：周转天数 &lt; 0.3 天</span>
+        <span><i style="background:var(--green)"></i>健康：0.3 ≤ 周转天数 ≤ 1.5 天</span>
+        <span><i style="background:var(--amber)"></i>偏慢：1.5 &lt; 周转天数 ≤ 3 天</span>
+        <span><i style="background:var(--red)"></i>积压：周转天数 &gt; 3 天</span>
+        <span><i style="background:var(--red)"></i>无出库积压：库存数量 &gt; 0 且当月配送出库金额 ≤ 0</span>
+        <span><i style="background:var(--txt3)"></i>零/负库存（零库存）：库存数量 ≤ 0</span>
+      </div>
       <div class="sumGrid" id="invHealthSummary"></div>
       <div id="invHealthDrill" style="display:none;margin-top:12px;border-top:1px dashed var(--line);padding-top:10px">
         <div class="listHead">
