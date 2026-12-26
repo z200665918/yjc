@@ -3785,8 +3785,22 @@ async function gzipTextToBase64(text){
     return bytesToBase64(new Uint8Array(buf));
   }catch(_){ return ""; }
 }
+async function dcRetry(fn, times = 3){
+  let err;
+  for(let i=0;i<times;i++){
+    try{ return await fn(); }
+    catch(e){ err = e; if(i < times-1) await new Promise(r=>setTimeout(r, 400*(i+1))); }
+  }
+  throw err;
+}
 async function dcUploadChunked(payload){
-  const text = JSON.stringify(payload);
+  const sheets = payload.sheets || {};
+  const sheetNames = Object.keys(sheets);
+  const rowCount = sheetNames.reduce((s,n)=>s+(Array.isArray(sheets[n])?sheets[n].length:0), 0);
+  const text = JSON.stringify({
+    ...payload, sheetNames, rowCount,
+    uploadedAt: new Date(Date.now() + 8*3600000).toISOString().slice(0,16).replace("T"," ")
+  });
   setDcProgress(62, `正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
   await dcNextPaint();
   let b64 = await gzipTextToBase64(text), gzip = true;
@@ -3794,21 +3808,22 @@ async function dcUploadChunked(payload){
   const size = Math.round(1.6 * 1024 * 1024);
   const shas = [], total = Math.ceil(b64.length / size);
   for(let i=0;i<total;i++){
-    const j = await api("/api/upload/chunk", {
+    const j = await dcRetry(()=>api("/api/upload/chunk", {
       method:"POST",
       body: JSON.stringify({ content: b64.slice(i*size, (i+1)*size) })
-    });
+    }));
     shas.push(j.sha);
     setDcProgress(62 + Math.round((i+1)/total * 30), `正在上传分片 ${i+1}/${total}（${(text.length/1048576).toFixed(1)} MB${gzip ? "，已压缩" : ""}）…`);
     await dcNextPaint();
   }
-  return await api("/api/upload", {
+  return await dcRetry(()=>api("/api/upload", {
     method:"POST",
     body: JSON.stringify({
       warehouse: payload.warehouse, module: payload.module, filename: payload.filename,
-      chunks: shas, gzip, sheetNames: Object.keys(payload.sheets || {})
+      chunks: shas, gzip, gzipParts: gzip,
+      sheetNames, rowCount
     })
-  });
+  }), 2);
 }
 async function dcUpload(key, file){
   if(!isAdmin()){ alert("当前账号没有上传权限，请使用管理员账号 yjccg 登录"); return; }

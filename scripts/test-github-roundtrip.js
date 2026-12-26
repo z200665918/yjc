@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
+const zlib = require("node:zlib");
 
 const ROOT = path.join(__dirname, "..");
 const CF_DIR = path.join(ROOT, "dist", "cloud-functions", "api");
@@ -228,6 +229,18 @@ async function main() {
     assert(JSON.stringify(snap2.snapshot.sheets) === JSON.stringify(orderSheets), "恢复后的快照内容应完全一致");
     console.log(`✓ /api/restore → 新版本 ${restore.ts} 内容与源快照一致`);
 
+    /* 兼容旧版分片（无 gzipParts）：服务端回读解压后落成单文件快照 */
+    const legacyText = Buffer.from(JSON.stringify({ sheets: { "旧版分片": [["a"], [1]] } }), "utf8");
+    const legacyB64 = zlib.gzipSync(legacyText).toString("base64");
+    const legacyChunk = await call("/api/upload/chunk", "POST", { content: legacyB64 });
+    const legacyUp = await call("/api/upload", "POST", {
+      warehouse: "tongren", module: "ande-warning", filename: "旧版分片.xlsx",
+      chunks: [legacyChunk.sha], gzip: true
+    });
+    const legacySnap = await call(`/api/snapshot?warehouse=tongren&module=ande-warning&ts=${encodeURIComponent(legacyUp.ts)}`);
+    assert(legacySnap.snapshot.sheets["旧版分片"][1][0] === 1, "旧版分片路径应兼容");
+    console.log("✓ 旧版分片上传兼容路径正常");
+
     /* 可选：大文件分片上传测试（真实 1226ABC分析.xlsx，验证 >32MB 不再卡死） */
     if (process.env.TEST_LARGE_FILE) {
       const XLSX = require("xlsx");
@@ -260,16 +273,21 @@ async function main() {
       const mod = process.env.TEST_LARGE_MODULE || "abc-analysis";
       const sheetNames = Object.keys(sheets);
       const firstSheet = sheetNames[0];
+      const rowCount = Object.values(sheets).reduce((s, r) => s + r.length, 0);
+      const tCommit = Date.now();
       const bigUp = await call("/api/upload", "POST", {
         warehouse: "tongren", module: mod, filename: path.basename(file),
-        chunks: shas, gzip: true, sheetNames
+        chunks: shas, gzip: true, gzipParts: true, rawBytes: raw.length, sheetNames, rowCount
       });
-      assert(bigUp.ok && bigUp.rowCount === Object.values(sheets).reduce((s, r) => s + r.length, 0), "大文件上传行数应一致");
+      assert(bigUp.ok && bigUp.rowCount === rowCount, "大文件上传行数应一致");
       const bigSnap = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(bigUp.ts)}`);
       const expected = sheets[firstSheet], actual = bigSnap.snapshot.sheets[firstSheet];
-      assert(actual.length === expected.length, "拆分快照应完整读回全部行");
-      assert(JSON.stringify(actual[expected.length - 1]) === JSON.stringify(expected[expected.length - 1]), "拆分快照末行应完全一致（UTF-8 边界无损）");
-      console.log(`✓ 大文件分片上传：${(raw.length / 1048576).toFixed(2)} MB 原始 / ${(gz.length / 1048576).toFixed(2)} MB gzip / ${shas.length} 片 → ${((Date.now() - t0) / 1000).toFixed(1)}s，拆分快照读回一致`);
+      assert(actual.length === expected.length, "直存压缩分片应完整读回全部行");
+      assert(JSON.stringify(actual[expected.length - 1]) === JSON.stringify(expected[expected.length - 1]), "快照末行应完全一致（UTF-8 边界无损）");
+      const bigRestore = await call("/api/restore", "POST", { warehouse: "tongren", module: mod, ts: bigUp.ts });
+      const restored = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(bigRestore.ts)}`);
+      assert(restored.snapshot.sheets[firstSheet].length === expected.length, "大文件历史恢复后内容应完整");
+      console.log(`✓ 大文件直存分片：${(raw.length / 1048576).toFixed(2)} MB 原始 / ${(gz.length / 1048576).toFixed(2)} MB gzip / ${shas.length} 片 → 提交 ${((Date.now() - tCommit) / 1000).toFixed(1)}s，总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s，读回与恢复一致`);
     }
 
     console.log("\nGitHub 存储模拟统计：", gh.stats());

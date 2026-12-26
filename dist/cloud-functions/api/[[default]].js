@@ -159,26 +159,43 @@ function ghHeaders() {
     "User-Agent": "yjc-dashboard-online"
   };
 }
+const sleep = ms => new Promise(res => setTimeout(res, ms));
 async function ghFetch(path, options = {}) {
   if (!GH_TOKEN) throw new Error("云端尚未配置 GITHUB_TOKEN，无法写入仓库存储，请在 EdgeOne 环境变量中配置后重试");
-  let r = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
-      r = await fetch(`${GH_API}/${GH_REPO}/${path}`, {
+      const r = await fetch(`${GH_API}/${GH_REPO}/${path}`, {
         ...options, headers: { ...ghHeaders(), ...(options.headers || {}) }
       });
-      break;
+      if (r.status === 404) return null;
+      const text = await r.text();
+      let body = null;
+      try { body = text ? JSON.parse(text) : null; } catch (_) { body = null; }
+      if (!r.ok) {
+        const msg = (body && body.message) || text || "请求失败";
+        /* 5xx / 429 / 截断响应可重试，其余状态码立即返回明确错误 */
+        if ((r.status >= 500 || r.status === 429 || !body) && attempt < 3) {
+          lastErr = new Error(`GitHub API ${r.status}: ${msg}`);
+          await sleep(300 * (attempt + 1));
+          continue;
+        }
+        throw new Error(`GitHub API ${r.status}: ${msg}`);
+      }
+      /* 响应体为空或 JSON 被截断时重试，避免上层 JSON.parse 报 Unexpected end of JSON input */
+      if (!body || typeof body !== "object") {
+        lastErr = new Error(`GitHub 响应不完整（${path}）`);
+        if (attempt < 3) { await sleep(300 * (attempt + 1)); continue; }
+        throw lastErr;
+      }
+      return body;
     } catch (e) {
-      if (attempt === 2) throw e;
-      await new Promise(res => setTimeout(res, 200 * (attempt + 1)));
+      lastErr = e;
+      if (attempt === 3) throw e;
+      await sleep(300 * (attempt + 1));
     }
   }
-  if (r.status === 404) return null;
-  const text = await r.text();
-  let body = null;
-  try { body = text ? JSON.parse(text) : null; } catch (_) { body = text; }
-  if (!r.ok) throw new Error(`GitHub API ${r.status}: ${(body && body.message) || text || "请求失败"}`);
-  return body;
+  throw lastErr || new Error("GitHub 请求失败");
 }
 /* Git Tree 路径→blob SHA 映射（短缓存，写入后立即失效），用于读取 >1MB 快照 */
 async function ghTreeMap() {
@@ -192,14 +209,23 @@ async function ghTreeMap() {
   treeCache.set(GH_BRANCH, { at: Date.now(), map });
   return map;
 }
-/* 大快照拆片后，<ts>.json 仅保存索引 {"_snapshotParts":N}，实际内容在 <ts>.p0.json… 中 */
+function parseJsonSafe(text, label) {
+  try { return JSON.parse(text); }
+  catch (e) { throw new Error(`${label}内容不完整，请重试（${e.message}）`); }
+}
+/* 大快照拆片后，<ts>.json 仅保存索引：
+   - {"_snapshotGzipParts":N}：直存压缩分片 <ts>.p0.gz…（上传时零回读，提交最快）
+   - {"_snapshotParts":N}：兼容早期明文分片 <ts>.p0.json… */
 async function expandSnapshotParts(path, obj) {
-  if (!obj || !obj._snapshotParts || !Number.isInteger(obj._snapshotParts)) return obj;
+  if (!obj) return obj;
+  const isGzip = !!obj._snapshotGzipParts;
+  const count = isGzip ? obj._snapshotGzipParts : obj._snapshotParts;
+  if (!Number.isInteger(count) || count < 1) return obj;
   const base = path.replace(/\.json$/, "");
   const map = await ghTreeMap();
   const shas = [];
-  for (let i = 0; i < obj._snapshotParts; i++) {
-    const sha = map.get(`${base}.p${i}.json`);
+  for (let i = 0; i < count; i++) {
+    const sha = map.get(isGzip ? `${base}.p${i}.gz` : `${base}.p${i}.json`);
     if (!sha) return null;
     shas.push(sha);
   }
@@ -210,22 +236,31 @@ async function expandSnapshotParts(path, obj) {
       const { sha, i } = queue.shift();
       const blob = await ghFetch(`git/blobs/${sha}`);
       if (!blob || !blob.content) throw new Error("快照分片读取失败");
-      parts[i] = Buffer.from(blob.content.replace(/\s+/g, ""), "base64").toString("utf8");
+      parts[i] = blob.content.replace(/\s+/g, "");
     }
   }));
-  return JSON.parse(parts.join(""));
+  if (isGzip) {
+    let raw;
+    try { raw = zlib.gunzipSync(Buffer.from(parts.join(""), "base64")).toString("utf8"); }
+    catch (e) { throw new Error("压缩快照分片解压失败，请重新上传"); }
+    return parseJsonSafe(raw, "压缩快照");
+  }
+  return parseJsonSafe(Buffer.from(parts.join(""), "base64").toString("utf8"), "快照");
 }
-async function ghGetFile(path) {
+async function ghGetRawJson(path) {
   const body = await ghFetch(`contents/${path}?ref=${encodeURIComponent(GH_BRANCH)}`);
   if (body && body.content && body.encoding === "base64") {
-    return expandSnapshotParts(path, JSON.parse(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8")));
+    return parseJsonSafe(Buffer.from(body.content.replace(/\s+/g, ""), "base64").toString("utf8"), "文件");
   }
   /* GitHub Contents API 对超过 1MB 的文件只返回空 content，需回退 Git Blob API 读取完整快照 */
   const sha = (await ghTreeMap()).get(path);
   if (!sha) return null;
   const blob = await ghFetch(`git/blobs/${sha}`);
   if (!blob || !blob.content) return null;
-  return expandSnapshotParts(path, JSON.parse(Buffer.from(blob.content.replace(/\s+/g, ""), "base64").toString("utf8")));
+  return parseJsonSafe(Buffer.from(blob.content.replace(/\s+/g, ""), "base64").toString("utf8"), "文件");
+}
+async function ghGetFile(path) {
+  return expandSnapshotParts(path, await ghGetRawJson(path));
 }
 /* 一次原子提交：创建若干 blob → 基于当前 HEAD tree 生成新 tree → commit → 更新分支引用 */
 async function ghCommit(files, message) {
@@ -281,6 +316,16 @@ function buildSnapshotFiles(wh, key, ts, snapshot, manifest) {
     idx++;
   }
   files.push({ path: `${base}.json`, content: JSON.stringify({ _snapshotParts: idx, ts, warehouse: wh, module: key, bytes: buf.length }) });
+  return files;
+}
+/* 直存压缩分片：复用已上传的 blob SHA，提交时零回读、零重组，避免大文件最后一次提交超时 */
+function buildDirectGzipFiles(wh, key, ts, shas, indexMeta, manifest) {
+  const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
+  const files = [
+    { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
+    { path: `${base}.json`, content: JSON.stringify({ ...indexMeta, _snapshotGzipParts: shas.length }) }
+  ];
+  for (let i = 0; i < shas.length; i++) files.push({ path: `${base}.p${i}.gz`, sha: shas[i] });
   return files;
 }
 const VALID_WH = new Set(Object.keys(WAREHOUSES));
@@ -572,14 +617,22 @@ async function handleUpload(request) {
   const wh = normalizeWarehouse(body.warehouse);
   const key = normalizeModule(body.module);
   let sheets = body.sheets;
-  /* 大文件分片路径：按 sha 读取已上传的 gzip/base64 分片并解压还原，避免网关大请求体卡顿 */
-  if (Array.isArray(body.chunks)) {
-    const shas = body.chunks.filter(x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x));
-    if (!shas.length || shas.length !== body.chunks.length || shas.length > 80) {
-      return json({ ok: false, error: "无效的分片列表，请重新上传" }, 400, request);
+  const chunkShas = Array.isArray(body.chunks)
+    ? body.chunks.filter(x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x))
+    : null;
+  if (chunkShas && (!chunkShas.length || chunkShas.length !== body.chunks.length || chunkShas.length > 80)) {
+    return json({ ok: false, error: "无效的分片列表，请重新上传" }, 400, request);
+  }
+  /* 新版大文件直存路径：分片 blob 直接挂到最终快照树，无需回读解压重组 */
+  const directParts = !!(chunkShas && body.gzipParts);
+  if (directParts) {
+    if (Number(body.rawBytes || 0) > MAX_CHUNKED_BYTES) {
+      return json({ ok: false, error: "模块数据超过 120MB 上限，请精简后上传" }, 413, request);
     }
-    const b64Parts = new Array(shas.length);
-    const queue = shas.map((sha, i) => ({ sha, i }));
+  } else if (chunkShas) {
+    /* 兼容旧版分片：回读并解压分片还原 sheets */
+    const b64Parts = new Array(chunkShas.length);
+    const queue = chunkShas.map((sha, i) => ({ sha, i }));
     await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
       while (queue.length) {
         const { sha, i } = queue.shift();
@@ -598,12 +651,14 @@ async function handleUpload(request) {
       sheets = parsed.sheets || parsed;
     } catch (_) { return json({ ok: false, error: "分片数据解压后格式错误，请重新上传" }, 400, request); }
   }
-  if (!sheets || typeof sheets !== "object" || Array.isArray(sheets)) {
-    return json({ ok: false, error: "缺少解析后的工作表数据" }, 400, request);
-  }
-  const payloadStr = JSON.stringify({ sheets });
-  if (!Array.isArray(body.chunks) && Buffer.byteLength(payloadStr, "utf8") > MAX_UPLOAD_BYTES) {
-    return json({ ok: false, error: "模块数据超过 32MB 上限，请精简后上传" }, 413, request);
+  if (!directParts) {
+    if (!sheets || typeof sheets !== "object" || Array.isArray(sheets)) {
+      return json({ ok: false, error: "缺少解析后的工作表数据" }, 400, request);
+    }
+    const payloadStr = JSON.stringify({ sheets });
+    if (!chunkShas && Buffer.byteLength(payloadStr, "utf8") > MAX_UPLOAD_BYTES) {
+      return json({ ok: false, error: "模块数据超过 32MB 上限，请精简后上传" }, 413, request);
+    }
   }
   const manifest = await loadManifest(wh);
   invalidateManifest(wh);
@@ -616,16 +671,24 @@ async function handleUpload(request) {
     uploadedAt: stamp(),
     uploadedBy: user.username,
     commitSha: "",
-    sheetNames: Object.keys(sheets),
-    rowCount: Object.values(sheets).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
+    sheetNames: directParts
+      ? (Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [])
+      : Object.keys(sheets),
+    rowCount: directParts
+      ? (Number(body.rowCount) || 0)
+      : Object.values(sheets).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
   };
-  const snapshot = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets };
+  if (directParts) meta.gzipParts = chunkShas.length;
+  const snapshot = directParts ? null : { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets };
   const state = manifest.modules[key] || { current: null, history: [] };
   const history = (Array.isArray(state.history) ? state.history : []).concat([meta]).slice(-60);
   manifest.modules[key] = { current: meta, history };
   manifest.updatedAt = stamp();
+  const files = directParts
+    ? buildDirectGzipFiles(wh, key, ts, chunkShas, { ts, warehouse: wh, module: key, filename, sheetNames: meta.sheetNames, rowCount: meta.rowCount }, manifest)
+    : buildSnapshotFiles(wh, key, ts, snapshot, manifest);
   const commitSha = await ghCommit(
-    buildSnapshotFiles(wh, key, ts, snapshot, manifest),
+    files,
     `[dashboard] ${WAREHOUSES[wh]} 上传 ${MODULE_BY_KEY.get(key).name} (${ts})`
   );
   meta.commitSha = commitSha;
@@ -646,8 +709,9 @@ async function handleRestore(request) {
   const key = normalizeModule(body.module);
   const ts = String(body.ts || "").trim();
   if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw new Error("无效的历史版本标识");
-  const snap = await ghGetFile(snapshotPath(wh, key, ts));
-  if (!snap) throw new Error("未找到该历史版本");
+  const oldPath = snapshotPath(wh, key, ts);
+  const idx = await ghGetRawJson(oldPath);
+  if (!idx) throw new Error("未找到该历史版本");
   const manifest = await loadManifest(wh);
   invalidateManifest(wh);
   let newTs = fileStamp();
@@ -655,17 +719,39 @@ async function handleRestore(request) {
   const history = Array.isArray(state.history) ? state.history : [];
   if (history.some(h => h.ts === newTs)) newTs = `${newTs}_${history.length + 1}`;
   const meta = {
-    ts: newTs, filename: `恢复自 ${ts}_${snap.filename || ""}`,
+    ts: newTs, filename: `恢复自 ${ts}_${idx.filename || ""}`,
     uploadedAt: stamp(), uploadedBy: user.username, commitSha: "",
-    restoredFrom: ts, sheetNames: snap.sheetNames || [],
-    rowCount: snap.rowCount || 0
+    restoredFrom: ts, sheetNames: idx.sheetNames || [],
+    rowCount: idx.rowCount || 0
   };
-  const newSnap = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets: snap.sheets };
   const nextHistory = history.concat([meta]).slice(-60);
   manifest.modules[key] = { current: meta, history: nextHistory };
   manifest.updatedAt = stamp();
+  let files;
+  if (idx._snapshotGzipParts) {
+    /* 压缩分片快照恢复：直接复用原 blob SHA，无需解压重组 */
+    const oldBase = oldPath.replace(/\.json$/, "");
+    const map = await ghTreeMap();
+    const shas = [];
+    for (let i = 0; i < idx._snapshotGzipParts; i++) {
+      const s = map.get(`${oldBase}.p${i}.gz`);
+      if (!s) throw new Error("历史快照分片缺失，请重新上传");
+      shas.push(s);
+    }
+    meta.gzipParts = shas.length;
+    files = buildDirectGzipFiles(wh, key, newTs, shas,
+      { ts: newTs, warehouse: wh, module: key, filename: meta.filename, sheetNames: meta.sheetNames, rowCount: meta.rowCount }, manifest);
+  } else {
+    const snap = await ghGetFile(oldPath);
+    if (!snap || !snap.sheets) throw new Error("未找到该历史版本");
+    meta.filename = `恢复自 ${ts}_${snap.filename || ""}`;
+    meta.sheetNames = snap.sheetNames || [];
+    meta.rowCount = snap.rowCount || 0;
+    const newSnap = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets: snap.sheets };
+    files = buildSnapshotFiles(wh, key, newTs, newSnap, manifest);
+  }
   const commitSha = await ghCommit(
-    buildSnapshotFiles(wh, key, newTs, newSnap, manifest),
+    files,
     `[dashboard] ${WAREHOUSES[wh]} 倒查恢复 ${MODULE_BY_KEY.get(key).name} ← ${ts}`
   );
   meta.commitSha = commitSha;
