@@ -5,8 +5,9 @@
   "filename": "1226门店商品汇总.xlsx",
   "size": 11217771,
   "parts": 11,
-  "status": "queued",
+  "status": "processing",
   "createdAt": "2026-12-26 15:56",
   "updatedAt": "2026-12-26 15:56",
-  "uploadedBy": "yjccg"
+  "uploadedBy": "yjccg",
+  "stage": "parsing"
 }
