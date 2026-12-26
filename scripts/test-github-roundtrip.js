@@ -119,6 +119,8 @@ async function main() {
   }
   const gh = createMockGitHub();
   const server = http.createServer(gh.handler);
+  server.keepAliveTimeout = 180000;
+  server.headersTimeout = 200000;
   await new Promise(r => server.listen(0, "127.0.0.1", r));
   const port = server.address().port;
   const esmDir = makeTempEsmCopy();
@@ -225,6 +227,50 @@ async function main() {
     const snap2 = await call(`/api/snapshot?warehouse=tongren&module=order-check&ts=${encodeURIComponent(restore.ts)}`);
     assert(JSON.stringify(snap2.snapshot.sheets) === JSON.stringify(orderSheets), "恢复后的快照内容应完全一致");
     console.log(`✓ /api/restore → 新版本 ${restore.ts} 内容与源快照一致`);
+
+    /* 可选：大文件分片上传测试（真实 1226ABC分析.xlsx，验证 >32MB 不再卡死） */
+    if (process.env.TEST_LARGE_FILE) {
+      const XLSX = require("xlsx");
+      const zlib = require("node:zlib");
+      const file = process.env.TEST_LARGE_FILE;
+      const t0 = Date.now();
+      const wb = XLSX.read(fs.readFileSync(file), { type: "buffer", cellDates: false, raw: true });
+      const sheets = {};
+      for (const name of wb.SheetNames) {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: false });
+        const compact = [];
+        for (const r of rows) {
+          if (!Array.isArray(r)) continue;
+          let end = r.length;
+          while (end > 0 && (r[end - 1] === "" || r[end - 1] === null || r[end - 1] === undefined)) end--;
+          if (end > 0) compact.push(end === r.length ? r : r.slice(0, end));
+        }
+        sheets[name] = compact;
+      }
+      const raw = Buffer.from(JSON.stringify({ sheets }), "utf8");
+      const gz = zlib.gzipSync(raw, { level: 6 });
+      const b64 = gz.toString("base64");
+      const chunkSize = Math.round(1.6 * 1024 * 1024);
+      const shas = [];
+      for (let i = 0; i < b64.length; i += chunkSize) {
+        const r = await call("/api/upload/chunk", "POST", { content: b64.slice(i, i + chunkSize) });
+        shas.push(r.sha);
+      }
+      assert(shas.every(s => /^[0-9a-f]{40}$/.test(s)), "分片应返回有效 GitHub blob SHA");
+      const mod = process.env.TEST_LARGE_MODULE || "abc-analysis";
+      const sheetNames = Object.keys(sheets);
+      const firstSheet = sheetNames[0];
+      const bigUp = await call("/api/upload", "POST", {
+        warehouse: "tongren", module: mod, filename: path.basename(file),
+        chunks: shas, gzip: true, sheetNames
+      });
+      assert(bigUp.ok && bigUp.rowCount === Object.values(sheets).reduce((s, r) => s + r.length, 0), "大文件上传行数应一致");
+      const bigSnap = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(bigUp.ts)}`);
+      const expected = sheets[firstSheet], actual = bigSnap.snapshot.sheets[firstSheet];
+      assert(actual.length === expected.length, "拆分快照应完整读回全部行");
+      assert(JSON.stringify(actual[expected.length - 1]) === JSON.stringify(expected[expected.length - 1]), "拆分快照末行应完全一致（UTF-8 边界无损）");
+      console.log(`✓ 大文件分片上传：${(raw.length / 1048576).toFixed(2)} MB 原始 / ${(gz.length / 1048576).toFixed(2)} MB gzip / ${shas.length} 片 → ${((Date.now() - t0) / 1000).toFixed(1)}s，拆分快照读回一致`);
+    }
 
     console.log("\nGitHub 存储模拟统计：", gh.stats());
     console.log("PASS：上传 → GitHub 提交 → 目录/历史/快照读取 → 看板合成 → 历史恢复 全链路通行");

@@ -1414,11 +1414,21 @@ const canEdit = () => false;
 async function api(path, options = {}){
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if(AUTH_TOKEN) headers["Authorization"] = "Bearer " + AUTH_TOKEN;
-  const r = await fetch(API_BASE + path, {
-    credentials: "same-origin",
-    ...options,
-    headers
-  });
+  const timeoutMs = options.timeout || (path.startsWith("/api/upload") ? 180000 : 45000);
+  const ctrl = new AbortController();
+  const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
+  let r;
+  try{
+    r = await fetch(API_BASE + path, {
+      credentials: "same-origin",
+      ...options,
+      headers,
+      signal: ctrl.signal
+    });
+  }catch(e){
+    if(e && e.name === "AbortError") throw new Error("请求超时（超过 " + Math.round(timeoutMs/1000) + " 秒），请检查网络后重试");
+    throw e;
+  }finally{ clearTimeout(timer); }
   const j = await r.json().catch(() => ({}));
   /* 仅在核心数据接口 401 时才清除登录态并跳回登录页；
      数据上传模块（/api/modules、/api/history、/api/snapshot）401 时仅抛错，
@@ -3751,6 +3761,55 @@ function dcStopProgress(){
   clearInterval(DC_PROG_TIMER); DC_PROG_TIMER = null;
   $("#imModal").style.display = "none";
 }
+/* 大文件：gzip 压缩 + 分片写入 GitHub blob，最后原子提交；规避网关请求体上限导致的长时间卡顿 */
+function bytesToBase64(bytes){
+  let out = "";
+  const step = 32766; /* 3 的倍数，避免分片 btoa 产生中间填充符 */
+  for(let i=0;i<bytes.length;i+=step) out += btoa(String.fromCharCode.apply(null, bytes.subarray(i, i+step)));
+  return out;
+}
+async function gzipTextToBase64(text){
+  if(typeof CompressionStream === "undefined") return "";
+  try{
+    const cs = new CompressionStream("gzip");
+    const w = cs.writable.getWriter();
+    const enc = new TextEncoder();
+    const writing = (async()=>{
+      for(let i=0;i<text.length;i+=262144) await w.write(enc.encode(text.slice(i, i+262144), { stream:true }));
+      await w.write(enc.encode());
+      await w.close();
+    })();
+    /* 读取与写入并发进行，避免 50MB 级数据触发背压死锁 */
+    const buf = await new Response(cs.readable).arrayBuffer();
+    await writing;
+    return bytesToBase64(new Uint8Array(buf));
+  }catch(_){ return ""; }
+}
+async function dcUploadChunked(payload){
+  const text = JSON.stringify(payload);
+  setDcProgress(62, `正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
+  await dcNextPaint();
+  let b64 = await gzipTextToBase64(text), gzip = true;
+  if(!b64){ b64 = bytesToBase64(new TextEncoder().encode(text)); gzip = false; }
+  const size = Math.round(1.6 * 1024 * 1024);
+  const shas = [], total = Math.ceil(b64.length / size);
+  for(let i=0;i<total;i++){
+    const j = await api("/api/upload/chunk", {
+      method:"POST",
+      body: JSON.stringify({ content: b64.slice(i*size, (i+1)*size) })
+    });
+    shas.push(j.sha);
+    setDcProgress(62 + Math.round((i+1)/total * 30), `正在上传分片 ${i+1}/${total}（${(text.length/1048576).toFixed(1)} MB${gzip ? "，已压缩" : ""}）…`);
+    await dcNextPaint();
+  }
+  return await api("/api/upload", {
+    method:"POST",
+    body: JSON.stringify({
+      warehouse: payload.warehouse, module: payload.module, filename: payload.filename,
+      chunks: shas, gzip, sheetNames: Object.keys(payload.sheets || {})
+    })
+  });
+}
 async function dcUpload(key, file){
   if(!isAdmin()){ alert("当前账号没有上传权限，请使用管理员账号 yjccg 登录"); return; }
   if(!file) return;
@@ -3765,8 +3824,11 @@ async function dcUpload(key, file){
         const sheets = await dcParseExcel(file, setDcProgress);
         setDcProgress(60, "解析完成，正在上传并保存历史版本…");
         await dcNextPaint();
-        const body = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets });
-        const j = await api("/api/upload", { method:"POST", body });
+        const body = { warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets };
+        const isLarge = JSON.stringify(body).length > 6 * 1024 * 1024;
+        const j = isLarge
+          ? await dcUploadChunked(body)
+          : await api("/api/upload", { method:"POST", body: JSON.stringify(body) });
         setDcProgress(96, "上传完成，正在刷新模块状态…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true);
