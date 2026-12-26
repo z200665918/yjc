@@ -5,9 +5,6 @@
   "filename": "铜仁云聚仓订货数据日常核验-1226_releast.xlsm",
   "size": 41661076,
   "parts": 0,
-  "blobKeys": [
-    "staging/tongren/order-check/20261226_1798274363301_gykyi0.gz"
-  ],
   "sheetNames": [
     "表格目录导航",
     "1、自动订货表-底表",
@@ -34,9 +31,12 @@
     "商品档案表"
   ],
   "rowCount": 165902,
-  "status": "processing",
+  "status": "done",
   "createdAt": "2026-12-26 16:40",
   "updatedAt": "2026-12-26 16:40",
   "uploadedBy": "yjccg",
-  "stage": "blob_commit"
+  "ts": "20261226_164026",
+  "commitSha": "87b0dd55938c6662fe7873572585fdd5434bbc15",
+  "processedAt": "2026-12-26 16:40",
+  "message": "已更新【铜仁云聚仓】的【铜仁云聚仓订货数据日常核验】模块，历史版本已自动保存"
 }
