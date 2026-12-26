@@ -646,6 +646,17 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
   color:var(--txt)!important;font-weight:700;border-top:2px solid rgba(15,157,138,.38)!important;white-space:nowrap;padding:8px 10px}
 .dynamicFoot td.footLabel{color:var(--teal)!important;letter-spacing:.4px}
 
+/* 每表独立导出 Excel 按钮条：右对齐、随卡片融入 H5 主题，不遮挡表格 */
+.tblExportBar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:2px 0 6px}
+.tblExportBtn{font-size:12px;line-height:1;padding:6px 11px;border-radius:8px;
+  background:linear-gradient(120deg,rgba(15,157,138,.10),rgba(91,124,246,.08))!important;
+  border:1px solid rgba(15,157,138,.28)!important;color:var(--teal)!important;font-weight:700;
+  transition:transform .2s,box-shadow .2s,background .2s;white-space:nowrap}
+.tblExportBtn:hover{transform:translateY(-1px);
+  background:linear-gradient(120deg,rgba(15,157,138,.18),rgba(91,124,246,.14))!important;
+  box-shadow:0 4px 12px rgba(15,157,138,.18)}
+.tblExportBtn:active{transform:translateY(0)}
+
 /* ============ 数据上传与历史：板式与色调与看板 H5 主题统一 ============ */
 #dataOverlay{background:rgba(22,48,44,.46)!important;backdrop-filter:blur(6px)}
 #dataOverlay .box{position:relative;width:960px;max-width:calc(100vw - 24px);max-height:calc(100vh - 48px);
@@ -2086,6 +2097,55 @@ async function exportPanelTables(panelId){
   }catch(e){ alert("导出失败：" + (e.message || e)); }
 }
 
+function tableToAoa(table){
+  if(!table || !table.tHead || !table.tHead.rows[0] || !table.tBodies[0]) return null;
+  const head = [...table.tHead.rows[0].children].map(th => th.textContent.trim().replace(/[ ▲▼]/g, ""));
+  const body = [...table.tBodies[0].rows].filter(r => !r.hidden && r.style.display !== "none" && r.cells.length)
+    .map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, " ")));
+  const foot = table.tFoot && table.tFoot.rows[0] && table.tFoot.rows[0].cells.length
+    ? [[...table.tFoot.rows[0].cells].map(c => c.textContent.trim())] : [];
+  return { head, body, foot };
+}
+async function exportTableToExcel(table, label){
+  if(!isAdmin()){ alert("只读账号无数据导出权限，请使用管理员账号 yjccg 登录"); return; }
+  const aoa = tableToAoa(table);
+  if(!aoa || !aoa.body.length){ alert("当前表格没有可导出的数据"); return; }
+  try{
+    const XLSX = await ensureXlsx();
+    const ws = XLSX.utils.aoa_to_sheet([aoa.head, ...aoa.body, ...aoa.foot]);
+    ws["!cols"] = aoa.head.map(() => ({ wch: 16 }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "明细");
+    const buf = XLSX.write(wb, { bookType:"xlsx", type:"array", compression:true });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf], { type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    a.download = `${String(label || "数据明细").replace(/[\\/?*\[\]:]/g, "_").slice(0, 36)}_${beijingYmd(0)}.xlsx`;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  }catch(e){ alert("导出失败：" + (e.message || e)); }
+}
+function initTableExportButtons(){
+  document.querySelectorAll(".tabPanel .tbWrap table").forEach((table, idx) => {
+    const wrap = table.closest(".tbWrap"); if(!wrap || !table.tHead || !table.tHead.rows[0]) return;
+    const anchor = wrap.parentElement && wrap.parentElement.classList.contains("tbOuter") ? wrap.parentElement : wrap;
+    if(anchor.previousElementSibling && anchor.previousElementSibling.classList.contains("tblExportBar")) return;
+    const card = table.closest(".card");
+    const h4 = [...(anchor.parentElement || document).querySelectorAll("h4")]
+      .filter(h => anchor.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING).pop();
+    const label = (h4?.textContent || card?.querySelector("h3")?.textContent || `表格${idx + 1}`).trim().slice(0, 36);
+    const bar = document.createElement("div");
+    bar.className = "tblExportBar";
+    bar.innerHTML = `<button type="button" class="ghost exportOnly tblExportBtn" title="导出「${esc(label)}」当前筛选结果及汇总行">↧ 导出 Excel</button>`;
+    bar.querySelector("button").addEventListener("click", () => exportTableToExcel(table, label));
+    anchor.parentNode.insertBefore(bar, anchor);
+  });
+}
+let EXPORT_BAR_RAF = 0;
+function scheduleExportBarInit(){
+  if(EXPORT_BAR_RAF) return;
+  EXPORT_BAR_RAF = requestAnimationFrame(()=>{ EXPORT_BAR_RAF = 0; initTableExportButtons(); });
+}
+
 /* ---------- 周转与健康度：ABC 标签筛选 + 点击分类下钻商品清单 ---------- */
 let invHealthSel = "";
 let invHealthAbc = "";
@@ -3284,7 +3344,15 @@ function scheduleFootRefresh(){
 }
 if(window.MutationObserver){
   new MutationObserver(muts=>{
-    if(muts.some(m => m.target && m.target.tagName === "TBODY")) scheduleFootRefresh();
+    let changed = false;
+    for(const m of muts){
+      if(m.target && m.target.tagName === "TBODY"){ changed = true; break; }
+      for(const n of m.addedNodes){
+        if(n.nodeType === 1 && (n.matches?.(".tbWrap,table") || n.querySelector?.(".tbWrap,table"))){ changed = true; break; }
+      }
+      if(changed) break;
+    }
+    if(changed){ scheduleFootRefresh(); scheduleExportBarInit(); }
   }).observe(document.body, { childList:true, subtree:true });
 }
 
@@ -3852,6 +3920,7 @@ function tick(){
 })();
 $("#asOf").value = asOf;
 tick(); setInterval(tick, 1000);
+initTableExportButtons();
 boot();
 window.addEventListener("resize", ()=>{ const p=period(range,asOf); const {rows}=series(p); drawDaily(rows, rows.findIndex(r=>r.d>=asOf)); drawTrend(rows, asOf); });
 </script>
