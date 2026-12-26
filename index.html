@@ -1414,7 +1414,7 @@ const canEdit = () => false;
 async function api(path, options = {}){
   const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
   if(AUTH_TOKEN) headers["Authorization"] = "Bearer " + AUTH_TOKEN;
-  const timeoutMs = options.timeout || (path.startsWith("/api/upload") ? 180000 : 45000);
+  const timeoutMs = options.timeout || (path.startsWith("/api/upload") || path.startsWith("/api/staging") ? 180000 : 45000);
   const ctrl = new AbortController();
   const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
   let r;
@@ -3829,16 +3829,25 @@ async function dcUploadChunked(payload){
 /* 大文件新链路：浏览器不解析 Excel，仅按 3MB 直传原文件至 GitHub 暂存区，随后轮询云端后台更新结果 */
 async function dcUploadStaging(key, file, onProgress){
   const uploadId = `${beijingYmd(0).replace(/-/g,"")}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
-  const slice = 3 * 1024 * 1024;
+  const slice = 1 * 1024 * 1024; /* 1MB 原文件 → 约 1.4MB 请求体，远低于 EdgeOne 6MB 上限 */
   const total = Math.ceil(file.size / slice);
-  const shas = [];
-  for(let i=0;i<total;i++){
-    const buf = await file.slice(i*slice, Math.min(file.size, (i+1)*slice)).arrayBuffer();
-    const j = await dcRetry(()=>api("/api/staging/chunk", {
-      method:"POST", body: JSON.stringify({ content: bytesToBase64(new Uint8Array(buf)) })
-    }), 3);
-    shas.push(j.sha);
-    onProgress(2 + Math.round((i+1)/total * 68), `原文件直传暂存区 ${i+1}/${total}（${(file.size/1048576).toFixed(1)} MB，浏览器不解析）…`);
+  const shas = new Array(total);
+  let doneCnt = 0;
+  /* 3 片并发上传，按索引回填 SHA，保持顺序且不阻塞 UI */
+  for(let start=0; start<total; start+=3){
+    const batch = [];
+    for(let i=start; i<Math.min(start+3, total); i++){
+      batch.push((async()=>{
+        const buf = await file.slice(i*slice, Math.min(file.size, (i+1)*slice)).arrayBuffer();
+        const j = await dcRetry(()=>api("/api/staging/chunk", {
+          method:"POST", body: JSON.stringify({ content: bytesToBase64(new Uint8Array(buf)) })
+        }), 3);
+        shas[i] = j.sha;
+        doneCnt++;
+        onProgress(2 + Math.round(doneCnt/total * 68), `原文件直传暂存区 ${doneCnt}/${total}（${(file.size/1048576).toFixed(1)} MB，浏览器不解析）…`);
+      })());
+    }
+    await Promise.all(batch);
     await dcNextPaint();
   }
   onProgress(72, "原文件已保存至暂存区，正在创建后台更新任务…");
@@ -3847,12 +3856,12 @@ async function dcUploadStaging(key, file, onProgress){
   })}), 2);
   onProgress(76, "上传成功，云端正在后台解析并更新数据（大文件约需 1 分钟）…");
   await dcNextPaint();
-  for(let i=0;i<90;i++){
-    await new Promise(r=>setTimeout(r, 3000));
+  for(let i=0;i<120;i++){
+    await new Promise(r=>setTimeout(r, 2000));
     const st = await api(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}&module=${encodeURIComponent(key)}`, { timeout: 180000 });
     if(st.status === "done") return st;
     if(st.status === "error") throw new Error(st.error || "后台更新失败");
-    onProgress(Math.min(94, 76 + (i%6)*3), st.status === "processing" ? "云端后台解析 Excel 并保存历史版本…" : "等待后台处理…");
+    onProgress(Math.min(94, 76 + (i%6)*3), "云端后台解析 Excel 并保存历史版本…");
   }
   throw new Error("后台处理超时，请稍后刷新历史记录查看结果");
 }

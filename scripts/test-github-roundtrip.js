@@ -296,7 +296,7 @@ async function main() {
       const mod = process.env.TEST_STAGING_MODULE || "abc-analysis";
       const t0 = Date.now();
       const rawBuf = fs.readFileSync(f);
-      const sliceSize = 3 * 1024 * 1024;
+      const sliceSize = 1 * 1024 * 1024;
       const shas = [];
       for (let i = 0; i < rawBuf.length; i += sliceSize) {
         const r = await call("/api/staging/chunk", "POST", { content: rawBuf.subarray(i, i + sliceSize).toString("base64") });
@@ -308,7 +308,11 @@ async function main() {
         filename: path.basename(f), size: rawBuf.length, shas
       });
       assert(commit.status === "queued", "暂存区提交应返回 queued 状态");
-      const st = await call(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=tongren&module=${mod}`, "GET", undefined, true);
+      let st;
+      for (let k = 0; k < 5; k++) {
+        st = await call(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=tongren&module=${mod}`, "GET", undefined, true);
+        if (st.status === "done" || st.status === "error") break;
+      }
       assert(st.status === "done" && st.ts && st.rowCount > 0, "后台处理应完成并返回版本号与行数：" + JSON.stringify(st));
       const snap = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(st.ts)}`);
       assert(snap.snapshot.sheets && Object.keys(snap.snapshot.sheets).length > 0, "后台解析快照应包含工作表");
