@@ -55,6 +55,32 @@
           "rowCount": 4790
         }
       ]
+    },
+    "guiyang-audit": {
+      "current": {
+        "ts": "20261226_135932",
+        "filename": "1226贵阳日期审核淘汰.xlsx",
+        "uploadedAt": "2026-12-26 13:59",
+        "uploadedBy": "yjccg",
+        "commitSha": "",
+        "sheetNames": [
+          "Sheet1"
+        ],
+        "rowCount": 41
+      },
+      "history": [
+        {
+          "ts": "20261226_135932",
+          "filename": "1226贵阳日期审核淘汰.xlsx",
+          "uploadedAt": "2026-12-26 13:59",
+          "uploadedBy": "yjccg",
+          "commitSha": "",
+          "sheetNames": [
+            "Sheet1"
+          ],
+          "rowCount": 41
+        }
+      ]
     }
   }
 }
