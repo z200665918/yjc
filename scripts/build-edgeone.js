@@ -184,6 +184,13 @@ function main() {
   copyFileIfExists(path.join(ROOT, "package.json"), path.join(DIST, "package.json"));
   copyFileIfExists(path.join(ROOT, "package-lock.json"), path.join(DIST, "package-lock.json"));
   fs.copyFileSync(path.join(ROOT, "index.html"), path.join(DIST, "index.html"));
+  /* 根目录 *.txt 校验文件（微信/腾讯域名与站点归属验证）原样输出到站点根路径 */
+  for (const name of fs.readdirSync(ROOT)) {
+    if (!/\.txt$/i.test(name)) continue;
+    const src = path.join(ROOT, name);
+    if (!fs.statSync(src).isFile()) continue;
+    fs.copyFileSync(src, path.join(DIST, name));
+  }
   /* 导出文件已随 _exports.generated.js 内联到云函数，dist 无需再拷贝 95 个 xlsx 静态副本 */
   /* 浏览器端 Excel 解析组件（13 模块独立上传用） */
   const localXlsxBrowser = path.join(ROOT, "node_modules", "xlsx", "dist", "xlsx.full.min.js");
