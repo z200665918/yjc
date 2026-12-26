@@ -942,13 +942,114 @@ async function handleStagingCommit(request) {
   await ghCommit(files, `[dashboard] 暂存原文件 ${WAREHOUSES[wh]} ${MODULE_BY_KEY.get(key).name} ${uploadId}`);
   return json({ ok: true, uploadId, status: "queued", parts: shas.length, message: "原文件已上传至 GitHub 暂存区，等待后台更新" }, 200, request);
 }
+/* ---------- EdgeOne Blob 直传暂存区：浏览器一次性 PUT 压缩数据，无分片、不过云函数请求体 ---------- */
+let BLOB_STORE = null;
+async function getBlobStore() {
+  if (BLOB_STORE) return BLOB_STORE;
+  try {
+    const m = await import("@edgeone/pages-blob");
+    BLOB_STORE = m.getStore("yjc_upload_staging", { consistency: "strong" });
+    return BLOB_STORE;
+  } catch (e) { throw new Error("云端 Blob 暂存区不可用：" + (e.message || e)); }
+}
+async function handleBlobUploadUrl(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有上传权限，请使用管理员账号" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
+  const uploadId = String(body.uploadId || "").trim();
+  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) return json({ ok: false, error: "无效的上传任务标识" }, 400, request);
+  const wh = normalizeWarehouse(body.warehouse), key = normalizeModule(body.module);
+  const idx = Math.max(0, Math.min(8, Number(body.index) || 0));
+  const store = await getBlobStore();
+  const objectKey = `staging/${wh}/${key}/${uploadId}.gz${idx ? "." + idx : ""}`;
+  const { url, key: signedKey, expiresAt } = await store.createUploadUrl(objectKey, {
+    expireSeconds: 1800, contentType: "application/octet-stream"
+  });
+  return json({ ok: true, url, key: signedKey || objectKey, expiresAt }, 200, request);
+}
+async function handleBlobCommit(request) {
+  const user = requireAdmin(request);
+  if (!user) return json({ ok: false, error: "当前账号没有上传权限，请使用管理员账号" }, 403, request);
+  let body;
+  try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
+  const uploadId = String(body.uploadId || "").trim();
+  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) return json({ ok: false, error: "无效的上传任务标识" }, 400, request);
+  const wh = normalizeWarehouse(body.warehouse), key = normalizeModule(body.module);
+  const blobKeys = Array.isArray(body.blobKeys) ? body.blobKeys.filter(x => typeof x === "string" && x.startsWith("staging/")) : [];
+  if (!blobKeys.length || blobKeys.length > 9) return json({ ok: false, error: "缺少有效的暂存文件标识" }, 400, request);
+  const meta = {
+    uploadId, warehouse: wh, module: key,
+    filename: String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160),
+    size: Number(body.size) || 0, parts: 0, blobKeys,
+    sheetNames: Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [],
+    rowCount: Number(body.rowCount) || 0, status: "queued",
+    createdAt: stamp(), updatedAt: stamp(), uploadedBy: user.username
+  };
+  await saveStagingMeta(meta);
+  return json({ ok: true, uploadId, status: "queued", message: "文件已上传至云端暂存区，后台更新中" }, 200, request);
+}
+async function processBlobStaging(meta) {
+  const { uploadId } = meta, wh = meta.warehouse, key = meta.module;
+  const blobKeys = meta.blobKeys || [meta.blobKey];
+  try {
+    meta.status = "processing";
+    meta.stage = "blob_commit";
+    meta.updatedAt = stamp();
+    await saveStagingMeta(meta);
+    const store = await getBlobStore();
+    const gzB64Parts = [];
+    for (const k of blobKeys) {
+      const obj = await store.get(k, { type: "arrayBuffer", consistency: "strong" });
+      if (!obj) throw new Error("暂存文件不存在或已过期，请重新上传");
+      gzB64Parts.push(Buffer.from(obj).toString("base64"));
+    }
+    const snapShas = await parallelMap(base64Chunks(gzB64Parts.join(""), Math.round(1.6 * 1024 * 1024)), 3, createBlobFromBase64);
+    const manifest = await loadManifest(wh);
+    invalidateManifest(wh);
+    let ts = fileStamp();
+    const state = manifest.modules[key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+    const snapshotMeta = {
+      ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
+      commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: snapShas.length
+    };
+    manifest.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
+    manifest.updatedAt = stamp();
+    const files = buildDirectGzipFiles(wh, key, ts, snapShas,
+      { ts, warehouse: wh, module: key, filename: meta.filename, sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount }, manifest);
+    const commitSha = await ghCommit(files, `[dashboard] ${WAREHOUSES[wh]} 直传更新 ${MODULE_BY_KEY.get(key).name} (${ts})`);
+    snapshotMeta.commitSha = commitSha;
+    manifest.modules[key].current = snapshotMeta;
+    manifest.modules[key].history[manifest.modules[key].history.length - 1] = snapshotMeta;
+    meta.status = "done";
+    delete meta.stage; delete meta.blobKeys; delete meta.blobKey;
+    meta.ts = ts;
+    meta.commitSha = commitSha;
+    meta.processedAt = stamp();
+    meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
+    try { await Promise.all(blobKeys.map(k => store.delete(k))); } catch (_) {}
+    delete meta.error;
+  } catch (e) {
+    meta.status = "error";
+    meta.error = e.message || "后台更新失败";
+  }
+  meta.updatedAt = stamp();
+  await saveStagingMeta(meta);
+  return meta;
+}
 async function handleStagingStatus(url, request) {
   const user = requireUser(request);
   if (!user) return json({ ok: false, error: "请先登录" }, 401, request);
   const { uploadId, wh, key } = parseStagingParams(url, request);
   let meta = await ghGetRawJson(stagingMetaPath(wh, key, uploadId));
   if (!meta) return json({ ok: false, error: "未找到该上传任务" }, 404, request);
-  if (meta.status === "queued" || (meta.status === "processing" && meta.stage)) meta = await processStaging(meta);
+  if (meta.blobKey || meta.blobKeys) {
+    if (meta.status === "queued" || (meta.status === "processing" && meta.stage)) meta = await processBlobStaging(meta);
+  } else if (meta.status === "queued" || (meta.status === "processing" && meta.stage)) {
+    meta = await processStaging(meta);
+  }
   return json({ ok: true, ...meta }, 200, request);
 }
 
@@ -986,6 +1087,8 @@ export default async function onRequest(context) {
     if (pathname === "/api/modules" && method === "GET") return await handleModules(url, request);
     if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
     if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);
+    if (pathname === "/api/blob/upload-url" && method === "POST") return await handleBlobUploadUrl(request);
+    if (pathname === "/api/blob/commit" && method === "POST") return await handleBlobCommit(request);
     if (pathname === "/api/staging/chunk" && method === "POST") return await handleStagingChunk(request);
     if (pathname === "/api/staging/commit" && method === "POST") return await handleStagingCommit(request);
     if (pathname === "/api/staging/status" && method === "GET") return await handleStagingStatus(url, request);

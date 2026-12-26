@@ -103,6 +103,20 @@ function makeTempEsmCopy() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yjc-cf-test-"));
   fs.cpSync(CF_DIR, dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "package.json"), '{"type":"module"}\n', "utf8");
+  /* 模拟 EdgeOne @edgeone/pages-blob SDK：预签名 URL 指向本地测试服务 */
+  const mockDir = path.join(dir, "node_modules", "@edgeone", "pages-blob");
+  fs.mkdirSync(mockDir, { recursive: true });
+  fs.writeFileSync(path.join(mockDir, "package.json"), '{"name":"@edgeone/pages-blob","type":"module","main":"index.js"}\n', "utf8");
+  fs.writeFileSync(path.join(mockDir, "index.js"), `
+    const base = (process.env.GITHUB_API_BASE || "").replace(/\\/repos$/, "");
+    export function getStore(){
+      return {
+        async createUploadUrl(key){ return { url: base + "/blob/" + encodeURIComponent(key), key, expiresAt: Math.floor(Date.now()/1000) + 1800 }; },
+        async get(key){ const r = await fetch(base + "/blob/" + encodeURIComponent(key)); return r.ok ? await r.arrayBuffer() : null; },
+        async delete(key){ await fetch(base + "/blob/" + encodeURIComponent(key), { method: "DELETE" }); }
+      };
+    }
+  `, "utf8");
   return dir;
 }
 
@@ -119,7 +133,27 @@ async function main() {
     throw new Error("请先运行 scripts/build-edgeone.js 生成 dist/cloud-functions/api");
   }
   const gh = createMockGitHub();
-  const server = http.createServer(gh.handler);
+  const blobObjects = new Map();
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname.startsWith("/blob/")) {
+      const key = decodeURIComponent(u.pathname.slice(6));
+      if (req.method === "PUT") {
+        const chunks = [];
+        req.on("data", c => chunks.push(c));
+        req.on("end", () => { blobObjects.set(key, Buffer.concat(chunks)); res.writeHead(200); res.end("ok"); });
+        return;
+      }
+      if (req.method === "GET") {
+        const b = blobObjects.get(key);
+        if (!b) { res.writeHead(404); return res.end("not found"); }
+        res.writeHead(200, { "Content-Type": "application/octet-stream" });
+        return res.end(b);
+      }
+      if (req.method === "DELETE") { blobObjects.delete(key); res.writeHead(204); return res.end(); }
+    }
+    return gh.handler(req, res);
+  });
   server.keepAliveTimeout = 180000;
   server.headersTimeout = 200000;
   await new Promise(r => server.listen(0, "127.0.0.1", r));
@@ -319,6 +353,57 @@ async function main() {
       const mList = await call("/api/modules?warehouse=tongren");
       assert(mList.modules.find(m => m.key === mod).current.ts === st.ts, "模块状态应指向后台更新版本");
       console.log(`✓ 暂存区后台更新：${(rawBuf.length / 1048576).toFixed(1)} MB 原文件 / ${shas.length} 片 → ${st.rowCount} 行，total ${((Date.now() - t0) / 1000).toFixed(1)}s（含浏览器等价分片与云端 Excel 解析）`);
+    }
+
+    /* 可选：Web Worker 等价解析 + 预签名 URL 一次性直传 Blob 暂存区 → 云端单次提交 */
+    if (process.env.TEST_BLOB_FILE) {
+      const XLSX = require("xlsx");
+      const f = process.env.TEST_BLOB_FILE;
+      const mod = process.env.TEST_BLOB_MODULE || "abc-analysis";
+      const t0 = Date.now();
+      const wb = XLSX.read(fs.readFileSync(f), { type: "buffer", cellDates: false, raw: true });
+      const sheets = {};
+      for (const name of wb.SheetNames) {
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: false });
+        const compact = [];
+        for (const r of rows) {
+          if (!Array.isArray(r)) continue;
+          let end = r.length;
+          while (end > 0 && (r[end - 1] === "" || r[end - 1] === null || r[end - 1] === undefined)) end--;
+          if (end > 0) compact.push(end === r.length ? r : r.slice(0, end));
+        }
+        sheets[name] = compact;
+      }
+      const sheetNames = Object.keys(sheets);
+      const rowCount = sheetNames.reduce((s, n) => s + sheets[n].length, 0);
+      const text = JSON.stringify({ warehouse: "tongren", module: mod, filename: path.basename(f), sheets, sheetNames, rowCount });
+      const gz = zlib.gzipSync(Buffer.from(text, "utf8"), { level: 6 });
+      const uploadId = `20261226_${Date.now()}_blob${Math.floor(Math.random() * 10000)}`;
+      const blobMax = 20 * 1024 * 1024, blobKeys = [];
+      for (let i = 0; i < Math.ceil(gz.length / blobMax); i++) {
+        const slice = gz.subarray(i * blobMax, Math.min(gz.length, (i + 1) * blobMax));
+        const u = await call("/api/blob/upload-url", "POST", { uploadId, warehouse: "tongren", module: mod, index: i });
+        const put = await fetch(u.url, { method: "PUT", body: slice, headers: { "Content-Type": "application/octet-stream" } });
+        assert(put.ok, "预签名 URL 直传应成功");
+        blobKeys.push(u.key);
+      }
+      const cm = await call("/api/blob/commit", "POST", {
+        uploadId, warehouse: "tongren", module: mod, filename: path.basename(f),
+        size: fs.statSync(f).size, blobKeys, sheetNames, rowCount
+      });
+      assert(cm.status === "queued", "Blob 暂存提交应返回 queued");
+      let st;
+      for (let k = 0; k < 4; k++) {
+        st = await call(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=tongren&module=${mod}`);
+        if (st.status === "done" || st.status === "error") break;
+      }
+      assert(st.status === "done" && st.rowCount === rowCount, "Blob 直传后台更新应完成：" + JSON.stringify(st));
+      const snap = await call(`/api/snapshot?warehouse=tongren&module=${mod}&ts=${encodeURIComponent(st.ts)}`);
+      const first = sheetNames[0];
+      assert(snap.snapshot.sheets[first].length === sheets[first].length, "Blob 直传快照行数应一致");
+      assert(JSON.stringify(snap.snapshot.sheets[first][sheets[first].length - 1]) === JSON.stringify(sheets[first][sheets[first].length - 1]), "末行应完全一致");
+      assert(blobObjects.size === 0, "处理后应清理 Blob 暂存对象");
+      console.log(`✓ Blob 直传：${(fs.statSync(f).size / 1048576).toFixed(1)} MB 原文件 → ${(text.length / 1048576).toFixed(1)} MB JSON → ${(gz.length / 1048576).toFixed(1)} MB gzip / ${blobKeys.length} 个直传对象 → ${rowCount} 行，${((Date.now() - t0) / 1000).toFixed(1)}s，blob 已清理`);
     }
 
     console.log("\nGitHub 存储模拟统计：", gh.stats());

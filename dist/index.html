@@ -3769,8 +3769,8 @@ function bytesToBase64(bytes){
   for(let i=0;i<bytes.length;i+=step) out += btoa(String.fromCharCode.apply(null, bytes.subarray(i, i+step)));
   return out;
 }
-async function gzipTextToBase64(text){
-  if(typeof CompressionStream === "undefined") return "";
+async function gzipTextToBytes(text){
+  if(typeof CompressionStream === "undefined") return null;
   try{
     const cs = new CompressionStream("gzip");
     const w = cs.writable.getWriter();
@@ -3780,11 +3780,15 @@ async function gzipTextToBase64(text){
       await w.write(enc.encode());
       await w.close();
     })();
-    /* 读取与写入并发进行，避免 50MB 级数据触发背压死锁 */
+    /* 读取与写入并发进行，避免大文本触发背压死锁 */
     const buf = await new Response(cs.readable).arrayBuffer();
     await writing;
-    return bytesToBase64(new Uint8Array(buf));
-  }catch(_){ return ""; }
+    return new Uint8Array(buf);
+  }catch(_){ return null; }
+}
+async function gzipTextToBase64(text){
+  const bytes = await gzipTextToBytes(text);
+  return bytes ? bytesToBase64(bytes) : "";
 }
 async function dcRetry(fn, times = 3){
   let err;
@@ -3826,42 +3830,88 @@ async function dcUploadChunked(payload){
     })
   }), 2);
 }
-/* 大文件新链路：浏览器不解析 Excel，仅按 3MB 直传原文件至 GitHub 暂存区，随后轮询云端后台更新结果 */
-async function dcUploadStaging(key, file, onProgress){
+/* 大文件直传方案：Web Worker 后台解析（页面不卡顿）→ 压缩后用预签名 URL 一次性 PUT 到 EdgeOne Blob 暂存区 → 云端一次提交 */
+function dcParseExcelWorker(file, onProgress){
+  return new Promise((resolve, reject)=>{
+    const xlsxUrl = new URL("/vendor/xlsx.full.min.js", location.href).href;
+    const src = `
+      importScripts(${JSON.stringify(xlsxUrl)});
+      self.onmessage = e => {
+        try{
+          const wb = self.XLSX.read(new Uint8Array(e.data.buf), {type:'array', cellDates:false, raw:true});
+          const names = wb.SheetNames || [], sheets = {};
+          for(let i=0;i<names.length;i++){
+            const rows = self.XLSX.utils.sheet_to_json(wb.Sheets[names[i]], {header:1, raw:true, blankrows:false});
+            const compact = [];
+            for(let k=0;k<rows.length;k++){
+              const r = rows[k]; if(!Array.isArray(r)) continue;
+              let end = r.length; while(end>0 && (r[end-1]===''||r[end-1]==null||r[end-1]===undefined)) end--;
+              if(end>0) compact.push(end===r.length?r:r.slice(0,end));
+            }
+            sheets[names[i]] = compact;
+            self.postMessage({type:'p', v:20+Math.round((i+1)/Math.max(1,names.length)*55), msg:'后台线程已解析 '+(i+1)+'/'+names.length+'：'+names[i]});
+          }
+          self.postMessage({type:'done', sheets});
+        }catch(err){ self.postMessage({type:'err', msg:err && err.message ? err.message : String(err)}); }
+      };
+    `;
+    const url = URL.createObjectURL(new Blob([src], {type:"application/javascript"}));
+    const worker = new Worker(url);
+    const cleanup = ()=>{ worker.terminate(); URL.revokeObjectURL(url); };
+    worker.onmessage = e => {
+      const d = e.data || {};
+      if(d.type === "p"){ if(onProgress) onProgress(d.v, d.msg); }
+      else if(d.type === "done"){ cleanup(); resolve(d.sheets); }
+      else { cleanup(); reject(new Error(d.msg || "Excel 解析失败")); }
+    };
+    worker.onerror = e => { cleanup(); reject(new Error("Excel 解析线程失败：" + (e.message || ""))); };
+    file.arrayBuffer().then(buf=>{
+      if(onProgress) onProgress(8, "正在读取文件…");
+      worker.postMessage({ buf }, [buf]);
+    }).catch(reject);
+  });
+}
+async function dcUploadDirect(key, file, onProgress){
   const uploadId = `${beijingYmd(0).replace(/-/g,"")}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
-  const slice = 1 * 1024 * 1024; /* 1MB 原文件 → 约 1.4MB 请求体，远低于 EdgeOne 6MB 上限 */
-  const total = Math.ceil(file.size / slice);
-  const shas = new Array(total);
-  let doneCnt = 0;
-  /* 3 片并发上传，按索引回填 SHA，保持顺序且不阻塞 UI */
-  for(let start=0; start<total; start+=3){
-    const batch = [];
-    for(let i=start; i<Math.min(start+3, total); i++){
-      batch.push((async()=>{
-        const buf = await file.slice(i*slice, Math.min(file.size, (i+1)*slice)).arrayBuffer();
-        const j = await dcRetry(()=>api("/api/staging/chunk", {
-          method:"POST", body: JSON.stringify({ content: bytesToBase64(new Uint8Array(buf)) })
-        }), 3);
-        shas[i] = j.sha;
-        doneCnt++;
-        onProgress(2 + Math.round(doneCnt/total * 68), `原文件直传暂存区 ${doneCnt}/${total}（${(file.size/1048576).toFixed(1)} MB，浏览器不解析）…`);
-      })());
-    }
-    await Promise.all(batch);
+  if(onProgress) onProgress(2, "正在后台线程解析 Excel（页面可正常操作）…");
+  await dcNextPaint();
+  const sheets = await dcParseExcelWorker(file, onProgress);
+  const sheetNames = Object.keys(sheets);
+  const rowCount = sheetNames.reduce((s,n)=>s+(Array.isArray(sheets[n])?sheets[n].length:0), 0);
+  const text = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets, sheetNames, rowCount });
+  if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
+  await dcNextPaint();
+  const gz = await gzipTextToBytes(text);
+  const bytes = gz || new TextEncoder().encode(text);
+  const blobMax = 20 * 1024 * 1024; /* EdgeOne Blob 单对象上限 25MB，按 20MB 预留 */
+  const total = Math.ceil(bytes.length / blobMax);
+  const blobKeys = [];
+  for(let i=0;i<total;i++){
+    const u = await dcRetry(()=>api("/api/blob/upload-url", {
+      method:"POST", body: JSON.stringify({ uploadId, warehouse: CURRENT_WAREHOUSE, module: key, index: i })
+    }), 2);
+    const r = await dcRetry(()=>fetch(u.url, {
+      method:"PUT", body: bytes.subarray(i*blobMax, Math.min(bytes.length, (i+1)*blobMax)),
+      headers:{ "Content-Type":"application/octet-stream" }
+    }), 2);
+    if(!r.ok) throw new Error(`直传云端暂存区失败 ${r.status}`);
+    blobKeys.push(u.key);
+    if(onProgress) onProgress(80 + Math.round((i+1)/total*8), `已直传云端暂存区 ${i+1}/${total}（${(bytes.length/1048576).toFixed(1)} MB）…`);
     await dcNextPaint();
   }
-  onProgress(72, "原文件已保存至暂存区，正在创建后台更新任务…");
-  await dcRetry(()=>api("/api/staging/commit", { method:"POST", body: JSON.stringify({
-    uploadId, warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, size: file.size, shas
-  })}), 2);
-  onProgress(76, "上传成功，云端正在后台解析并更新数据（大文件约需 1 分钟）…");
-  await dcNextPaint();
+  await dcRetry(()=>api("/api/blob/commit", {
+    method:"POST", body: JSON.stringify({
+      uploadId, warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name,
+      size: file.size, blobKeys, sheetNames, rowCount
+    })
+  }), 2);
+  if(onProgress) onProgress(90, "上传成功，云端后台正在提交并保存历史版本…");
   for(let i=0;i<120;i++){
-    await new Promise(r=>setTimeout(r, 2000));
+    await new Promise(r=>setTimeout(r, 1500));
     const st = await api(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}&module=${encodeURIComponent(key)}`, { timeout: 180000 });
     if(st.status === "done") return st;
     if(st.status === "error") throw new Error(st.error || "后台更新失败");
-    onProgress(Math.min(94, 76 + (i%6)*3), "云端后台解析 Excel 并保存历史版本…");
+    if(onProgress) onProgress(Math.min(96, 90 + (i%4)), "云端后台提交并保存历史版本…");
   }
   throw new Error("后台处理超时，请稍后刷新历史记录查看结果");
 }
@@ -3874,12 +3924,12 @@ async function dcUpload(key, file){
     "模块数据更新确认",
     `即将使用【${file.name}】更新【${wn}】的【${moduleName}】模块（仅更新该模块，不影响其他模块与历史数据），请确认是否继续？`,
     async ()=>{
-      const useStaging = file.size > 2 * 1024 * 1024;
-      dcStartProgress(`正在更新：${moduleName}`, useStaging ? `原文件直传云端暂存区（不解析 Excel）：${file.name}` : `准备解析 ${file.name}`);
+      const useDirect = file.size > 2 * 1024 * 1024;
+      dcStartProgress(`正在更新：${moduleName}`, useDirect ? `后台线程解析并直传暂存区：${file.name}` : `准备解析 ${file.name}`);
       try{
         let j;
-        if(useStaging){
-          j = await dcUploadStaging(key, file, setDcProgress);
+        if(useDirect){
+          j = await dcUploadDirect(key, file, setDcProgress);
         }else{
           const sheets = await dcParseExcel(file, setDcProgress);
           setDcProgress(60, "解析完成，正在上传并保存历史版本…");
