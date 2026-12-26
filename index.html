@@ -881,6 +881,89 @@ body.hub-measuring #hubView{visibility:hidden!important}
   .top,.hubView,.hubDetail,.mainTabs{padding-left:18px;padding-right:18px}
 }
 @media(max-width:600px){.bentoCard{grid-column:span 12!important}.bcVal{font-size:32px}.hdTitle{font-size:21px}.hdMetric span{font-size:30px}}
+/* ============ macOS 桌面风格：毛玻璃、窗口栏、分段控件 ============ */
+:root{
+  --mac-red:#FF5F57; --mac-yellow:#FEBC2E; --mac-green:#28C840;
+  --ink:#1D3B33; --ink2:#2E5A4B;
+  --paper:#EDECE7; --paper2:#E5E3DC; --sheet:rgba(255,255,255,.76);
+  --txt:#1D1D1F; --txt2:#6E6E73; --txt3:#9A9AA0;
+  --line:rgba(0,0,0,.07); --headBg:rgba(242,241,237,.92); --cellBg:rgba(255,255,255,.58);
+  --footBg:rgba(228,226,219,.92); --track:rgba(0,0,0,.06);
+  --green:#2FA35C; --amber:#D99B24; --red:#E05252;
+}
+body{
+  background:
+    radial-gradient(1200px 700px at 10% -12%,rgba(255,255,255,.92),transparent 62%),
+    radial-gradient(1000px 680px at 90% 6%,rgba(210,224,216,.50),transparent 60%),
+    linear-gradient(180deg,#EDECE7 0%,#F4F3EF 52%,#EAE8E2 100%)!important;
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Helvetica Neue",sans-serif!important;
+}
+.top{
+  position:sticky;top:0;z-index:60;margin:0!important;padding:13px 34px!important;
+  background:rgba(246,245,241,.78)!important;
+  backdrop-filter:saturate(180%) blur(24px);-webkit-backdrop-filter:saturate(180%) blur(24px);
+  border-bottom:1px solid rgba(0,0,0,.07)!important;align-items:center;
+}
+.top::before{
+  content:"";position:absolute;left:34px;top:50%;transform:translateY(-50%);width:54px;height:14px;
+  background:
+    radial-gradient(circle at 7px 7px,var(--mac-red) 0 5.5px,transparent 6px),
+    radial-gradient(circle at 25px 7px,var(--mac-yellow) 0 5.5px,transparent 6px),
+    radial-gradient(circle at 43px 7px,var(--mac-green) 0 5.5px,transparent 6px);
+}
+.top h1{padding-left:66px;font-size:16px!important;font-weight:600;letter-spacing:-.01em}
+.hubView,.hubDetail{padding-top:22px}
+.card,.kpi,.bentoCard,.sumItem,.quadItem,.histItem,.dcCard,.dcHistRow,.histChip{
+  background:var(--sheet)!important;border:1px solid rgba(0,0,0,.065)!important;
+  border-radius:14px!important;
+  backdrop-filter:saturate(160%) blur(18px);-webkit-backdrop-filter:saturate(160%) blur(18px);
+  box-shadow:0 1px 2px rgba(0,0,0,.035),0 8px 24px rgba(0,0,0,.035)!important;
+  transition:transform .26s cubic-bezier(.22,1,.36,1),box-shadow .26s ease,background .26s ease;
+}
+.card:hover,.bentoCard:hover,.kpi:hover,.sumItem.clickable:hover{
+  transform:translate3d(0,-2px,0);
+  box-shadow:0 2px 6px rgba(0,0,0,.06),0 14px 34px rgba(0,0,0,.085)!important;
+}
+.bentoCard{border-radius:16px!important}
+.bentoCard.primary{background:linear-gradient(145deg,#244E41,#18362E)!important;border-color:rgba(255,255,255,.14)!important;color:#F7F7F5}
+.bentoCard.primary .bcName,.bentoCard.primary .bcFoot{color:rgba(247,247,245,.70)}
+.kpi{border-left:3px solid var(--ink2)!important;background:rgba(255,255,255,.62)!important}
+.card h3 i{background:var(--ink)!important;border-radius:2px!important}
+.mainTabs,.seg,.abcTagBar{
+  background:rgba(0,0,0,.05)!important;border:0!important;
+  border-radius:10px!important;box-shadow:none!important;padding:4px!important;
+}
+.tabBtn,.seg button,.abcTag{
+  background:transparent!important;border:0!important;border-radius:7px!important;
+  color:var(--txt2)!important;box-shadow:none!important;font-weight:500;
+  transition:background .18s,color .18s,box-shadow .18s;
+}
+.tabBtn.on,.seg button.on,.abcTag.on,.whBtn.on{
+  background:#FFFFFF!important;color:var(--ink)!important;
+  box-shadow:0 1px 3px rgba(0,0,0,.10),0 0 0 1px rgba(0,0,0,.04)!important;transform:none!important;
+}
+.tabBtn:hover,.seg button:hover,.abcTag:hover{background:rgba(255,255,255,.55)!important;color:var(--txt)!important}
+.ghost,.importBtn,.hdBtn,.hdLink,.whBtn,.userBox button,input[type=date],
+.listHead input,.listHead select,.anaFilters select,.anaFilters input,.psFilters input,.psFilters select,.loginOverlay input{
+  background:rgba(255,255,255,.86)!important;border:1px solid rgba(0,0,0,.09)!important;
+  border-radius:8px!important;box-shadow:0 1px 1px rgba(0,0,0,.03)!important;color:var(--txt)!important;
+}
+.importBtn{color:var(--ink)!important;font-weight:600}
+.hdBar{border-bottom:1px solid rgba(0,0,0,.07)}
+.hdDrawer{background:rgba(255,255,255,.58)!important;border:1px solid rgba(0,0,0,.06)!important;
+  border-radius:12px!important;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+th,th:first-child{background:var(--headBg)!important;color:var(--txt2)!important;font-weight:600;
+  border-bottom:1px solid rgba(0,0,0,.08)!important}
+td,td:first-child,tbody tr{background:var(--cellBg)!important}
+td{border-color:rgba(0,0,0,.05)!important}
+tbody tr:hover td{background:rgba(0,0,0,.035)!important}
+tfoot td,tfoot td:first-child{background:var(--footBg)!important}
+.rk,.rk:hover,.eta,.histItem,.sumItem,.quadItem{background:rgba(255,255,255,.62)!important;border-color:rgba(0,0,0,.05)!important}
+.track,.mbBar,.rk .bar,.miniProg{background:rgba(0,0,0,.06)!important;border-color:transparent!important}
+.hubGhost{background:linear-gradient(145deg,#244E41,#18362E)!important;border-radius:16px!important;
+  border:1px solid rgba(255,255,255,.14)!important}
+@media(max-width:960px){.top{padding:12px 18px!important}.top::before{left:18px}.hubView,.hubDetail{padding-left:18px;padding-right:18px}}
+
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
@@ -1599,8 +1682,9 @@ async function api(path, options = {}){
   const timer = setTimeout(()=>ctrl.abort(), timeoutMs);
   let r;
   try{
-    r = await fetch(API_BASE + path, {
+    r = await fetch(bustCache(API_BASE + path), {
       credentials: "same-origin",
+      cache: "no-store",
       ...options,
       headers,
       signal: ctrl.signal
@@ -1869,21 +1953,43 @@ document.querySelectorAll(".whBtn").forEach(b=>b.addEventListener("click", ()=>{
   if(CURRENT_USER) reload();
 }));
 
-/* 在线版：同源 /api 为唯一数据服务 */
-async function load(){
-  const candidates = apiBases();
-  let lastErr;
-  for(const base of candidates){
+/* 在线版：同源 /api 为唯一数据服务；每次读取带时间戳并禁用缓存，避免部署后仍读旧快照 */
+const DATA_HEALTH = {};
+function bustCache(url){ return url + (url.includes("?") ? "&" : "?") + "_t=" + Date.now(); }
+async function fetchDataset(apiPath, fallbackFile){
+  for(const base of apiBases()){
     try{
-      const r = await fetch(base + "/api/dashboard?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials: "same-origin" });
-      const j = await r.json().catch(() => ({}));
-      if(r.ok && j.ok && j.data){ API_BASE = base; return j.data; }
-      lastErr = new Error(j.error || `请求失败 ${r.status}`);
-    }catch(e){ lastErr = e; }
+      const r = await fetch(bustCache(base + apiPath), { credentials:"same-origin", cache:"no-store" });
+      const j = await r.json().catch(()=>({}));
+      if(r.ok && j.ok && j.data){
+        API_BASE = base;
+        DATA_HEALTH[apiPath] = { source:j.source || "unknown", error:j.error || "", updatedAt:j.updatedAt || "", modules:j.modules || [] };
+        return j.data;
+      }
+      if(j.error) DATA_HEALTH[apiPath] = { source:"error", error:j.error };
+    }catch(e){ DATA_HEALTH[apiPath] = { source:"error", error:e.message || "网络异常" }; }
   }
-  const staticData = await staticJson("/data/seed.json");
-  if(staticData && staticData.updatedAt) return staticData;
-  throw lastErr || new Error("未找到可用的在线数据服务");
+  const staticData = fallbackFile ? await staticJson(fallbackFile) : null;
+  if(!DATA_HEALTH[apiPath]) DATA_HEALTH[apiPath] = { source:"fallback", error:"在线接口不可用，当前为内置快照" };
+  return staticData;
+}
+function renderDataHealth(){
+  const tip = $("#saveTip"); if(!tip) return;
+  const core = ["/api/dashboard","/api/shortage","/api/inventory-analysis","/api/supplier-stock","/api/store-analysis"];
+  const bad = Object.entries(DATA_HEALTH).filter(([k,v]) => v.error && core.some(p => k.startsWith(p)));
+  if(!bad.length){
+    if(tip.dataset.healthWarn){ delete tip.dataset.healthWarn; tip.removeAttribute("title"); applyAuthUI(); }
+    return;
+  }
+  const msg = bad.map(([k,v]) => `${k.replace("/api/","")}: ${v.error}`).join("；");
+  tip.innerHTML = `<span style="color:var(--red)">⚠ 在线数据读取异常：${msg.slice(0,160)}</span>`;
+  tip.title = msg;
+  tip.dataset.healthWarn = "1";
+}
+async function load(){
+  const data = await fetchDataset(`/api/dashboard?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/seed.json");
+  if(data && data.updatedAt) return data;
+  throw new Error("未找到可用的在线数据服务");
 }
 
 const SH_CATS = ["酒水","粮油","休食","日化","百货","散称食品"];
@@ -1899,52 +2005,22 @@ function shColor(name){
 const shPct = (a,b) => b>0 ? Math.round(a/b*1000)/10 : 0;
 
 async function loadShortage(){
-  const bases = apiBases();
-  for(const base of bases){
-    try{
-      const r = await fetch(base + "/api/shortage?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials:"same-origin" });
-      const j = await r.json().catch(()=>({}));
-      if(r.ok && j.ok && j.data) return j.data;
-    }catch(_){}
-  }
-  return await staticJson("/data/shortage.json") || window.SHORTAGE_DATA || null;
+  return await fetchDataset(`/api/shortage?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/shortage.json") || window.SHORTAGE_DATA || null;
 }
 async function loadInventory(){
-  const bases = apiBases();
-  for(const base of bases){
-    try{
-      const r = await fetch(base + "/api/inventory-analysis?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials:"same-origin" });
-      const j = await r.json().catch(()=>({}));
-      if(r.ok && j.ok && j.data) return j.data;
-    }catch(_){}
-  }
-  return await staticJson("/data/inventory-analysis.json") || window.INVENTORY_DATA || null;
+  return await fetchDataset(`/api/inventory-analysis?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/inventory-analysis.json") || window.INVENTORY_DATA || null;
 }
 async function loadSupplierStock(){
-  const bases = apiBases();
-  for(const base of bases){
-    try{
-      const r = await fetch(base + "/api/supplier-stock?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials:"same-origin" });
-      const j = await r.json().catch(()=>({}));
-      if(r.ok && j.ok && j.data) return j.data;
-    }catch(_){}
-  }
-  return await staticJson("/data/supplier-stock-plan.json") || window.SUPPLIER_STOCK_DATA || null;
+  return await fetchDataset(`/api/supplier-stock?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/supplier-stock-plan.json") || window.SUPPLIER_STOCK_DATA || null;
 }
 async function loadStoreAnalysis(){
-  try{ const j = await api("/api/store-analysis?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE)); return j && j.data; }catch(_){}
-  return await staticJson("/data/store-analysis.json");
+  return await fetchDataset(`/api/store-analysis?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/store-analysis.json");
 }
 async function loadDeliveryMargin(){
-  const bases = apiBases();
-  for(const base of bases){
-    try{
-      const r = await fetch(base + "/api/delivery-margin", { credentials:"same-origin" });
-      const j = await r.json().catch(()=>({}));
-      if(r.ok && j.ok && j.data) return j.data;
-    }catch(_){}
-  }
-  return await staticJson("/data/delivery-margin.json") || window.DELIVERY_MARGIN_DATA || null;
+  return await fetchDataset("/api/delivery-margin", "/data/delivery-margin.json") || window.DELIVERY_MARGIN_DATA || null;
+}
+async function loadHubSummary(){
+  return await fetchDataset(`/api/hub-summary?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "");
 }
 function shPie(el, items, total, label){
   const rows = (items||[]).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
@@ -2603,8 +2679,16 @@ async function reload(){
      避免一次性生成上千行隐藏 DOM，缩短首屏等待。tab 切换处理器会调用各自的 render。 */
   render();
   updateShortageTabLabel();
+  renderDataHealth();
   /* 首屏渲染完成后再后台加载大数据，加载完成后补弹当日更新提示（内容更完整） */
-  loadAllHeavy().finally(showUpdateOnce);
+  loadAllHeavy().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
+}
+/* 上传/恢复成功后立即重新拉取所有看板数据源（清空按需加载缓存） */
+async function refreshDashboard(onProgress){
+  for(const k of Object.keys(heavyPromises)) delete heavyPromises[k];
+  if(onProgress) onProgress("正在从云端同步最新看板数据…");
+  await reload();
+  if(onProgress) onProgress("看板数据已同步更新");
 }
 
 let t1;
@@ -2719,19 +2803,19 @@ function render(){
   /* ---- KPI ---- */
   const k = [
     {k:"时间进度", v:(timeP*100).toFixed(1), u:"%", c:"var(--amber)",
-     m:`第 ${passed} / ${total} 天 · 工作日 ${tp.done}/${tp.tot} · 余 ${total-passed} 天`, ic:"⏱"},
+     m:`第 ${passed} / ${total} 天 · 工作日 ${tp.done}/${tp.tot} · 余 ${total-passed} 天`},
     {k:"销售计划达成", v:(cumRate*100).toFixed(1), u:"%", c:st.c,
-     m:`追赶差 <span class="${gapPp>=0?'up':'down'}">${gapPp>=0?"+":""}${gapPp.toFixed(1)} pp</span>`, ic:"🎯"},
+     m:`追赶差 <span class="${gapPp>=0?'up':'down'}">${gapPp>=0?"+":""}${gapPp.toFixed(1)} pp</span>`},
     {k:"实际 / 计划", v:fmt0(sumAct), u:"万", c:"var(--green)",
-     m:`计划 ${fmt0(sumPlan)} 万 · 差口 ${fmt0(sumPlan-sumAct)} 万`, ic:"💰"},
+     m:`计划 ${fmt0(sumPlan)} 万 · 差口 ${fmt0(sumPlan-sumAct)} 万`},
     {k:"剩余日均需完成", v:fmt0(needPerDay), u:"万/天", c:"var(--blue)",
-     m:`余下 ${fmt0(restPlan)} 万 / ${restWork} 个工作日`, ic:"📈"},
+     m:`余下 ${fmt0(restPlan)} 万 / ${restWork} 个工作日`},
     {k:"全周期预测达成", v:(fcRate*100).toFixed(1), u:"%", c:fcRate>=1?"var(--green)":(gapPp>=0?"var(--amber)":"var(--red)"),
-     m:`未录实际日期按 0 计入，仅供节奏参考`, ic:"🔮"}
+     m:`未录实际日期按 0 计入，仅供节奏参考`}
   ];
   $("#kpis").innerHTML = k.map(x=>`
     <div class="kpi" style="--c:${x.c}">
-      <div class="k">${x.ic} ${x.k}</div>
+      <div class="k">${x.ic ? x.ic + " " : ""}${x.k}</div>
       <div class="v mono">${x.v}<em>${x.u}</em></div>
       <div class="m">${x.m}</div>
     </div>`).join("");
@@ -3666,16 +3750,6 @@ function hubRender(){
   const hd = $("#hdRate"); if(hd && d) hd.textContent = `${d.val}${d.unit}`;
 }
 let HUB_ORIGIN_CARD = null, HUB_ACTIVE_PANEL = "delivery", HUB_SUMMARY = null;
-async function loadHubSummary(){
-  for(const base of apiBases()){
-    try{
-      const r = await fetch(base + "/api/hub-summary?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials:"same-origin" });
-      const j = await r.json().catch(()=>({}));
-      if(r.ok && j.ok && j.data) return j.data;
-    }catch(_){}
-  }
-  return null;
-}
 function hubRestoreCharts(){
   const axis = $("#cardAxis"), daily = $("#cardDaily");
   if(axis && axis.parentNode && axis.parentNode.id === "hdMainSlot") $("#axisAnchor").after(axis);
@@ -4325,10 +4399,11 @@ async function dcUpload(key, file){
             ? await dcUploadChunked(body)
             : await api("/api/upload", { method:"POST", body: JSON.stringify(body) });
         }
-        setDcProgress(96, "上传完成，正在刷新模块状态…");
+        setDcProgress(96, "上传完成，正在刷新模块状态与看板数据…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true);
         if($("#dcHistoryPane").style.display !== "none") await dcLoadHistory();
+        await refreshDashboard(msg=>setDcProgress(98, msg));
         setDcProgress(100, j.message || "上传成功");
         await new Promise(r=>setTimeout(r, 350));
         alert(j.message || "上传成功");
@@ -4407,9 +4482,10 @@ $("#dcHistList").addEventListener("click", async e=>{
         const j = await api("/api/restore", { method:"POST", body: JSON.stringify({
           warehouse: CURRENT_WAREHOUSE, module: key, ts
         })});
-        setDcProgress(90, "恢复完成，正在刷新模块与历史记录…");
+        setDcProgress(90, "恢复完成，正在刷新模块与看板数据…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         await dcLoadModules(true); await dcLoadHistory();
+        await refreshDashboard(msg=>setDcProgress(96, msg));
         setDcProgress(100, j.message || "已恢复");
         await new Promise(r=>setTimeout(r, 300));
         alert(j.message || "已恢复");

@@ -55,8 +55,11 @@ function createMockGitHub() {
           return send(200, { sha: tsha, tree: entries.map(e => ({ ...e, type: "blob" })), truncated: false });
         }
         if (req.method === "POST" && p === "git/blobs") {
-          const id = sha(j.content);
-          blobs.set(id, j.content);
+          /* 模拟真实 GitHub：每个 blob 独立按 base64 解码后存储，再以规范 base64 返回；
+             可捕获跨 base64 字符边界切分导致的快照损坏 */
+          const canonical = Buffer.from(String(j.content || "").replace(/\s+/g, ""), "base64").toString("base64");
+          const id = sha(canonical);
+          blobs.set(id, canonical);
           return send(201, { sha: id });
         }
         if (req.method === "POST" && p === "git/trees") {
