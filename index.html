@@ -737,13 +737,157 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 .healthRules span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .healthRules i{width:7px;height:7px;border-radius:50%;flex:0 0 auto;display:inline-block}
 
+/* ============ Editorial Dashboard Hub — 最终视觉层（去 AI 后台模板感） ============ */
+:root{
+  --ink:#1C3B31; --ink2:#2F5C4C; --paper:#F4F1E9; --paper2:#E9E4D8; --sheet:#FAF8F2;
+  --txt:#1E2C26; --txt2:#5D6C63; --txt3:#8C988F;
+  --bg:var(--paper); --bg2:var(--paper2); --card:var(--sheet); --line:rgba(28,59,49,.10);
+  --surface:var(--sheet); --surface2:var(--paper2);
+  --headBg:#EFEBDF; --cellBg:#FAF8F2; --footBg:#E7E2D5; --track:#E7E2D5;
+  --cyan:var(--ink); --blue:#52705F; --purple:#7D907A;
+  --green:#2F7A57; --amber:#B3832C; --red:#B34B3E; --teal:var(--ink);
+  --glow:none;
+}
+html{scroll-behavior:auto}
+body{background:var(--paper)!important;padding:0 0 56px!important;font-family:"PingFang SC","Source Han Sans SC","Noto Sans CJK SC","Microsoft YaHei",-apple-system,sans-serif}
+body::before{display:none!important}
+.top{max-width:1440px;margin:0 auto;padding:26px 34px 18px;border-bottom:0!important;align-items:center}
+.top::after{display:none!important}
+h1{font-size:19px;letter-spacing:.02em;font-weight:650;background:none!important;-webkit-text-fill-color:var(--ink)!important}
+.top .sub{display:none}
+.clock{align-items:flex-end;gap:3px}
+.clock .d{font-size:15px;font-weight:600;color:var(--txt)!important}
+.clock .t{font-size:12px;color:var(--txt2)!important;letter-spacing:.06em}
+.clock .u{font-size:11px;color:var(--txt3)!important;margin-top:1px}
+.importBtn,.userBox button,.ghost,.seg,input[type=date],.tabBtn,.whBtn,
+.listHead input,.listHead select,.anaFilters select,.anaFilters input,.psFilters input,.psFilters select{
+  background:var(--sheet)!important;border:1px solid var(--line)!important;color:var(--txt2)!important;
+  box-shadow:none!important;border-radius:7px!important}
+.importBtn{color:var(--ink)!important;font-weight:600}
+.tabBtn.on,.seg button.on,.whBtn.on,.abcTag.on,.regionLinks a.on{
+  background:var(--ink)!important;color:#F6F3EB!important;border-color:var(--ink)!important;
+  box-shadow:none!important;transform:none!important;text-shadow:none!important}
+.tabBtn:hover,.seg button:hover,.ghost:hover,.importBtn:hover,.whBtn:hover,.abcTag:hover{color:var(--ink)!important;border-color:rgba(28,59,49,.28)!important;transform:none!important}
+.card,.kpi,.sumItem,.quadItem,.histItem,.dcCard,.dcHistRow{
+  border:0!important;box-shadow:none!important;border-radius:4px!important;
+  background:var(--sheet)!important;animation:none!important}
+.card::before{display:none!important}
+.card:hover,.kpi:hover{transform:none!important;box-shadow:none!important}
+.card h3{font-size:13px;font-weight:650;letter-spacing:0;color:var(--txt);margin-bottom:14px}
+.card h3 i{background:var(--ink)!important;box-shadow:none!important;border-radius:1px!important}
+.kpi{border-top:0!important;border-left:3px solid var(--ink2)!important;background:var(--paper2)!important}
+.kpi .v{font-size:32px;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.kpi:nth-child(n){--c:var(--ink);border-top-color:transparent!important;border-left-color:var(--ink2)!important}
+.mono,.kpi .v,.bcVal,.hdMetric span{font-variant-numeric:tabular-nums}
+.fill.act,.fill.plan,.fill.time{background:var(--ink2)!important;box-shadow:none!important}
+.fill.plan{background:#7C917C!important}
+.fill.time{background:#AE9C6E!important}
+.track,.mbBar,.rk .bar,.miniProg{background:var(--paper2)!important;border-color:transparent!important;box-shadow:none!important}
+.rk,.rk:hover,.eta,.histItem,.sumItem,.quadItem,.histChip{background:var(--paper2)!important;border-color:transparent!important;box-shadow:none!important}
+.rk.on{background:#DED8C8!important;box-shadow:none!important}
+th,th:first-child{background:var(--headBg)!important;color:var(--txt2)!important;font-weight:600;font-size:11.5px}
+td,td:first-child,tbody tr{background:var(--cellBg)!important}
+td{border-color:rgba(28,59,49,.08)!important}
+tbody tr:hover td{background:var(--paper2)!important}
+tfoot td,tfoot td:first-child{background:var(--footBg)!important}
+.dynamicFoot td{background:#E2DDCF!important;border-top:1px solid rgba(28,59,49,.24)!important;color:var(--ink)!important}
+.dynamicFoot td.footLabel{color:var(--ink)!important}
+.mainTabs{max-width:1440px;margin:0 auto 18px;padding:0 34px;background:none!important;border:0!important;box-shadow:none!important;gap:4px}
+.tabBtn{background:transparent!important;border-color:transparent!important;color:var(--txt3)!important;font-weight:500;padding:7px 14px!important;font-size:12px}
+.badgeA{background:rgba(47,122,87,.12)!important;color:var(--green)!important;border-color:transparent!important}
+.abcTagBar{background:var(--paper2)!important;border:0!important}
+.abcTag{background:var(--sheet)!important;border:1px solid var(--line)!important;color:var(--txt2)!important;box-shadow:none!important}
+.healthRules{background:var(--paper2)!important;border:0!important}
+.healthRules b{color:var(--ink)!important}
+#dataOverlay .box,.imModal .box,.loginOverlay .box{box-shadow:0 24px 60px rgba(28,59,49,.16)!important;border:0!important;background:var(--sheet)!important}
+#dataOverlay .dcCard::before{background:var(--ink2)!important}
+
+/* ---- L1 卡牌大厅 ---- */
+body.hub-mode .mainTabs,body.hub-mode .tabPanel,body.hub-mode #hubDetail{display:none!important}
+body.detail-mode .mainTabs{display:none!important}
+body:not(.hub-mode) #hubView{display:none!important}
+body:not(.detail-mode) #hubDetail{display:none!important}
+body.hub-measuring #hubView{visibility:hidden!important}
+.hubView{max-width:1440px;margin:0 auto;padding:6px 34px 40px}
+.hubGroup{margin-bottom:34px}
+.hubGroupTitle{font-size:12px;font-weight:650;letter-spacing:.14em;color:var(--txt3);margin:0 0 12px}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px}
+.bentoCard{
+  grid-column:span var(--span,4);display:flex;flex-direction:column;justify-content:space-between;
+  min-height:164px;padding:22px 24px 18px;text-align:left;cursor:pointer;font-family:inherit;
+  background:var(--sheet);border:0;border-radius:4px;color:var(--txt);
+  transition:transform .28s cubic-bezier(.22,1,.36,1),background .28s ease,box-shadow .28s ease;
+  will-change:transform}
+.bentoCard:hover{background:#FFFDF7;transform:translate3d(0,-3px,0);box-shadow:0 16px 34px rgba(28,59,49,.10)}
+.bentoCard:active{transform:scale(.99)}
+.bentoCard.primary{background:var(--ink);color:#F6F3EB}
+.bentoCard.primary:hover{background:#244A3D;color:#fff}
+.bentoCard.primary .bcName,.bentoCard.primary .bcFoot{color:rgba(246,243,235,.72)}
+.bcTop{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bcName{font-size:13px;font-weight:600;color:var(--txt2);letter-spacing:.02em}
+.bcStatus{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;white-space:nowrap}
+.bcStatus i{width:6px;height:6px;border-radius:50%;display:inline-block}
+.bcStatus.s-ok{color:var(--green)} .bcStatus.s-ok i{background:var(--green)}
+.bcStatus.s-warn{color:var(--amber)} .bcStatus.s-warn i{background:var(--amber)}
+.bcStatus.s-late{color:var(--red)} .bcStatus.s-late i{background:var(--red)}
+.bentoCard.primary .bcStatus.s-ok{color:#8FD2AC}
+.bentoCard.primary .bcStatus.s-warn{color:#E6C07A}
+.bentoCard.primary .bcStatus.s-late{color:#EBA396}
+.bcVal{font-size:38px;line-height:1.1;font-weight:650;letter-spacing:-.03em;margin:14px 0 12px}
+.bcUnit{font-size:15px;font-weight:500;margin-left:4px;opacity:.75}
+.bcFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--txt3)}
+.bcFoot time{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* ---- L2 单功能聚焦页 ---- */
+.hubDetail{max-width:1440px;margin:0 auto;padding:0 34px 48px}
+.hdBar{display:flex;align-items:center;gap:16px;padding:0 0 18px;border-bottom:1px solid var(--line)}
+.hdBack{border:0;background:none;color:var(--ink);font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:4px 0}
+.hdCrumb{font-size:12px;color:var(--txt3)}
+.hdCrumb b{color:var(--txt);font-weight:600}
+.hdActions{margin-left:auto;display:flex;gap:8px}
+.hdBtn{border:1px solid var(--line);background:var(--sheet);color:var(--txt2);font-family:inherit;font-size:12px;padding:7px 13px;border-radius:6px;cursor:pointer}
+.hdBtn:hover{color:var(--ink);border-color:rgba(28,59,49,.28)}
+.hdHead{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;padding:26px 0 20px}
+.hdTitle{font-size:26px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+.hdMetric{display:flex;align-items:baseline;gap:10px}
+.hdMetric span{font-size:40px;font-weight:650;color:var(--ink);line-height:1}
+.hdMetric small{font-size:12px;color:var(--txt3)}
+.hdCharts{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:stretch}
+.hdCharts .card{margin:0;padding:22px 24px}
+.hdCharts .card h3{font-size:13px}
+.hdCharts .card h3 small{display:block;margin-top:5px;font-size:10.5px;font-weight:400}
+.hdCharts #cardAxis .axisWrap{min-height:246px}
+.hdCharts #chartDaily{height:250px}
+.hdDrawer{margin-top:24px;background:var(--paper2);border-radius:4px;overflow:hidden}
+.hdDrawerToggle{width:100%;display:flex;align-items:center;justify-content:space-between;padding:14px 22px;
+  border:0;background:none;font-family:inherit;font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer}
+.hdDrawerToggle span{font-size:11px;color:var(--txt3);font-weight:500}
+.hdDrawerBody{display:none;padding:0 22px 18px;flex-wrap:wrap;gap:8px}
+.hdDrawer.open .hdDrawerBody{display:flex}
+.hdLink{border:1px solid var(--line);background:var(--sheet);color:var(--txt2);font-family:inherit;
+  font-size:12px;padding:8px 13px;border-radius:6px;cursor:pointer}
+.hdLink:hover{color:var(--ink);border-color:rgba(28,59,49,.28)}
+/* 共享元素放大/缩回过渡层 */
+.hubGhost{position:fixed;z-index:180;pointer-events:none;overflow:hidden;
+  display:flex;flex-direction:column;justify-content:space-between;padding:22px 24px 18px;background:var(--ink);
+  color:#F6F3EB;border-radius:4px;will-change:left,top,width,height,opacity}
+.hubGhost .bcName,.hubGhost .bcFoot{color:rgba(246,243,235,.72)}
+.hubGhost .bcVal{font-size:clamp(38px,5vw,72px)}
+
+@media(max-width:960px){
+  .bentoCard{grid-column:span 6!important;min-height:150px}
+  .bentoCard.primary{grid-column:span 12!important}
+  .hdCharts{grid-template-columns:1fr}
+  .top,.hubView,.hubDetail,.mainTabs{padding-left:18px;padding-right:18px}
+}
+@media(max-width:600px){.bentoCard{grid-column:span 12!important}.bcVal{font-size:32px}.hdTitle{font-size:21px}.hdMetric span{font-size:30px}}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
     transition-duration:.01ms!important;scroll-behavior:auto!important}
 }
 </style>
 </head>
-<body>
+<body class="hub-mode">
 
 <header class="top">
   <div>
@@ -766,7 +910,40 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
   </div>
 </header>
 
+<main class="hubView" id="hubView" aria-label="功能卡牌大厅"></main>
+
+<section class="hubDetail" id="hubDetail" aria-label="单功能聚焦页">
+  <div class="hdBar">
+    <button type="button" class="hdBack" id="hubBack">← 返回大厅</button>
+    <div class="hdCrumb">经营 / <b>配送计划</b></div>
+    <div class="hdActions">
+      <button type="button" class="hdBtn" id="hubFullBtn">完整明细</button>
+      <button type="button" class="hdBtn" id="hubDataBtn">数据上传与历史</button>
+    </div>
+  </div>
+  <div class="hdHead">
+    <div class="hdTitle">配送计划</div>
+    <div class="hdMetric"><span class="mono" id="hdRate">--</span><small>本月累计达成</small></div>
+  </div>
+  <div class="hdCharts">
+    <div id="hdMainSlot"></div>
+    <div id="hdSubSlot"></div>
+  </div>
+  <div class="hdDrawer" id="hdDrawer">
+    <button type="button" class="hdDrawerToggle" id="hdDrawerToggle">排名与明细 <span>展开</span></button>
+    <div class="hdDrawerBody" id="hdDrawerBody">
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:axisAnchor">时间进度与达成仪表</button>
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:rank">区域进度达成排名</button>
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:tbl">周期明细数据</button>
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:marginTbl">配送毛利率排名</button>
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:saViolation">违规自采清单</button>
+      <button type="button" class="hdLink" data-hub-target="panelDelivery:sumGrid">动态汇总</button>
+    </div>
+  </div>
+</section>
+
 <div class="mainTabs" id="mainTabs">
+  <button type="button" class="tabBtn" data-panel="hub">大厅</button>
   <button type="button" class="tabBtn on" data-panel="delivery">配送计划</button>
   <button type="button" class="tabBtn" data-panel="shortage">缺货预警</button>
   <button type="button" class="tabBtn" data-panel="shortagelist" id="shortageListTab">缺货清单</button>
@@ -777,6 +954,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 
 <div class="tabPanel on" id="panelDelivery">
 <div class="ctrl">
+  <button class="ghost" id="hubFullBack">← 返回聚焦页</button>
   <div class="seg" id="segRange">
     <button data-r="month" class="on">本月</button>
     <button data-r="quarter">本季度</button>
@@ -796,7 +974,8 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 
 <!-- 主区：时间轴 + 达成仪表 -->
 <section class="grid g-main">
-  <div class="card">
+  <span id="axisAnchor" hidden></span>
+  <div class="card" id="cardAxis">
     <h3><i></i>时间进度 vs 计划达成进度<small id="axisSub">--</small></h3>
     <div class="axisWrap" id="axis"></div>
     <div class="tlLegend">
@@ -835,13 +1014,14 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
 
 <!-- 每日图 + 排名 -->
 <section class="grid g-sub">
-  <div class="card">
-    <h3><i></i>每日计划 vs 实际与小计达成率<small>柱=金额　线=当日达成率　蓝虚线=日均实际</small></h3>
+  <span id="dailyAnchor" hidden></span>
+  <div class="card" id="cardDaily">
+    <h3><i></i>每日计划 vs 实际与小计达成率<small>柱=金额　线=当日达成率　虚线=日均实际</small></h3>
     <svg class="chart" id="chartDaily" viewBox="0 0 660 300" preserveAspectRatio="none"></svg>
     <div class="tlLegend">
       <span><i style="background:rgba(200,163,60,.75)"></i>日计划</span>
       <span><i style="background:rgba(79,157,105,.85)"></i>日实际</span>
-      <span><i style="background:#4f93a8"></i>日均实际</span>
+      <span><i style="background:#6E846F"></i>日均实际</span>
       <span><i style="background:#dfae4f"></i>当日达成率</span>
       <span><i style="background:rgba(201,106,90,.5)"></i>累计落后区间</span>
     </div>
@@ -1126,7 +1306,7 @@ tfoot td,tfoot td:first-child{position:static!important;bottom:auto!important;z-
     </div>
   </section>
 
-  <section class="shortGrid">
+  <section class="shortGrid" id="shExpiryAnchor">
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>临期商品预警</h3><div class="sub" id="shExpirySub">长保 ≤60天 / 短保 ≤45天</div></div>
@@ -2370,6 +2550,7 @@ function renderActivePanel(){
   else if(active === "inventory") invRender();
   else if(active === "supplier") renderSupplierStock();
   else renderMargin();
+  if(typeof hubRender === "function") hubRender();
 }
 function ensureHeavy(key, loader){
   if(!heavyPromises[key]) heavyPromises[key] = loader().then(d=>{
@@ -2399,13 +2580,15 @@ async function reload(){
   for(const k of Object.keys(heavyPromises)) delete heavyPromises[k];
   try{
     /* 首屏仅并行拉取配送计划 + 门店经营分析两个小数据源（约 200KB），尽快渲染 */
-    const [dash, storeA] = await Promise.all([
+    const [dash, storeA, hubSum] = await Promise.all([
       load().catch(e => ({ __err: e })),
-      loadStoreAnalysis().catch(() => null)
+      loadStoreAnalysis().catch(() => null),
+      loadHubSummary().catch(() => null)
     ]);
     if(dash && dash.__err) throw dash.__err;
     DATA = dash;
     if(storeA) SA = storeA;
+    if(hubSum) HUB_SUMMARY = hubSum;
     $("#offlineTip").style.display = "none";
   }catch(e){
     console.error("接口不可用，使用内置数据：", e);
@@ -2681,6 +2864,7 @@ function render(){
   renderSummary(p, done, rows);
   renderAnalysis();
   applySavedSorts();
+  if(typeof hubRender === "function") hubRender();
 }
 
 /* ---------- 门店 / 品类日计划与达成 ---------- */
@@ -3147,9 +3331,9 @@ function drawDaily(rows, idx){
   // 100% 参考线 + 今日线
   const ref = `<line x1="${L}" y1="${ry(1)}" x2="${W-R}" y2="${ry(1)}" stroke="rgba(224,181,81,.42)"
      stroke-dasharray="5 4"/><text class="cl" x="${W-R+6}" y="${ry(1)+3.5}" fill="#dfae4f">100%</text>`;
-  const avgRef = avgAct>0 ? `<line x1="${L}" y1="${y(avgAct)}" x2="${W-R}" y2="${y(avgAct)}" stroke="#4f93a8"
+  const avgRef = avgAct>0 ? `<line x1="${L}" y1="${y(avgAct)}" x2="${W-R}" y2="${y(avgAct)}" stroke="#6E846F"
      stroke-width="1.6" stroke-dasharray="7 4"><title>日均实际 ${fmt(avgAct)} 万（按有实际配送日计算）</title></line>
-     <text class="cl" x="${W-R-6}" y="${y(avgAct)-4}" text-anchor="end" fill="#4f93a8" style="font-size:9px">日均 ${fmt(avgAct)} 万</text>` : "";
+     <text class="cl" x="${W-R-6}" y="${y(avgAct)-4}" text-anchor="end" fill="#6E846F" style="font-size:9px">日均 ${fmt(avgAct)} 万</text>` : "";
   const tx = L+(idx+0.5)*bw;
   const today = `<line x1="${tx}" y1="${T-4}" x2="${tx}" y2="${T+ih}" stroke="#c96a5a" stroke-width="1.5"
      stroke-dasharray="3 3"/><text class="cl" x="${tx}" y="${T-8}" fill="#c96a5a" text-anchor="middle">今日</text>`;
@@ -3399,10 +3583,211 @@ window.addEventListener("resize", ()=>{
   document.querySelectorAll(".tbWrap").forEach(w=>{ if(w._refreshScrollHint) w._refreshScrollHint(); });
 });
 
+/* ================= L1 卡牌大厅 / L2 聚焦页 ================= */
+const HUB_GROUPS = [
+  {name:"经营", cards:[
+    {id:"delivery",  name:"配送计划达成", span:5, primary:true, target:"detail:delivery"},
+    {id:"store",     name:"门店经营",     span:3, target:"tab:delivery:anaKpis"},
+    {id:"category",  name:"品类结构",     span:4, target:"tab:delivery:saCat"}
+  ]},
+  {name:"预警", cards:[
+    {id:"shortage",  name:"缺货预警",     span:4, target:"tab:shortage"},
+    {id:"expiry",    name:"临期滞销",     span:4, target:"tab:shortage:shExpiryAnchor"},
+    {id:"violation", name:"违规自采",     span:4, target:"tab:delivery:saViolation"}
+  ]},
+  {name:"库存", cards:[
+    {id:"inventory", name:"库存结构",     span:5, target:"tab:inventory"},
+    {id:"awshortage",name:"还原后缺货率", span:3, target:"tab:awshortage"},
+    {id:"supplier",  name:"备货计划",     span:4, target:"tab:supplier"}
+  ]}
+];
+const hubShortTime = s => {
+  const m = String(s || "").match(/(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${m[1]}-${m[2]} ${m[3]}:${m[4]}` : "--";
+};
+function hubStatusTone(cls, label){ return `<span class="bcStatus ${cls}"><i></i>${label}</span>`; }
+function hubDeliveryMetric(){
+  const p = period(range, asOf);
+  const {rows, tp} = series(p);
+  const done = rows.filter(r=>r.d<=asOf);
+  const sumPlan = done.reduce((a,r)=>a+r.plan,0);
+  const sumAct  = done.reduce((a,r)=>a+r.act,0);
+  const rate = sumPlan>0 ? sumAct/sumPlan : 0;
+  return {val:(rate*100).toFixed(1), unit:"%", cap:"本月累计达成", gap:(rate-tp.p)*100, updated:DATA.updatedAt};
+}
+function hubMetrics(){
+  const sh = SHORTAGE && SHORTAGE.summary ? SHORTAGE.summary : {};
+  const inv = (INVENTORY && INVENTORY.summary) || (HUB_SUMMARY && HUB_SUMMARY.inventorySummary) || {};
+  const invUpdated = (INVENTORY && INVENTORY.updatedAt) || (HUB_SUMMARY && HUB_SUMMARY.inventoryUpdatedAt);
+  const supRows = SUPPLIER_STOCK && SUPPLIER_STOCK.rows ? SUPPLIER_STOCK.rows.length : (HUB_SUMMARY && HUB_SUMMARY.supplierRowCount);
+  const supUpdated = (SUPPLIER_STOCK && SUPPLIER_STOCK.updatedAt) || (HUB_SUMMARY && HUB_SUMMARY.supplierUpdatedAt);
+  const sa = SA && SA.summary ? SA.summary : {};
+  const d = hubDeliveryMetric();
+  const m = {
+    delivery:  {val:d.val, unit:d.unit, cap:d.cap, cls:d.gap>=-2?"s-ok":(d.gap>=-8?"s-warn":"s-late"),
+                label:d.gap>=-2?"正常":(d.gap>=-8?"预警":"滞后"), updated:d.updated},
+    store:     {val:sa.storeCount!=null?sa.storeCount:"--", unit:"家", cap:"门店覆盖",
+                cls:sa.violationCount>0?"s-warn":"s-ok", label:sa.violationCount>0?"预警":"正常", updated:SA&&SA.updatedAt},
+    category:  {val:inv.invAmount!=null?fmt2(inv.invAmount):"--", unit:"万", cap:"含税库存金额",
+                cls:"s-ok", label:"正常", updated:invUpdated},
+    shortage:  {val:sh.tongrenTotal!=null?sh.tongrenTotal:"--", unit:"项", cap:"铜仁缺货 SKU",
+                cls:sh.tongrenTotal>100?"s-warn":"s-ok", label:sh.tongrenTotal>100?"预警":"正常", updated:SHORTAGE&&SHORTAGE.updatedAt},
+    expiry:    {val:sh.expiryTotal!=null?sh.expiryTotal:"--", unit:"项", cap:"临期商品预警",
+                cls:sh.expiryLong>0?"s-warn":"s-ok", label:sh.expiryLong>0?"预警":"正常", updated:SHORTAGE&&SHORTAGE.updatedAt},
+    violation: {val:sa.violationCount!=null?sa.violationCount:"--", unit:"项", cap:"违规自采记录",
+                cls:sa.violationCount>0?"s-late":"s-ok", label:sa.violationCount>0?"滞后":"正常", updated:SA&&SA.updatedAt},
+    inventory: {val:inv.healthyRate!=null?inv.healthyRate:"--", unit:"%", cap:"库存健康占比",
+                cls:inv.healthyRate>=35?"s-ok":(inv.healthyRate>=25?"s-warn":"s-late"),
+                label:inv.healthyRate>=35?"正常":(inv.healthyRate>=25?"预警":"滞后"), updated:invUpdated},
+    awshortage:{val:SHORTAGE&&SHORTAGE.awShortage?SHORTAGE.awShortage.total:"--", unit:"项", cap:"还原后缺货",
+                cls:(SHORTAGE&&SHORTAGE.awShortage&&SHORTAGE.awShortage.total>80)?"s-warn":"s-ok",
+                label:(SHORTAGE&&SHORTAGE.awShortage&&SHORTAGE.awShortage.total>80)?"预警":"正常", updated:SHORTAGE&&SHORTAGE.updatedAt},
+    supplier:  {val:supRows!=null?supRows:"--", unit:"行", cap:"备货计划条目",
+                cls:"s-ok", label:"正常", updated:supUpdated}
+  };
+  return m;
+}
+function hubRender(){
+  const host = $("#hubView"); if(!host) return;
+  const m = hubMetrics();
+  host.innerHTML = HUB_GROUPS.map(g => `
+    <div class="hubGroup">
+      <div class="hubGroupTitle">${g.name}</div>
+      <div class="bento">${g.cards.map(c => {
+        const x = m[c.id] || {};
+        return `<button type="button" class="bentoCard${c.primary?" primary":""}" data-card="${c.id}" data-target="${c.target}" style="--span:${c.span}">
+          <div class="bcTop"><span class="bcName">${c.name}</span>${hubStatusTone(x.cls||"s-ok", x.label||"正常")}</div>
+          <div class="bcVal mono">${x.val!=null?x.val:"--"}<span class="bcUnit">${x.unit||""}</span></div>
+          <div class="bcFoot"><span>${x.cap||""}</span><time>${hubShortTime(x.updated)}</time></div>
+        </button>`;
+      }).join("")}</div>
+    </div>`).join("");
+  const d = m.delivery;
+  const hd = $("#hdRate"); if(hd && d) hd.textContent = `${d.val}${d.unit}`;
+}
+let HUB_ORIGIN_CARD = null, HUB_ACTIVE_PANEL = "delivery", HUB_SUMMARY = null;
+async function loadHubSummary(){
+  for(const base of apiBases()){
+    try{
+      const r = await fetch(base + "/api/hub-summary?warehouse=" + encodeURIComponent(CURRENT_WAREHOUSE), { credentials:"same-origin" });
+      const j = await r.json().catch(()=>({}));
+      if(r.ok && j.ok && j.data) return j.data;
+    }catch(_){}
+  }
+  return null;
+}
+function hubRestoreCharts(){
+  const axis = $("#cardAxis"), daily = $("#cardDaily");
+  if(axis && axis.parentNode && axis.parentNode.id === "hdMainSlot") $("#axisAnchor").after(axis);
+  if(daily && daily.parentNode && daily.parentNode.id === "hdSubSlot") $("#dailyAnchor").after(daily);
+}
+function hubMoveCharts(){
+  hubRestoreCharts();
+  $("#hdMainSlot").appendChild($("#cardAxis"));
+  $("#hdSubSlot").appendChild($("#cardDaily"));
+}
+function hubSetMode(mode){
+  document.body.classList.toggle("hub-mode", mode === "hub");
+  document.body.classList.toggle("detail-mode", mode === "detail");
+  document.body.classList.toggle("full-mode", mode === "full");
+  document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", mode === "full"));
+  document.querySelectorAll("#mainTabs .tabBtn").forEach(b=>
+    b.classList.toggle("on", mode === "full" && b.dataset.panel === HUB_ACTIVE_PANEL));
+  if(mode !== "detail") hubRestoreCharts();
+  scheduleFootRefresh();
+}
+function hubFlip(card, reverse, done){
+  const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
+  if(!card || reduce){ done && done(); return; }
+  let r = card.getBoundingClientRect();
+  if(reverse){
+    /* 大厅仍隐藏时先以不可见布局测量原卡位，保证缩回准确 */
+    document.body.classList.add("hub-mode","hub-measuring");
+    r = card.getBoundingClientRect();
+    document.body.classList.remove("hub-mode","hub-measuring");
+  }
+  if(!r.width || !r.height){ done && done(); return; }
+  const g = document.createElement("div");
+  g.className = "hubGhost";
+  g.innerHTML = card.innerHTML;
+  g.style.left = r.left+"px"; g.style.top = r.top+"px";
+  g.style.width = r.width+"px"; g.style.height = r.height+"px";
+  document.body.appendChild(g);
+  const small = {left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",opacity:.85};
+  const full  = {left:"0px",top:"0px",width:innerWidth+"px",height:innerHeight+"px",opacity:1};
+  const a = g.animate(reverse ? [full,small] : [small,full], {
+    duration: reverse ? 320 : 420, easing:"cubic-bezier(.22,1,.36,1)", fill:"forwards"
+  });
+  const finish = ()=>{ try{g.remove();}catch(_){} done && done(); };
+  a.onfinish = finish; a.oncancel = finish;
+}
+function hubEnterDetail(card){
+  HUB_ORIGIN_CARD = card;
+  hubFlip(card, false, ()=>{
+    hubMoveCharts();
+    hubSetMode("detail");
+    hubRender();
+    $("#hdDrawer").classList.remove("open");
+    $("#hdDrawerToggle").querySelector("span").textContent = "展开";
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    window.scrollTo(0,0);
+    const el = $("#hubDetail");
+    if(el && el.animate) el.animate([{opacity:0,transform:"translate3d(0,10px,0)"},{opacity:1,transform:"none"}],
+      {duration:260,easing:"ease-out"});
+  });
+}
+function hubBackToHall(){
+  const card = HUB_ORIGIN_CARD;
+  hubFlip(card, true, ()=>{
+    hubSetMode("hub");
+    hubRender();
+    window.scrollTo(0,0);
+  });
+}
+function hubOpenTab(panel, anchor, card){
+  const go = ()=>{
+    HUB_ACTIVE_PANEL = panel;
+    hubSetMode("full");
+    const b = document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`);
+    if(b) b.click();
+    if(anchor) setTimeout(()=>{ const el = document.getElementById(anchor); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }, 140);
+    else window.scrollTo(0,0);
+  };
+  if(card) hubFlip(card, false, go); else go();
+}
+$("#hubView").addEventListener("click", e=>{
+  const card = e.target.closest(".bentoCard"); if(!card) return;
+  const t = card.dataset.target || "";
+  if(t === "detail:delivery") hubEnterDetail(card);
+  else if(t.startsWith("tab:")){ const [,panel,anchor] = t.split(":"); hubOpenTab(panel, anchor || "", card); }
+});
+$("#hubBack").onclick = hubBackToHall;
+$("#hubFullBtn").onclick = ()=>hubOpenTab("delivery", "");
+$("#hubFullBack").onclick = ()=>{ HUB_ORIGIN_CARD = document.querySelector('.bentoCard[data-card="delivery"]'); hubBackToHall(); };
+$("#hubDataBtn").onclick = ()=>{ const b = $("#dataCenterBtn"); if(b) b.click(); };
+$("#hdDrawerToggle").onclick = ()=>{
+  const d = $("#hdDrawer"), open = d.classList.toggle("open");
+  $("#hdDrawerToggle").querySelector("span").textContent = open ? "收起" : "展开";
+};
+$("#hdDrawerBody").addEventListener("click", e=>{
+  const b = e.target.closest("[data-hub-target]"); if(!b) return;
+  const [panel, anchor] = b.dataset.hubTarget.split(":");
+  hubOpenTab(panel, anchor || "");
+});
+
 /* ================= 交互 ================= */
 $("#mainTabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-panel]"); if(!b) return;
   const panel = b.dataset.panel;
+  if(panel === "hub"){
+    const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier"};
+    const c = document.querySelector(`.bentoCard[data-card="${map[HUB_ACTIVE_PANEL]||"delivery"}"]`);
+    if(c) HUB_ORIGIN_CARD = c;
+    hubBackToHall(); return;
+  }
+  HUB_ACTIVE_PANEL = panel;
+  document.body.classList.remove("detail-mode");
   document.querySelectorAll("#mainTabs .tabBtn").forEach(x=>x.classList.toggle("on", x===b));
   document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", p.id === `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`));
   const need = (panel === "shortage" || panel === "shortagelist" || panel === "awshortage") ? "shortage"

@@ -1100,6 +1100,23 @@ export default async function onRequest(context) {
       const { marginData } = await import("./_margin.generated.js");
       return json({ ok: true, data: marginData }, 200, request);
     }
+    if (pathname === "/api/hub-summary") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const [{ inventoryData }, { supplierStockData }] = await Promise.all([
+        import("./_inventory.generated.js"),
+        import("./_supplier.generated.js")
+      ]);
+      const [inv, sup] = await Promise.all([
+        warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json")),
+        warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"))
+      ]);
+      return json({ ok: true, data: {
+        inventorySummary: inv.data && inv.data.summary ? inv.data.summary : null,
+        inventoryUpdatedAt: inv.data && inv.data.updatedAt ? inv.data.updatedAt : null,
+        supplierRowCount: sup.data && Array.isArray(sup.data.rows) ? sup.data.rows.length : null,
+        supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null
+      } }, 200, request);
+    }
     if (pathname === "/api/dashboard") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { data, meta } = await warehouseDataset(wh, "dashboard", requireData(seedData, "seed.json"));

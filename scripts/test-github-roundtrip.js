@@ -190,6 +190,10 @@ async function main() {
     assert(margin.data.category.length > 0 && margin.data.store.length > 0, "轻量毛利率摘要应可读取");
     console.log(`✓ /api/delivery-margin → 品类 ${margin.data.category.length} 行 / 门店 ${margin.data.store.length} 行`);
 
+    const hub = await call("/api/hub-summary", "GET", undefined, false);
+    assert(hub.data.inventorySummary && hub.data.supplierRowCount > 0, "卡牌大厅轻量摘要应可读取");
+    console.log(`✓ /api/hub-summary → 健康占比 ${hub.data.inventorySummary.healthyRate}% / 备货 ${hub.data.supplierRowCount} 行`);
+
     /* 只读账号 yjc：禁止导出、上传与恢复 */
     const viewerPayload = Buffer.from(JSON.stringify({
       username: "yjc", role: "viewer", displayName: "查看用户", exp: Date.now() + 3600000
