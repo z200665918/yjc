@@ -32,6 +32,10 @@ function stamp() {
   const d = new Date(Date.now() + 8 * 3600 * 1000), p = n => String(n).padStart(2, "0");
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
+/* 北京时间当日 YYYYMMDD，与上传版本号 ts 前缀一致 */
+function todayYmd() {
+  return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+}
 function toYmd(v) {
   if (v === undefined || v === null || v === "") return "";
   if (typeof v === "number" && Number.isFinite(v)) {
@@ -234,7 +238,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
   const snapshotCache = new Map();
 
   async function loadBundle(wh, keys, manifestOverride) {
-    const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "" };
+    const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "", today: todayYmd(), selection: {} };
     try {
       const manifest = manifestOverride || await ghGetFile(`${storePrefix}/${wh}/manifest.json`);
       if (manifest && manifest.modules) result.manifest = manifest;
@@ -243,6 +247,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       return result;
     }
     const list = keys || Object.keys(MODULE_OF).flatMap(k => MODULE_OF[k]);
+    const today = result.today;
     /* 单个模块快照损坏或读取失败时，自动沿历史版本回溯，避免整块看板退回内置数据 */
     await Promise.all([...new Set(list)].map(async key => {
       const state = result.manifest?.modules?.[key];
@@ -251,8 +256,13 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       for (const h of (Array.isArray(state?.history) ? state.history : []).slice().reverse()) {
         if (h && h.ts && !versions.includes(h.ts)) versions.push(h.ts);
       }
+      /* 源数据读取规则：当日有上传更新时优先读取当日最新版本（当日多版本取最新可读版本）；
+         无当日更新或当日快照损坏时沿用历史旧版本，绝不退回内置快照。 */
+      const todayVersions = versions.filter(ts => String(ts).slice(0, 8) === today);
+      const candidates = [...new Set([...todayVersions, ...versions])];
+      result.selection[key] = { today: todayVersions.length > 0, todayTs: todayVersions[0] || "", ts: candidates[0] || "", versions: candidates.length };
       let loaded = false;
-      for (const ts of versions) {
+      for (const ts of candidates) {
         const ck = `${wh}|${key}|${ts}`;
         let snap = snapshotCache.get(ck);
         if (!snap) {
@@ -297,7 +307,9 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       modules: Object.keys(bundle.modules),
       error: bundle.error || "",
       warning: (bundle.warnings || []).join("；"),
-      fallbacks: bundle.fallbacks || {}
+      fallbacks: bundle.fallbacks || {},
+      today: bundle.today || "",
+      selection: bundle.selection || {}
     };
   }
 

@@ -341,6 +341,41 @@ const badJson = await badResp.json();
 assert("未 4 对齐分片被拒绝", badResp.status === 400 && badJson.ok === false, JSON.stringify(badJson));
 assert("错误提示刷新页面重试", /刷新页面/.test(badJson.error || ""), badJson.error);
 
+/* ---------- 用例 18：源数据读取规则（当日最新优先，否则沿用旧数据）---------- */
+section("用例 18：当日更新优先 / 无当日沿用旧数据");
+store.clear();
+const today = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+const oldTs = "20261201_100000", todayTs1 = `${today}_090000`, todayTs2 = `${today}_150000`;
+const putSnap = (ts, tag) => store.set(`data/store/tongren/abc-analysis/${ts}.json`,
+  Buffer.from(JSON.stringify({ sheets: { S1: [["tag"], [tag]] }, rowCount: 2, tag, ts }, "utf8")));
+putSnap(oldTs, "old"); putSnap(todayTs1, "today1"); putSnap(todayTs2, "today2");
+const mfToday = { warehouse: "tongren", modules: { "abc-analysis": {
+  current: { ts: todayTs2 }, history: [{ ts: oldTs }, { ts: todayTs1 }, { ts: todayTs2 }]
+} } };
+const b18 = await api.warehouseData.loadBundle("tongren", ["abc-analysis"], mfToday);
+assert("当日多版本取当日最新", b18.modules["abc-analysis"] && b18.modules["abc-analysis"].tag === "today2", b18.modules["abc-analysis"] && b18.modules["abc-analysis"].tag);
+assert("selection 标记 today=true", b18.selection["abc-analysis"].today === true);
+assert("selection.todayTs 为当日最新", b18.selection["abc-analysis"].todayTs === todayTs2);
+
+const mfOld = { warehouse: "tongren", modules: { "abc-analysis": {
+  current: { ts: oldTs }, history: [{ ts: oldTs }]
+} } };
+const b18b = await api.warehouseData.loadBundle("tongren", ["abc-analysis"], mfOld);
+assert("无当日更新时沿用旧版本", b18b.modules["abc-analysis"] && b18b.modules["abc-analysis"].tag === "old", b18b.modules["abc-analysis"] && b18b.modules["abc-analysis"].tag);
+assert("selection 标记 today=false", b18b.selection["abc-analysis"].today === false);
+
+/* 用未缓存的模块键验证「当日最新快照损坏 → 回退当日上一版本」 */
+const modC = "dept-summary";
+const putSnapC = (ts, tag) => store.set(`data/store/tongren/${modC}/${ts}.json`,
+  Buffer.from(JSON.stringify({ sheets: { S1: [["tag"], [tag]] }, rowCount: 2, tag, ts }, "utf8")));
+putSnapC(oldTs, "old"); putSnapC(todayTs1, "today1"); /* todayTs2 故意缺失 */
+const mfC = { warehouse: "tongren", modules: { [modC]: {
+  current: { ts: todayTs2 }, history: [{ ts: oldTs }, { ts: todayTs1 }, { ts: todayTs2 }]
+} } };
+const b18c = await api.warehouseData.loadBundle("tongren", [modC], mfC);
+assert("当日最新损坏时回退当日上一版本", b18c.modules[modC] && b18c.modules[modC].tag === "today1", b18c.modules[modC] && b18c.modules[modC].tag);
+assert("回退版本仍属当日", b18c.selection[modC].today === true);
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
 

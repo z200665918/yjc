@@ -1309,6 +1309,7 @@ export default async function onRequest(context) {
           history: (state.history || []).length,
           sheets: snap && snap.sheets ? Object.keys(snap.sheets) : [],
           rowCount: snap && snap.rowCount,
+          selection: (mf.selection && mf.selection[key]) || null,
           ok: !!ts && !error && !!(snap && snap.sheets), error
         };
       }
