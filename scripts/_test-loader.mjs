@@ -12,10 +12,17 @@ fs.mkdirSync(tmpDir, { recursive: true });
 
 const mockSrc = `
 const S = globalThis.__TEST_STORE__;
+const dec = new TextDecoder("utf-8");
 const buf = v => Buffer.isBuffer(v) ? v : Buffer.from(typeof v === "string" ? v : JSON.stringify(v), "utf8");
 export function getStore() {
   return {
-    async get(key) { return S.has(key) ? S.get(key) : null; },
+    /* 复现 @edgeone/pages-blob 0.0.21：get() 默认 type="text"，二进制会经 UTF-8 解码而损坏 */
+    async get(key, opts) {
+      if (!S.has(key)) return null;
+      const b = buf(S.get(key));
+      if (opts && opts.type === "arrayBuffer") return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+      return dec.decode(b);
+    },
     async set(key, val) { S.set(key, buf(val)); },
     async put(key, val) { S.set(key, buf(val)); },
     async delete(key) { S.delete(key); },
@@ -32,7 +39,7 @@ let src = fs.readFileSync(path.join(CF, "[[default]].js"), "utf8")
   .replace(/import\(\s*["']@edgeone\/pages-blob["']\s*\)/g, `import(${JSON.stringify(pathToFileURL(mockPath).href)})`);
 // 动态 import 的 generated 文件：直接按真实路径重写
 src = src.replace(/await import\(\s*(["'])([^"']*_generated\.js)\1\s*\)/g, (_, q, f) => `await import(${JSON.stringify(pathToFileURL(path.join(CF, f)).href)})`);
-src += `\nexport { processBlobStaging, commitManifest, verifyCurrent, loadManifest, getDataStore, invalidateManifest, processStaging };\n`;
+src += `\nexport { processBlobStaging, commitManifest, verifyCurrent, loadManifest, getDataStore, invalidateManifest, processStaging, handleUpload, handleBlobCommit, ghGetFile, onRequest };\n`;
 
 const entryPath = path.join(tmpDir, "cf-entry.mjs");
 fs.writeFileSync(path.join(tmpDir, "_seed.generated.mock.mjs"), "export default new Proxy(function(){}, { get: () => undefined, apply: () => undefined });\n");

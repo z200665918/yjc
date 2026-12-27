@@ -151,7 +151,9 @@ async function getDataStore() {
   return DATA_STORE;
 }
 async function blobReadRaw(store, key, consistency = "strong") {
-  const obj = await store.get(key, { consistency });
+  /* @edgeone/pages-blob 的 get() 默认 type="text"：二进制 gzip 会被 UTF-8 解码成 U+FFFD 而永久损坏，
+     导致「incorrect header check」/「压缩快照解压失败」。所有读取统一按 arrayBuffer 取原始字节。 */
+  const obj = await store.get(key, { consistency, type: "arrayBuffer" });
   return blobPayloadToBuffer(obj);
 }
 /* 兼容各版本 @edgeone/pages-blob 的 get() 返回形态 */
@@ -278,11 +280,12 @@ function utf8Slice(buf, start, end) {
   while (end < buf.length && (buf[end] & 0xC0) === 0x80) end--;
   return buf.subarray(start, end).toString("utf8");
 }
-function buildSnapshotFiles(wh, key, ts, snapshot, manifest) {
+/* 提交统一由 commitManifest 负责写 manifest，此函数只产出快照分片，避免重复写 manifest 被拒绝 */
+function buildSnapshotFiles(wh, key, ts, snapshot) {
   const raw = JSON.stringify(snapshot);
   const buf = Buffer.from(raw, "utf8");
   const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
-  const files = [{ path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" }];
+  const files = [];
   if (buf.length <= SNAPSHOT_PART_BYTES) {
     files.unshift({ path: `${base}.json`, content: raw });
     return files;
@@ -724,6 +727,22 @@ async function handleUpload(request) {
       return json({ ok: false, error: "模块数据超过 32MB 上限，请精简后上传" }, 413, request);
     }
   }
+  /* 重构为 commitManifest 时遗漏了 filename/meta 声明，导致小文件直传必然抛「meta is not defined」 */
+  const filename = String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160);
+  const sheetsObj = sheets || {};
+  const meta = {
+    filename,
+    uploadedAt: stamp(),
+    uploadedBy: user.username,
+    commitSha: "",
+    sheetNames: directParts
+      ? (Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [])
+      : Object.keys(sheetsObj),
+    rowCount: directParts
+      ? (Number(body.rowCount) || 0)
+      : Object.values(sheetsObj).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
+  };
+  if (directParts) meta.gzipParts = chunkShas.length;
   const { result } = await commitManifest(wh, (mf) => {
     const state = mf.modules[key] || { current: null, history: [] };
     const history = Array.isArray(state.history) ? state.history : [];
@@ -1027,24 +1046,33 @@ async function processBlobStaging(meta) {
     store = await getBlobStore();
     const gzParts = [];
     for (const k of blobKeys) {
-      const obj = await store.get(k, { consistency: "strong" });
-      const buf = await blobPayloadToBuffer(obj);
+      const buf = await blobReadRaw(store, k, "strong");
       if (!buf || !buf.length) throw new Error("暂存文件不存在或已过期，请重新上传");
       gzParts.push(buf);
     }
     /* 按二进制边界切片后直接写入 EdgeOne Blob（同区域、强一致，无跨境 API） */
     const raw = Buffer.concat(gzParts);
     /* 落盘前校验：解码后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本。
-       meta.encoding 为 plain 时是浏览器降级上传的明文字节，不能再走 gunzip。 */
+       落盘统一写 gzip 字节（与 .p*.gz / _blobGzip 索引一致），明文直传场景需先重新压缩。 */
     let snapshotJson;
     let snapshotRaw = raw;
     try {
-      const probeText = meta.encoding === "plain"
-        ? raw.toString("utf8")
-        : zlib.gunzipSync(raw).toString("utf8");
-      snapshotJson = JSON.parse(probeText);
-      /* 明文分支：解码后的内容就是原始 JSON 文本，落盘必须用这份，不能写压缩字节 */
-      if (meta.encoding === "plain") snapshotRaw = Buffer.from(probeText, "utf8");
+      const decodeText = (text, recompress) => {
+        snapshotJson = JSON.parse(text);
+        snapshotRaw = recompress ? zlib.gzipSync(Buffer.from(text, "utf8")) : raw;
+      };
+      if (meta.encoding === "plain") {
+        decodeText(raw.toString("utf8"), true);
+      } else {
+        try {
+          decodeText(zlib.gunzipSync(raw).toString("utf8"), false);
+        } catch (gzErr) {
+          /* 兼容旧版前端/缓存页面：未声明 encoding 却直传明文 JSON 时按明文兜底；
+             若兜底仍非合法 JSON，则抛出原始 gzip 错误，避免掩盖真实损坏原因 */
+          try { decodeText(raw.toString("utf8"), true); }
+          catch (_) { throw gzErr; }
+        }
+      }
       /* 落盘前行数校验：与浏览器解析结果不一致就拒绝切换，避免坏数据成为当前版本 */
       const probeRows = Number(snapshotJson && snapshotJson.rowCount) || 0;
       if (meta.rowCount && probeRows !== Number(meta.rowCount)) {

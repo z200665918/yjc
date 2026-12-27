@@ -246,6 +246,62 @@ assert("损坏数据仍判失败", !!r11.error, r11.error);
 assert("失败后未产生当前版本", state().current === null, state().current);
 assert("锁已释放", !lockLeft());
 
+/* ---------- 用例 12：小文件直传真实入口 /api/upload（回归 meta is not defined）---------- */
+section("用例 12：小文件直传 /api/upload");
+store.clear();
+const smallReq = new Request("https://edgeone.local/api/upload", {
+  method: "POST",
+  body: JSON.stringify({
+    warehouse: "tongren", module: "abc-analysis", filename: "small.xlsx",
+    sheets: { S1: [["a", "b"], [1, 2]] }
+  })
+});
+const smallResp = await api.handleUpload(smallReq);
+const smallBody = await smallResp.json();
+assert("小文件直传返回 ok", smallResp.status === 200 && smallBody.ok === true, JSON.stringify(smallBody));
+assert("小文件直传返回 ts 与行数", !!smallBody.ts && smallBody.rowCount === 2, JSON.stringify(smallBody));
+assert("小文件直传切换当前版本", state("tongren", "abc-analysis").current.ts === smallBody.ts);
+const smallSnap = await api.ghGetFile(`data/store/tongren/abc-analysis/${smallBody.ts}.json`);
+assert("小文件快照可回读", smallSnap && !!smallSnap.sheets && smallSnap.rowCount === 2);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 13：大文件端到端（Blob 二进制回读 → 快照 gzip 回读）----------
+   回归 @edgeone/pages-blob get() 默认 type="text" 将 gzip 字节按 UTF-8 损坏导致 incorrect header check */
+section("用例 13：大文件二进制回读与快照消费");
+store.clear();
+const m13 = baseMeta({ module: "abc-analysis", rowCount: 3 });
+await putStaging(m13, snapshot(3, { tag: "binary" }), "gzip");
+const r13 = await runJob(m13);
+assert("gzip 暂存提交成功（无 incorrect header check）", r13.status === "done" && !!r13.ts, r13.error);
+const snap13 = await api.ghGetFile(`data/store/tongren/abc-analysis/${r13.ts}.json`);
+assert("大文件快照解压回读成功", snap13 && !!snap13.sheets && snap13.rowCount === 3, snap13 && snap13.error);
+assert("回读内容与上传一致", snap13 && snap13.tag === "binary", snap13 && snap13.tag);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 14：明文暂存落盘后应为 gzip，快照可正常解压 ---------- */
+section("用例 14：明文暂存落盘 gzip 归一化");
+store.clear();
+const m14 = baseMeta({ module: "abc-analysis", rowCount: 5 });
+await putStaging(m14, snapshot(5, { tag: "plain" }), "plain");
+const r14 = await runJob(m14);
+assert("明文暂存提交成功", r14.status === "done" && !!r14.ts, r14.error);
+const snap14 = await api.ghGetFile(`data/store/tongren/abc-analysis/${r14.ts}.json`);
+assert("明文暂存落盘为 gzip 且可解压", snap14 && !!snap14.sheets && snap14.tag === "plain");
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 15：旧版前端未声明 encoding 却上传明文（缓存页面兼容）---------- */
+section("用例 15：未声明 encoding 的明文兜底");
+store.clear();
+const m15 = baseMeta({ module: "abc-analysis", rowCount: 6 });
+const key15 = `data/staging/tongren/abc-analysis/${m15.uploadId}.p0.bin`;
+store.set(key15, Buffer.from(snapshot(6, { tag: "legacy" }), "utf8"));
+m15.blobKeys = [key15]; /* 故意不带 encoding，默认按 gzip 声明 */
+const r15 = await runJob(m15);
+assert("未声明 encoding 的明文仍能提交", r15.status === "done" && !!r15.ts, r15.error);
+const snap15 = await api.ghGetFile(`data/store/tongren/abc-analysis/${r15.ts}.json`);
+assert("兜底明文落盘后可正常解压", snap15 && !!snap15.sheets && snap15.tag === "legacy");
+assert("锁已释放", !lockLeft());
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
 
