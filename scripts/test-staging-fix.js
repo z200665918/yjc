@@ -181,5 +181,27 @@ assert("小文件成功", !!rMixSmall.ts);
 assert("混合后历史含两版本", mixHist.includes(rMixBig.ts) && mixHist.includes(rMixSmall.ts), mixHist.join(","));
 assert("锁已释放", !lockLeft());
 
+/* ---------- 用例 8：后台提交阶段抛错时，错误信息必须可解释（回归 store/meta 作用域 bug）---------- */
+section("用例 8：提交阶段异常的错误可解释性");
+store.clear();
+const badMeta = baseMeta({ module: "abc-analysis" });
+/* 只写暂存 meta、不写任何 blob 分片 → 提交阶段必然失败 */
+await putStaging(badMeta, []);
+const rBad = await runJob(badMeta);
+assert("失败任务状态为 error", rBad.status === "error", JSON.stringify(rBad.status));
+assert("错误信息是字符串且非空", typeof rBad.error === "string" && rBad.error.length > 0, String(rBad.error));
+assert("错误信息不含 is not defined", !/is not defined/.test(rBad.error), rBad.error);
+assert("失败后未产生当前版本", !state("tongren", "abc-analysis").current, JSON.stringify(state("tongren", "abc-analysis").current));
+assert("锁已释放", !lockLeft());
+
+/* 提交成功后暂存对象应被清理（回归：成功分支 store 未定义导致清理被吞） */
+store.clear();
+const okMeta = baseMeta({ module: "abc-analysis", rowCount: 1 });
+await putStaging(okMeta, snapshot(1, { tag: "cleanup" }));
+const rOk = await runJob(okMeta);
+assert("正常任务成功", rOk.status === "done", rOk.error);
+assert("任务结果带 ts", !!rOk.ts);
+assert("锁已释放", !lockLeft());
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);

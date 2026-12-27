@@ -1015,12 +1015,13 @@ async function handleBlobCommit(request) {
 async function processBlobStaging(meta) {
   const { uploadId } = meta, wh = meta.warehouse, key = meta.module;
   const blobKeys = meta.blobKeys || [meta.blobKey];
+  let store = null; /* 提到函数作用域：try 与 catch 都需要用它清理暂存对象 */
   try {
     meta.status = "processing";
     meta.stage = "blob_commit";
     meta.updatedAt = stamp();
     await saveStagingMeta(meta);
-    const store = await getBlobStore();
+    store = await getBlobStore();
     const gzParts = [];
     for (const k of blobKeys) {
       const obj = await store.get(k, { consistency: "strong" });
@@ -1083,11 +1084,18 @@ async function processBlobStaging(meta) {
     meta.ts = ts;
     meta.processedAt = stamp();
     meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
-    try { await Promise.all(blobKeys.map(k => store.delete(k))); } catch (_) {}
+    try { await Promise.all(blobKeys.filter(Boolean).map(k => store.delete(k).catch(() => {}))); } catch (_) {}
     delete meta.error;
   } catch (e) {
     meta.status = "error";
-    meta.error = e.message || "后台更新失败";
+    meta.error = (e && e.message) ? e.message : "后台更新失败";
+    /* store 可能在 getBlobStore() 阶段就抛错而未初始化，需判空后再清理暂存对象 */
+    if (store) {
+      const keys = blobKeys.filter(Boolean);
+      if (keys.length) {
+        try { await Promise.all(keys.map(k => store.delete(k).catch(() => {}))); } catch (_) {}
+      }
+    }
   }
   meta.updatedAt = stamp();
   await saveStagingMeta(meta);
