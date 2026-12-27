@@ -29,12 +29,14 @@ function baseMeta(over = {}) {
     uploadedBy: "yjccg", updatedAt: ""
   }, over);
 }
-async function putStaging(meta, json) {
-  const gz = gzip(json);
+async function putStaging(meta, json, encoding = "gzip") {
+  /* encoding=plain 复现无 CompressionStream 环境（微信内置浏览器/旧 WebView）的明文直传 */
+  const payload = encoding === "plain" ? Buffer.from(json, "utf8") : gzip(json);
   const k = `data/staging/${meta.warehouse}/${meta.module}/${meta.uploadId}.p0.bin`;
-  store.set(k, gz);
+  store.set(k, payload);
   meta.blobKeys = [k];
-  return gz;
+  meta.encoding = encoding;
+  return payload;
 }
 /* 模拟 handleStagingStatus 的推进入口：首次 queued → process；processing → 继续推进 */
 function runJob(meta) {
@@ -49,6 +51,15 @@ function state(wh, key) {
   return (mf && mf.modules && mf.modules[key]) || { current: null, history: [] };
 }
 function lockLeft(wh = "tongren") { return store.has(`data/store/${wh}/_lock.json`); }
+
+/* 被测代码在拼接完成提示时会读 MODULE_BY_KEY.get(key).name，测试需提供同名模块映射桩 */
+const MODULE_NAMES = {
+  "abc-analysis": "ABC分析", "store-summary": "门店商品汇总",
+  shortage: "缺货清单", "dept-summary": "部门汇总"
+};
+if (typeof api.setModuleMap === "function") {
+  api.setModuleMap(new Map(Object.entries(MODULE_NAMES).map(([k, v]) => [k, { name: v }])));
+}
 
 console.log("大文件链路修复回归测试（内存 Blob 模拟）\n");
 
@@ -92,7 +103,8 @@ store.set(`data/staging/tongren/abc-analysis/${m2b.uploadId}.p0.bin`, Buffer.fro
 m2b.blobKeys = [`data/staging/tongren/abc-analysis/${m2b.uploadId}.p0.bin`];
 const r2b = await runJob(m2b);
 assert("状态为 error", r2b.status === "error");
-assert("报错提示解压/解析失败", /解压|解析/.test(r2b.error || ""), r2b.error);
+assert("报错提示解码/解析失败", /解码|解压|解析/.test(r2b.error || ""), r2b.error);
+assert("坏数据报错能带出具体原因", /incorrect header|gzip/i.test(r2b.error || ""), r2b.error);
 assert("manifest 未生成", readManifest() === null);
 assert("锁已释放", !lockLeft());
 
@@ -203,5 +215,37 @@ assert("正常任务成功", rOk.status === "done", rOk.error);
 assert("任务结果带 ts", !!rOk.ts);
 assert("锁已释放", !lockLeft());
 
+
+/* ---------- 用例 9：明文直传（浏览器无 CompressionStream 降级）----------
+   回归本次生产 bug：「暂存文件解压/解析失败」。数据本身完好，只是未按 gzip 压缩。 */
+section("用例 9：明文直传（encoding=plain）");
+store.clear();
+const m9 = baseMeta({ module: "abc-analysis", rowCount: 4 });
+await putStaging(m9, snapshot(4), "plain");
+let r9;
+try { r9 = await runJob(m9); } catch (e) { r9 = { error: e.message }; }
+assert("明文暂存上传成功（不被误判为解压失败）", r9 && r9.ts && !r9.error, r9.error || r9.ts);
+assert("不得出现「解压/解析失败」", !/解压\/解析失败/.test(String(r9.error || "")), r9.error || "");
+const ts9 = (r9.result && r9.result.ts) || r9.ts;
+assert("明文：解码方式为 plain", r9.encoding === "plain", r9.encoding);
+assert("明文：后台返回成功且带版本号", !!ts9 && !r9.error, r9.error || ts9);
+assert("明文：行数正确入库", Number(r9.rowCount) === 4, r9.rowCount);
+assert("明文：暂存已清理", (m9.blobKeys || []).every(k => !store.has(k)), m9.blobKeys);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 11：真坏数据仍必须失败，不能因兜底而放行 ---------- */
+section("用例 11：真损坏数据仍被拒绝");
+store.clear();
+const m11 = baseMeta({ module: "abc-analysis" });
+const brokenKey = `data/staging/${m11.warehouse}/${m11.module}/${m11.uploadId}.p0.bin`;
+store.set(brokenKey, Buffer.from([0x1f, 0x8b, 0x08, 0x99, 0x00, 0x00, 0x00, 0x00])); /* gzip 头损坏 */
+m11.blobKeys = [brokenKey]; m11.encoding = "gzip";
+let r11;
+try { r11 = await runJob(m11); } catch (e) { r11 = { error: e.message }; }
+assert("损坏数据仍判失败", !!r11.error, r11.error);
+assert("失败后未产生当前版本", state().current === null, state().current);
+assert("锁已释放", !lockLeft());
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
+

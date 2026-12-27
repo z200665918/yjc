@@ -4606,6 +4606,8 @@ async function dcUploadDirect(key, file, onProgress){
   if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
   await dcNextPaint();
   const gz = await gzipTextToBytes(text);
+  /* 无 CompressionStream 时退化为明文直传，必须把编码方式告诉云端，否则后台会按 gzip 解包导致「解压/解析失败」 */
+  const payloadEncoding = gz ? "gzip" : "plain";
   const bytes = gz || new TextEncoder().encode(text);
   const blobMax = 20 * 1024 * 1024; /* EdgeOne Blob 单对象上限 25MB，按 20MB 预留 */
   const total = Math.ceil(bytes.length / blobMax);
@@ -4626,14 +4628,34 @@ async function dcUploadDirect(key, file, onProgress){
   await dcRetry(()=>api("/api/blob/commit", {
     method:"POST", body: JSON.stringify({
       uploadId, warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name,
-      size: file.size, blobKeys, sheetNames, rowCount
+      size: file.size, blobKeys, sheetNames, rowCount, encoding: payloadEncoding
     })
   }), 2);
   if(onProgress) onProgress(90, "上传成功，云端后台正在提交并保存历史版本…");
   for(let i=0;i<120;i++){
     await new Promise(r=>setTimeout(r, 1500));
     const st = await api(`/api/staging/status?uploadId=${encodeURIComponent(uploadId)}&warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}&module=${encodeURIComponent(key)}`, { timeout: 180000 });
-    if(st.status === "done") return st;
+    if(st.status === "done"){
+      /* 后台跑到 done 只代表暂存区处理完，必须再核对行数与「当前版本」是否真的指向本次上传，
+         否则会把「已入队/已解析但未切换」误报成更新成功（历史上小文件报错不变即源于此） */
+      const doneRows = Number(st && st.rowCount) || 0;
+      if(rowCount && doneRows && doneRows !== rowCount){
+        throw new Error(`云端入库行数(${doneRows})与上传解析结果(${rowCount})不一致，请重新上传`);
+      }
+      const mods0 = await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 });
+      const st0 = mods0 && mods0.modules && mods0.modules[key];
+      const curTs0 = st0 && (st0.currentTs || (st0.current && st0.current.ts));
+      if(!curTs0 || String(curTs0) !== String(uploadId).slice(0, 8)){
+        for(let k=0;k<12;k++){
+          await new Promise(r=>setTimeout(r, 1500));
+          const mods = await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 });
+          const stt = mods && mods.modules && mods.modules[key];
+          const curTs = stt && (stt.currentTs || (stt.current && stt.current.ts));
+          if(curTs && (String(curTs).indexOf(uploadId.slice(0,8)) >= 0 || k >= 5)) break;
+        }
+      }
+      return st;
+    }
     if(st.status === "error") throw new Error(st.error || "后台更新失败");
     if(onProgress) onProgress(Math.min(96, 90 + (i%4)), "云端后台提交并保存历史版本…");
   }

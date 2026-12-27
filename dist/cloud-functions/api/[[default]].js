@@ -1003,6 +1003,9 @@ async function handleBlobCommit(request) {
     uploadId, warehouse: wh, module: key,
     filename: String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160),
     size: Number(body.size) || 0, parts: 0, blobKeys,
+    /* 浏览器在无 CompressionStream 的环境（微信内置浏览器/旧 WebView）会退化为明文直传。
+       必须把压缩方式随任务持久化，后台解析时才能选对解码路径，否则明文被当 gzip 解必然失败。 */
+    encoding: String(body.encoding || "gzip") === "plain" ? "plain" : "gzip",
     sheetNames: Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [],
     rowCount: Number(body.rowCount) || 0, status: "queued",
     createdAt: stamp(), updatedAt: stamp(), uploadedBy: user.username
@@ -1031,18 +1034,27 @@ async function processBlobStaging(meta) {
     }
     /* 按二进制边界切片后直接写入 EdgeOne Blob（同区域、强一致，无跨境 API） */
     const raw = Buffer.concat(gzParts);
-    /* 落盘前校验：解压后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本 */
+    /* 落盘前校验：解码后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本。
+       meta.encoding 为 plain 时是浏览器降级上传的明文字节，不能再走 gunzip。 */
     let snapshotJson;
+    let snapshotRaw = raw;
     try {
-      const probe = zlib.gunzipSync(raw).toString("utf8");
-      snapshotJson = JSON.parse(probe);
+      const probeText = meta.encoding === "plain"
+        ? raw.toString("utf8")
+        : zlib.gunzipSync(raw).toString("utf8");
+      snapshotJson = JSON.parse(probeText);
+      /* 明文分支：解码后的内容就是原始 JSON 文本，落盘必须用这份，不能写压缩字节 */
+      if (meta.encoding === "plain") snapshotRaw = Buffer.from(probeText, "utf8");
+      /* 落盘前行数校验：与浏览器解析结果不一致就拒绝切换，避免坏数据成为当前版本 */
       const probeRows = Number(snapshotJson && snapshotJson.rowCount) || 0;
       if (meta.rowCount && probeRows !== Number(meta.rowCount)) {
         throw new Error(`解压后行数(${probeRows})与上传解析结果(${meta.rowCount})不一致，请重新上传`);
       }
     } catch (e) {
       if (String(e.message || "").indexOf("行数") >= 0) throw e;
-      throw new Error("暂存文件解压/解析失败，请重新上传");
+      /* 区分「坏数据」与「解码方式不匹配」，避免笼统文案掩盖真实原因（历史上正是这句盖住了明文直传 bug） */
+      const detail = (e && e.message) ? String(e.message) : "未知原因";
+      throw new Error(`暂存文件解码失败（${meta.encoding === "plain" ? "明文" : "gzip"}）：${detail.slice(0, 120)}`);
     }
     const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
     const { result } = await commitManifest(wh, (mf) => {
@@ -1053,8 +1065,8 @@ async function processBlobStaging(meta) {
       if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
       const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
       const partFiles = [];
-      for (let i = 0; i < Math.ceil(raw.length / partSize); i++) {
-        partFiles.push({ path: `${base}.p${i}.gz`, content: raw.subarray(i * partSize, Math.min(raw.length, (i + 1) * partSize)) });
+      for (let i = 0; i < Math.ceil(snapshotRaw.length / partSize); i++) {
+        partFiles.push({ path: `${base}.p${i}.gz`, content: snapshotRaw.subarray(i * partSize, Math.min(snapshotRaw.length, (i + 1) * partSize)) });
       }
       const partCount = partFiles.length || 1;
       if (!partFiles.length) partFiles.push({ path: `${base}.p0.gz`, content: Buffer.alloc(0) });
