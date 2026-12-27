@@ -230,7 +230,7 @@ function makeXlsx(rows, zipFiles) {
   return zipFiles(files);
 }
 
-export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/store", snapshotTtlMs = 60000 }) {
+export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/store", snapshotTtlMs = 15000 }) {
   const snapshotCache = new Map();
 
   async function loadBundle(wh, keys, manifestOverride) {
@@ -258,7 +258,8 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         if (!snap) {
           try {
             snap = await ghGetFile(`${storePrefix}/${wh}/${key}/${ts}.json`);
-            if (snap && snapshotCache.size < 120) {
+            /* 大快照常达数十 MB，内存缓存过大会触发云函数 OOM；仅短期缓存少量对象 */
+            if (snap && snapshotCache.size < 16) {
               snapshotCache.set(ck, snap);
               setTimeout(() => snapshotCache.delete(ck), snapshotTtlMs).unref?.();
             }

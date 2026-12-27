@@ -243,9 +243,18 @@ async function expandSnapshotParts(path, obj) {
   }));
   const raw = Buffer.concat(parts);
   if (isGzip) {
-    let text;
-    try { text = zlib.gunzipSync(raw).toString("utf8"); }
-    catch (e) { throw new Error("压缩快照解压失败，请重新上传该模块"); }
+    let text, lastErr;
+    /* 兼容三代快照格式：① 当前单条 gzip 按字节切片；② 早期 base64 文本切片；③ 早期每片独立 gzip */
+    const attempts = [
+      () => zlib.gunzipSync(raw).toString("utf8"),
+      () => zlib.gunzipSync(Buffer.from(parts.map(p => p.toString("utf8").replace(/\s+/g, "")).join(""), "base64")).toString("utf8"),
+      () => parts.map(p => zlib.gunzipSync(p, { finishFlush: zlib.constants.Z_SYNC_FLUSH }).toString("utf8")).join("")
+    ];
+    for (const attempt of attempts) {
+      try { text = attempt(); lastErr = null; break; }
+      catch (e) { lastErr = e; }
+    }
+    if (lastErr) throw new Error(`压缩快照解压失败（${path}，${String(lastErr.message || "").slice(0, 80)}），请重新上传该模块`);
     return parseJsonSafe(text, "压缩快照");
   }
   return parseJsonSafe(raw.toString("utf8"), "快照");
@@ -395,7 +404,13 @@ async function commitManifest(wh, mutate) {
     const payload = JSON.stringify(mf, null, 2) + "\n";
     for (const f of ctx.files || []) {
       if (f.path === manifestPath(wh)) throw new Error("提交内容中不得直接包含 manifest");
-      if (f.copyFrom) { const b = await blobReadRaw(store, f.copyFrom, "strong"); if (!b) throw new Error("历史快照分片缺失：" + f.copyFrom); f.content = b; delete f.copyFrom; }
+      /* buildDirectGzipFiles 复用已上传的 blob SHA；commitManifest 需先回读并落盘到快照路径 */
+      if (f.copyFrom || f.sha) {
+        const srcKey = f.copyFrom || `blobs/${f.sha}.bin`;
+        const b = await blobReadRaw(store, srcKey, "strong");
+        if (!b) throw new Error("快照分片缺失：" + srcKey);
+        f.content = b; delete f.copyFrom; delete f.sha;
+      }
     }
     await Promise.all((ctx.files || []).map(f => f.delete ? store.delete(f.path) : store.set(f.path, f.content)));
     await store.set(manifestPath(wh), payload);
@@ -451,8 +466,13 @@ async function warehouseDataset(wh, kind, base) {
     }
   } catch (e) {
     console.error("warehouse dataset derive failed:", wh, kind, e);
+    meta.error = [meta.error, `在线数据合成失败（${String(e.message || e).slice(0, 160)}）`].filter(Boolean).join("；");
   }
   meta.derived = !!derived;
+  if (!derived && bundle.hasUploads) {
+    const missing = keys.filter(k => !bundle.modules[k]);
+    meta.error = [meta.error, `上传模块尚未合成看板（缺少或无法读取：${missing.join("、") || "无"}${bundle.warnings && bundle.warnings.length ? "；" + bundle.warnings.join("；") : ""}）`].filter(Boolean).join("；");
+  }
   return { data: derived || base, meta };
 }
 function warehouseOf(request) {
@@ -668,6 +688,10 @@ async function handleUploadChunk(request) {
   const content = String(body.content || "").replace(/\s+/g, "");
   if (!content || !/^[A-Za-z0-9+/=]+$/.test(content)) {
     return json({ ok: false, error: "无效的分片内容" }, 400, request);
+  }
+  /* 未 4 对齐的 base64 分片单独解码会产生错位字节，拒绝入库并提示刷新页面，避免静默写坏快照 */
+  if (content.length % 4 !== 0) {
+    return json({ ok: false, error: "上传分片编码未对齐，请刷新页面后重新上传" }, 400, request);
   }
   if (Buffer.byteLength(content, "ascii") > CHUNK_MAX_BYTES) {
     return json({ ok: false, error: "分片超过 3MB 上限" }, 413, request);
@@ -934,7 +958,8 @@ async function processStaging(meta) {
         sheets, sheetNames, rowCount, filename: meta.filename, warehouse: wh, module: key
       }), "utf8");
       const gzB64 = zlib.gzipSync(raw, { level: 6 }).toString("base64");
-      meta.snapShas = await parallelMap(base64Chunks(gzB64, Math.round(1.6 * 1024 * 1024)), 3, createBlobFromBase64);
+      /* 分片长度须为 4 的倍数，否则各片单独 base64 解码会跨边界错位损坏快照 */
+      meta.snapShas = await parallelMap(base64Chunks(gzB64, Math.round(1.6 * 1024 * 1024 / 4) * 4), 3, createBlobFromBase64);
       meta.sheetNames = sheetNames;
       meta.rowCount = rowCount;
       meta.stage = "sheets_ready";
@@ -956,6 +981,7 @@ async function handleStagingChunk(request) {
   try { body = await request.json(); } catch (_) { return json({ ok: false, error: "暂存分片格式错误" }, 400, request); }
   const content = String(body.content || "").replace(/\s+/g, "");
   if (!content || !/^[A-Za-z0-9+/=]+$/.test(content)) return json({ ok: false, error: "无效的分片内容" }, 400, request);
+  if (content.length % 4 !== 0) return json({ ok: false, error: "分片编码未对齐，请刷新页面后重新上传" }, 400, request);
   if (Buffer.byteLength(content, "ascii") > STAGE_CHUNK_MAX) return json({ ok: false, error: "暂存分片超过 2MB 上限" }, 413, request);
   return json({ ok: true, sha: await createBlobFromBase64(content) }, 200, request);
 }
@@ -1262,6 +1288,31 @@ export default async function onRequest(context) {
     if (pathname === "/api/session") {
       const user = currentUser(request);
       return json({ ok: true, authRequired: AUTH_ENABLED, user }, 200, request);
+    }
+    /* 数据快照健康检查：逐模块回读当前版本，精确定位「上传成功但看板仍显示内置数据」的原因 */
+    if (pathname === "/api/diag") {
+      if (!requireUser(request)) return json({ ok: false, error: "请先登录" }, 401, request);
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      let mf; try { mf = await loadManifest(wh); } catch (e) { mf = blankManifest(wh); }
+      const mods = {};
+      for (const [key, state] of Object.entries(mf.modules || {})) {
+        const ts = state && state.current && state.current.ts;
+        let snap = null, error = "";
+        if (ts) {
+          try {
+            snap = await ghGetFile(snapshotPath(wh, key, ts));
+            if (!snap || !snap.sheets) error = "快照缺少 sheets";
+          } catch (e) { error = e.message || "快照读取失败"; }
+        }
+        mods[key] = {
+          ts, filename: state.current && state.current.filename,
+          history: (state.history || []).length,
+          sheets: snap && snap.sheets ? Object.keys(snap.sheets) : [],
+          rowCount: snap && snap.rowCount,
+          ok: !!ts && !error && !!(snap && snap.sheets), error
+        };
+      }
+      return json({ ok: true, warehouse: wh, manifestUpdatedAt: mf.updatedAt, modules: mods }, 200, request);
     }
     if (pathname === "/api/login" && method === "POST") {
       let body;

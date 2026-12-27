@@ -302,6 +302,45 @@ const snap15 = await api.ghGetFile(`data/store/tongren/abc-analysis/${r15.ts}.js
 assert("兜底明文落盘后可正常解压", snap15 && !!snap15.sheets && snap15.tag === "legacy");
 assert("锁已释放", !lockLeft());
 
+/* ---------- 用例 16：base64 分片对齐（回归上传成功但快照损坏导致看板退回内置数据）---------- */
+section("用例 16：base64 分片跨片对齐");
+store.clear();
+const bigRows = Array.from({ length: 400000 }, (_, i) => ["商品" + i, i, i * 2, "2026-12-27"]);
+const bigText = JSON.stringify({ sheets: { S1: bigRows }, sheetNames: ["S1"], rowCount: bigRows.length });
+const bigB64 = zlib.gzipSync(Buffer.from(bigText, "utf8")).toString("base64");
+const chunkSize = Math.round(1.6 * 1024 * 1024 / 4) * 4; /* 必须为 4 的倍数 */
+const shas16 = [];
+for (let i = 0; i < bigB64.length; i += chunkSize) {
+  const r = await api.handleUploadChunk(new Request("https://edgeone.local/api/upload/chunk", {
+    method: "POST", body: JSON.stringify({ content: bigB64.slice(i, i + chunkSize) })
+  }));
+  const j = await r.json();
+  assert(`分片 ${shas16.length} 创建成功`, r.status === 200 && !!j.sha, JSON.stringify(j));
+  shas16.push(j.sha);
+}
+assert("分片数 > 1（覆盖跨片边界）", shas16.length > 1, shas16.length);
+const up16Resp = await api.handleUpload(new Request("https://edgeone.local/api/upload", {
+  method: "POST", body: JSON.stringify({
+    warehouse: "tongren", module: "abc-analysis", filename: "big.xlsx",
+    chunks: shas16, gzip: true, gzipParts: true, sheetNames: ["S1"], rowCount: bigRows.length
+  })
+}));
+const up16 = await up16Resp.json();
+assert("分片直传返回 ok", up16Resp.status === 200 && up16.ok === true, JSON.stringify(up16));
+const snap16 = up16.ts ? await api.ghGetFile(`data/store/tongren/abc-analysis/${up16.ts}.json`) : null;
+assert("分片快照解压回读成功", snap16 && snap16.sheets && snap16.sheets.S1.length === bigRows.length, snap16 && snap16.error);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 17：未 4 对齐的 base64 分片必须拒绝，避免静默写坏快照 ---------- */
+section("用例 17：拒绝未对齐分片");
+store.clear();
+const badResp = await api.handleUploadChunk(new Request("https://edgeone.local/api/upload/chunk", {
+  method: "POST", body: JSON.stringify({ content: bigB64.slice(0, 1677722) })
+}));
+const badJson = await badResp.json();
+assert("未 4 对齐分片被拒绝", badResp.status === 400 && badJson.ok === false, JSON.stringify(badJson));
+assert("错误提示刷新页面重试", /刷新页面/.test(badJson.error || ""), badJson.error);
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
 

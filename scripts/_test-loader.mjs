@@ -39,7 +39,7 @@ let src = fs.readFileSync(path.join(CF, "[[default]].js"), "utf8")
   .replace(/import\(\s*["']@edgeone\/pages-blob["']\s*\)/g, `import(${JSON.stringify(pathToFileURL(mockPath).href)})`);
 // 动态 import 的 generated 文件：直接按真实路径重写
 src = src.replace(/await import\(\s*(["'])([^"']*_generated\.js)\1\s*\)/g, (_, q, f) => `await import(${JSON.stringify(pathToFileURL(path.join(CF, f)).href)})`);
-src += `\nexport { processBlobStaging, commitManifest, verifyCurrent, loadManifest, getDataStore, invalidateManifest, processStaging, handleUpload, handleBlobCommit, ghGetFile, onRequest };\n`;
+src += `\nexport { processBlobStaging, commitManifest, verifyCurrent, loadManifest, getDataStore, invalidateManifest, processStaging, handleUpload, handleBlobCommit, handleUploadChunk, ghGetFile, onRequest };\n`;
 
 const entryPath = path.join(tmpDir, "cf-entry.mjs");
 fs.writeFileSync(path.join(tmpDir, "_seed.generated.mock.mjs"), "export default new Proxy(function(){}, { get: () => undefined, apply: () => undefined });\n");

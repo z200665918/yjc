@@ -2226,13 +2226,15 @@ async function fetchDataset(apiPath, fallbackFile){
 function renderDataHealth(){
   const tip = $("#saveTip"); if(!tip) return;
   const core = ["/api/dashboard","/api/shortage","/api/inventory-analysis","/api/supplier-stock","/api/store-analysis"];
-  const bad = Object.entries(DATA_HEALTH).filter(([k,v]) => v.error && core.some(p => k.startsWith(p)));
+  /* 云端快照读取失败会写入 warning（非 error），也必须提示；否则页面静默退回内置快照 */
+  const bad = Object.entries(DATA_HEALTH).filter(([k,v]) => core.some(p => k.startsWith(p)) && (v.error || (v.source === "builtin" && v.warning)));
   if(!bad.length){
     if(tip.dataset.healthWarn){ delete tip.dataset.healthWarn; tip.removeAttribute("title"); applyAuthUI(); }
     return;
   }
-  const msg = bad.map(([k,v]) => `${k.replace("/api/","")}: ${v.error}`).join("；");
-  tip.innerHTML = `<span style="color:var(--red)">⚠ 在线数据读取异常：${msg.slice(0,160)}</span>`;
+  const msg = bad.map(([k,v]) => `${k.replace("/api/","")}: ${v.error || v.warning}`).join("；");
+  /* 必须转义：COS/Gateway 错误常含 <Error> XML，直接写 innerHTML 会把错误正文吞掉，只剩空冒号 */
+  tip.innerHTML = `<span style="color:var(--red)">⚠ 在线数据读取异常：${esc(msg.slice(0,160))}</span>`;
   tip.title = msg;
   tip.dataset.healthWarn = "1";
 }
@@ -4544,7 +4546,9 @@ async function dcUploadChunked(payload){
   await dcNextPaint();
   let b64 = await gzipTextToBase64(text), gzip = true;
   if(!b64){ b64 = bytesToBase64(new TextEncoder().encode(text)); gzip = false; }
-  const size = Math.round(1.6 * 1024 * 1024);
+  /* 必须为 4 的倍数：各分片单独 base64 解码后按二进制拼回，非 4 对齐会造成跨片错位损坏，
+     导致上传提示成功但快照解压失败、看板退回内置数据 */
+  const size = Math.round(1.6 * 1024 * 1024 / 4) * 4;
   const shas = [], total = Math.ceil(b64.length / size);
   for(let i=0;i<total;i++){
     const j = await dcRetry(()=>api("/api/upload/chunk", {
