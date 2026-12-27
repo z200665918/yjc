@@ -1132,7 +1132,10 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       awASkuTotal: awShortage.aSkuTotal, awAOverallRate: pct(awShortage.aTotal, awShortage.aSkuTotal)
     };
     const dayData = {
-      date, importedAt: stamp(), threshold: 1, summary,
+      /* 导入时间必须取本次实际使用的源文件上传时间；此前用 stamp() 每次请求都变成“现在”，
+         导致缺货页“最后导入”与数据日期对不上 */
+      date, importedAt: shStampList.length ? shStampList[shStampList.length - 1] : (bundle.updatedAt || stamp()),
+      threshold: 1, summary,
       tongren: { categories: trCategories, aList: trAList },
       guiyang: { categories: gyCategories, aList: gyAList },
       minDelivery: { total: minDeliveryList.length, list: minDeliveryList },

@@ -30,23 +30,23 @@
 | 账号 | 角色 | 权限 |
 | --- | --- | --- |
 | `yjccg` | 管理员 | 查看全部看板、导出报表、13 模块独立上传更新、历史倒查与恢复、切换仓库 |
-| `yjc` | 只读用户 | 查看全部看板、导出报表、查看历史版本记录、切换仓库 |
+| `yjc` | 只读用户 | 查看全部看板、查看历史版本记录、切换仓库（无上传、恢复与导出权限） |
 
 账号配置优先读取 `auth.json`，否则回退 `scripts/auth.default.json`，构建时生成 `_auth.generated.js` 供云函数校验。`AUTH_SECRET` 可选，未设置时由账号哈希派生，保证多实例冷启动会话一致。
 
 ## 从 GitHub 仓库到腾讯云 EdgeOne Pages 部署 SOP
 
-本看板为纯在线版：代码与内置基础数据托管在 GitHub，腾讯云 EdgeOne Pages 负责构建、托管前端与运行云函数，13 个源文件上传的历史数据则持久化在同一个 GitHub 仓库的 `data/store/` 目录。按下列步骤从零完成发布。
+本看板为纯在线版：代码与内置基础数据托管在 GitHub，腾讯云 EdgeOne Pages 负责构建、托管前端与运行云函数；13 个源文件上传后的历史数据持久化在 EdgeOne Blob（命名空间 `yjc_data_store`，与云函数同区域），**不写入 GitHub 仓库**。按下列步骤从零完成发布。
 
 ### 第 0 步：准备条件
 
 - 一个 GitHub 账号与仓库（本例默认 `z200665918/YJC`，可用 `GITHUB_REPO` 覆盖）。
 - 一个腾讯云账号（已开通 EdgeOne Pages，需实名认证）。
 - 本地 Node.js 18+（本目录自带 `node.exe`，无系统 Node 时可用 `./node.exe`）。
-- 一个具备该 GitHub 仓库 **Contents 读写权限** 的 Personal Access Token（PAT）：
+- **可选**：一个具备该 GitHub 仓库 **Contents 读写权限** 的 Personal Access Token（PAT）。仅当需要把旧版存在 GitHub 仓库 `data/store/` 的历史数据迁移进 Blob 时才需要；日常上传/读取完全不需要。
   1. GitHub → 右上角头像 → `Settings` → `Developer settings` → `Personal access tokens` → `Tokens (classic)`（或 Fine-grained tokens）。
   2. `Generate new token` → 勾选 `repo`（Classic）或为 Fine-grained token 授予该仓库 `Contents: Read and write`。
-  3. 生成后**立即复制保存**（只显示一次），后续填到 EdgeOne 的 `GITHUB_TOKEN`。
+  3. 生成后**立即复制保存**（只显示一次），需要迁移时填到 EdgeOne 的 `GITHUB_TOKEN`。
 
 ### 第 1 步：把项目代码上传到 GitHub 仓库
 
@@ -64,7 +64,7 @@ git push -u origin main
 注意：
 - `.gitignore` 已忽略 `auth.json`、`node_modules/`、`node.exe`、`*.xlsx`、`*.zip`，**不要**用 `git add -f` 把这些文件提交进仓库。
 - 账号配置由 `scripts/auth.default.json` 提供（构建时生成 `_auth.generated.js`）；如需改账号，在本地运行 `node scripts/create-auth.js --user yjccg --pass 新密码 --role admin` 更新根目录 `auth.json`，再执行 `npm run build:edgeone` 使其生效；`auth.json` 不入库。
-- 以后每次改完代码，执行 `git add . && git commit -m "说明" && git push` 即可触发 EdgeOne 自动重新部署；由于历史数据存于仓库 `data/store/`，**代码更新不会影响历史数据**。
+- 以后每次改完代码，执行 `git add . && git commit -m "说明" && git push` 即可触发 EdgeOne 自动重新部署；由于历史数据存于 EdgeOne Blob，**代码更新不会影响历史数据**。
 
 ### 第 2 步：在腾讯云 EdgeOne Pages 创建项目并绑定 GitHub
 
@@ -75,7 +75,7 @@ git push -u origin main
    - 构建命令：`npm run build:edgeone`
    - 输出目录：`./dist`
    - Node 版本：`20.18.0`
-4. `cloud-functions/api/[[default]].js` 会被自动识别并映射为 `/api/*` 路由，云函数超时在 `edgeone.json` 中设为 `60` 秒。
+4. `cloud-functions/api/[[default]].js` 会被自动识别并映射为 `/api/*` 路由，云函数超时在 `edgeone.json` 中设为 `120` 秒。
 
 ### 第 3 步：配置 EdgeOne 环境变量（关键）
 
@@ -123,26 +123,36 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 
 | 路径 | 说明 |
 | --- | --- |
-| `GET /api/health` | 健康检查（含 `storage: github \| unconfigured`） |
+| `GET /api/health` | 健康检查（`storage: "edgeone-blob"`、`blobRead: "ok"`） |
 | `GET /api/session` | 返回当前登录用户与 `authRequired` |
 | `POST /api/login` / `POST /api/logout` | 登录签发会话令牌 / 退出 |
-| `GET /api/modules` | 12 模块上传状态与历史数量（`warehouse`） |
+| `GET /api/diag` | 登录后逐模块回读当前快照，定位「上传成功但看板仍显示旧数据」 |
+| `GET /api/modules` | 13 模块上传状态与历史数量（`warehouse`） |
 | `GET /api/history` | 某模块历史版本列表（`warehouse`、`module`） |
 | `GET /api/snapshot` | 读取某历史版本内容（`warehouse`、`module`、`ts`） |
 | `POST /api/upload` | 管理员上传并更新单模块（自动保存历史） |
+| `POST /api/blob/upload-url` | 大文件链路：获取 Blob 预签名 PUT 地址 |
+| `POST /api/blob/commit` | 大文件链路：提交暂存对象，后台解析入库 |
+| `POST /api/staging/chunk` / `POST /api/staging/commit` | 兼容旧版：原文件分片暂存（Blob 存储） |
+| `GET /api/staging/status` | 查询上传任务进度（`uploadId`、`warehouse`、`module`） |
 | `POST /api/restore` | 管理员恢复某历史版本（生成新当前版本） |
+| `POST /api/migrate-from-github` | 管理员一次性迁移旧 GitHub `data/store/` 历史（需 `GITHUB_TOKEN`） |
 | `GET /api/dashboard` | 配送计划数据 |
 | `GET /api/store-analysis` | 门店经营分析 |
 | `GET /api/shortage` | 缺货与预警数据 |
 | `GET /api/inventory-analysis` | 库存结构分析 |
 | `GET /api/supplier-stock` | 供应商备货计划 |
-| `GET /api/export-supplier-stock` | 按筛选供应商导出 ZIP |
-| `GET /api/export-warning/expiry` | 临期商品预警 Excel |
-| `GET /api/export-warning/slow` | 滞销商品预警 Excel |
+| `GET /api/delivery-margin` | 配送毛利率排名（轻量摘要） |
+| `GET /api/hub-summary` | 大厅卡片摘要 |
+| `GET /api/export-supplier-stock` | 按筛选供应商导出 ZIP（管理员） |
+| `GET /api/export-warning/expiry` | 临期商品预警 Excel（管理员） |
+| `GET /api/export-warning/slow` | 滞销商品预警 Excel（管理员） |
+
+> 参数错误返回 `400`，资源不存在返回 `404`，权限不足返回 `403`，云端异常返回 `500`。
 
 ## 数据维护
 
-`看板数据.xlsx` / `缺货看板数据.xlsx` 为用户维护的权威数据源，构建与部署脚本不会修改或清空这两个工作簿。看板内置基础数据统一来自 `data/*.json`；日常数据更新通过页面「数据上传与历史」按 12 个模块独立上传完成，历史数据存于 GitHub 仓库，代码更新不影响历史数据。
+`看板数据.xlsx` / `缺货看板数据.xlsx` 为用户维护的权威数据源，构建与部署脚本不会修改或清空这两个工作簿。看板内置基础数据统一来自 `data/*.json`；日常数据更新通过页面「数据上传与历史」按 13 个模块独立上传完成，历史数据存于 EdgeOne Blob，代码更新不影响历史数据。
 
 ## GitHub Actions
 
@@ -153,7 +163,7 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 
 - `index.html` — 前端单页应用
 - `cloud-functions/api/[[default]].js` — EdgeOne Pages 在线唯一后端
-- `cloud-functions/api/_modules.generated.js` — 12 个独立上传模块与仓库目录
+- `cloud-functions/api/_modules.generated.js` — 13 个独立上传模块与仓库目录
 - `cloud-functions/api/_auth.generated.js` — 登录校验配置
 - `edgeone.json` — EdgeOne Pages 构建与云函数配置
 - `scripts/build-edgeone.js` — 构建 `dist/` 与预生成导出文件
@@ -165,4 +175,4 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 ## 安全
 
 - `auth.json` 含账号密码哈希，已加入 `.gitignore`；发布包不含明文凭据文件，改由 `scripts/auth.default.json` 生成 `_auth.generated.js`。
-- 上传与恢复接口需管理员会话令牌，只读账号返回 403；所有写操作以原子提交方式记录到 GitHub，可追溯提交人、时间与 SHA。
+- 上传与恢复接口需管理员会话令牌，只读账号返回 403；所有写操作经由 Blob 原子提交（manifest 锁 + 回读校验），可追溯上传人、时间与版本号。

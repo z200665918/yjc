@@ -76,6 +76,12 @@ function binary(buffer, contentType, filename, request) {
     }
   });
 }
+/* 业务错误带状态码：参数/资源不存在属于客户端错误，不应统一回 500 */
+function httpError(message, status = 400) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
 
 /* ---------- 登录与无状态会话（HMAC 签名令牌 + HttpOnly Cookie） ---------- */
 function hashPassword(salt, password) {
@@ -210,14 +216,6 @@ async function ghFetch(path, options = {}) {
   }
   throw new Error(`不支持的存储操作：${method} ${path}`);
 }
-/* 兼容旧版按 SHA 引用分片的快照：Blob 中路径即唯一标识 */
-async function ghTreeMap() {
-  const store = await getDataStore();
-  const list = await store.list();
-  const map = new Map();
-  for (const b of (list && list.blobs) || []) if (b && b.key) map.set(b.key, b.key);
-  return map;
-}
 function parseJsonSafe(text, label) {
   try { return JSON.parse(text); }
   catch (e) { throw new Error(`${label}内容不完整，请重试（${e.message}）`); }
@@ -328,12 +326,12 @@ function blankManifest(wh) {
 }
 function normalizeWarehouse(v) {
   const wh = String(v || "tongren").trim();
-  if (!VALID_WH.has(wh)) throw new Error("无效的仓库标识");
+  if (!VALID_WH.has(wh)) throw httpError("无效的仓库标识", 400);
   return wh;
 }
 function normalizeModule(v) {
   const key = String(v || "").trim();
-  if (!MODULE_BY_KEY.has(key)) throw new Error("未知的数据模块");
+  if (!MODULE_BY_KEY.has(key)) throw httpError("未知的数据模块", 400);
   return key;
 }
 const MANIFEST_REV_TTL_MS = 1500;
@@ -724,9 +722,9 @@ async function handleSnapshot(url, request) {
   const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
   const key = normalizeModule(url.searchParams.get("module"));
   const ts = String(url.searchParams.get("ts") || "").trim();
-  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw new Error("无效的历史版本标识");
+  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw httpError("无效的历史版本标识", 400);
   const snapshot = await ghGetFile(snapshotPath(wh, key, ts));
-  if (!snapshot) throw new Error("未找到该历史版本");
+  if (!snapshot) throw httpError("未找到该历史版本", 404);
   return json({ ok: true, warehouse: wh, module: key, ts, snapshot }, 200, request);
 }
 async function handleUploadChunk(request) {
@@ -859,12 +857,12 @@ async function handleRestore(request) {
   const wh = normalizeWarehouse(body.warehouse);
   const key = normalizeModule(body.module);
   const ts = String(body.ts || "").trim();
-  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw new Error("无效的历史版本标识");
+  if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw httpError("无效的历史版本标识", 400);
   const oldPath = snapshotPath(wh, key, ts);
   const idx = await ghGetRawJson(oldPath);
-  if (!idx) throw new Error("未找到该历史版本");
+  if (!idx) throw httpError("未找到该历史版本", 404);
   const snap0 = await ghGetFile(oldPath);
-  if (!snap0 || !snap0.sheets) throw new Error("该历史版本内容缺失（快照分片可能已清理），无法恢复");
+  if (!snap0 || !snap0.sheets) throw httpError("该历史版本内容缺失（快照分片可能已清理），无法恢复", 409);
   const { result } = await commitManifest(wh, (mf) => {
     const state = mf.modules[key] || { current: null, history: [] };
     const history = Array.isArray(state.history) ? state.history : [];
@@ -924,11 +922,6 @@ async function createBlobFromBase64(content) {
   if (!blob || !blob.sha) throw new Error("GitHub 分片保存失败");
   return blob.sha;
 }
-async function fetchBlobBuffer(sha) {
-  const blob = await ghFetch(`git/blobs/${sha}`);
-  if (!blob || !blob.content) throw new Error("GitHub 分片读取失败");
-  return Buffer.from(blob.content.replace(/\s+/g, ""), "base64");
-}
 async function parallelMap(items, limit, worker) {
   const out = new Array(items.length);
   const queue = items.map((item, i) => ({ item, i }));
@@ -942,7 +935,7 @@ function parseStagingParams(url, request, strict = true) {
   const uploadId = String(q.get("uploadId") || (request && request.body && request.body.uploadId) || "").trim();
   const wh = normalizeWarehouse(q.get("warehouse"));
   const key = normalizeModule(q.get("module"));
-  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) throw new Error("无效的上传任务标识");
+  if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) throw httpError("无效的上传任务标识", 400);
   return { uploadId, wh, key };
 }
 async function saveStagingMeta(meta, extraFiles = []) {
@@ -1030,21 +1023,25 @@ async function processStaging(meta) {
       meta.updatedAt = stamp();
       await saveStagingMeta(meta);
       await loadServerXlsx();
-      /* 1) 从 GitHub 暂存区读取原文件二进制分片并还原 Excel Buffer */
-      const map = await ghTreeMap();
-      const shas = [];
-      for (let i = 0; i < parts; i++) {
-        const sha = map.get(stagingPartPath(wh, key, uploadId, i));
-        if (!sha) throw new Error("暂存区原文件分片缺失，请重新上传");
-        shas.push(sha);
-      }
-      /* 各分片独立解码后再拼接二进制，避免 1MB 切片 base64 填充符导致 ZIP 损坏 */
-      const bufs = await parallelMap(shas, 3, fetchBlobBuffer);
+      /* 1) 直接按暂存区路径读取原文件二进制分片并还原 Excel Buffer。
+         旧实现先 ghTreeMap() 拿到的已是 Blob key（data/staging/...），再用它拼
+         git/blobs/<key> 去 blobs/ 目录找，必然「分片读取失败」；这里改为按 key 直读。 */
+      const store = await getDataStore();
+      const partPaths = Array.from({ length: parts }, (_, i) => stagingPartPath(wh, key, uploadId, i));
+      /* 各分片是被切开的同一个文件，按序拼接后仍是一份完整 ZIP */
+      const bufs = await parallelMap(partPaths, 3, async (p) => {
+        const buf = await blobReadRaw(store, p);
+        if (!buf || !buf.length) throw new Error("暂存区原文件分片缺失，请重新上传");
+        return buf;
+      });
       const fileBuf = Buffer.concat(bufs);
-      /* 2) 云端解析 Excel（浏览器完全不参与解析，避免假死） */
-      const sheets = workbookToSheets(fileBuf);
+      /* 2) 云端解析 Excel（浏览器完全不参与解析，避免假死）。
+         注意 workbookToSheets 是异步函数，漏写 await 会把 Promise 当表对象，
+         导致 sheetNames=[]、rowCount=0，并把空快照当成当前版本提交。 */
+      const sheets = await workbookToSheets(fileBuf);
       const sheetNames = Object.keys(sheets);
       const rowCount = sheetNames.reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
+      if (!rowCount) throw new Error("Excel 解析后未得到有效数据行，请确认文件内容完整");
       /* 3) 压缩为直存分片并暂存 blob SHA，供下一步轻量提交 */
       const raw = Buffer.from(JSON.stringify({
         sheets, sheetNames, rowCount, filename: meta.filename, warehouse: wh, module: key
@@ -1098,7 +1095,7 @@ async function handleStagingCommit(request) {
   const files = shas.map((sha, i) => ({ path: stagingPartPath(wh, key, uploadId, i), sha }));
   files.push({ path: stagingMetaPath(wh, key, uploadId), content: JSON.stringify(meta, null, 2) + "\n" });
   await ghCommit(files, `[dashboard] 暂存原文件 ${WAREHOUSES[wh]} ${MODULE_BY_KEY.get(key).name} ${uploadId}`);
-  return json({ ok: true, uploadId, status: "queued", parts: shas.length, message: "原文件已上传至 GitHub 暂存区，等待后台更新" }, 200, request);
+  return json({ ok: true, uploadId, status: "queued", parts: shas.length, message: "原文件已上传至云端暂存区，等待后台更新" }, 200, request);
 }
 /* ---------- EdgeOne Blob 直传暂存区：浏览器一次性 PUT 压缩数据，无分片、不过云函数请求体 ---------- */
 let BLOB_STORE = null;
@@ -1492,15 +1489,18 @@ export default async function onRequest(context) {
         warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json")),
         warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"))
       ]);
+      /* dataDate / sourceFiles 在 warehouseDataset 的 meta 里，取 inv.data / sup.data 同层取不到，
+         之前直接读 inv.dataDate 永远是 undefined，导致大厅卡片日期与来源文件为空 */
+      const invMeta = inv.meta || {}, supMeta = sup.meta || {};
       return json({ ok: true, data: {
         inventorySummary: inv.data && inv.data.summary ? inv.data.summary : null,
         inventoryUpdatedAt: inv.data && inv.data.updatedAt ? inv.data.updatedAt : null,
-        inventorySourceFiles: Array.isArray(inv.sourceFiles) ? inv.sourceFiles : [],
-        inventoryDataDate: inv.dataDate || "",
+        inventorySourceFiles: Array.isArray(invMeta.sourceFiles) ? invMeta.sourceFiles : [],
+        inventoryDataDate: invMeta.dataDate || "",
         supplierRowCount: sup.data && Array.isArray(sup.data.rows) ? sup.data.rows.length : null,
         supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null,
-        supplierSourceFiles: Array.isArray(sup.sourceFiles) ? sup.sourceFiles : [],
-        supplierDataDate: sup.dataDate || ""
+        supplierSourceFiles: Array.isArray(supMeta.sourceFiles) ? supMeta.sourceFiles : [],
+        supplierDataDate: supMeta.dataDate || ""
       } }, 200, request);
     }
     if (pathname === "/api/dashboard") {
@@ -1535,6 +1535,6 @@ export default async function onRequest(context) {
     return json({ ok: false, error: "Not Found" }, 404, request);
   } catch (e) {
     console.error("API error:", pathname, e);
-    return json({ ok: false, error: e.message || "云端接口异常" }, 500, request);
+    return json({ ok: false, error: e.message || "云端接口异常" }, e.status || 500, request);
   }
 }
