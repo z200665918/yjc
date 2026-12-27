@@ -436,6 +436,50 @@ async function verifyCurrent(wh, key, ts, timeoutMs) {
     await sleepMs(300);
   }
 }
+/* 快照落盘后回读校验：必须能解压出含 sheets 的 JSON，否则视为坏数据。
+   这是「上传提示成功但看板仍显示旧数据」的最后一道闸门——写坏的数据绝不能成为当前版本。 */
+async function verifySnapshotReadable(wh, key, ts, expectRowCount, opts = {}) {
+  let snap;
+  try { snap = await ghGetFile(snapshotPath(wh, key, ts)); }
+  catch (e) { return { ok: false, error: `快照回读失败：${String(e.message || e).slice(0, 120)}` }; }
+  if (!snap || !snap.sheets || typeof snap.sheets !== "object")
+    return { ok: false, error: "快照回读后缺少工作表数据" };
+  const names = Object.keys(snap.sheets);
+  if (!names.length) return { ok: false, error: "快照回读后工作表为空" };
+  const rows = names.reduce((s, n) => s + (Array.isArray(snap.sheets[n]) ? snap.sheets[n].length : 0), 0);
+  if (!rows) return { ok: false, error: "快照回读后没有任何数据行" };
+  const expect = Number(expectRowCount) || 0;
+  /* 快照自声明的行数必须与入库记录一致，否则说明落盘内容与元数据不是同一份数据 */
+  const declared = Number(snap.rowCount) || 0;
+  if (expect && declared && declared !== expect)
+    return { ok: false, error: `快照声明行数(${declared})与上传行数(${expect})不一致` };
+  /* 服务端自行解析的快照（行数由云端计算）可进一步核对实际行数；浏览器声明的快照不做此严格比对 */
+  if (opts.strictRows && expect && rows !== expect)
+    return { ok: false, error: `快照回读行数(${rows})与上传行数(${expect})不一致` };
+  return { ok: true, rowCount: expect || declared || rows, rows, sheetNames: names };
+}
+/* 回滚当前版本：把 manifest 的 current 恢复为上一版本，并清理本次写入的快照分片 */
+async function rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory) {
+  try {
+    await commitManifest(wh, (mf) => {
+      const state = mf.modules[key] || { current: null, history: [] };
+      state.current = prevCurrent || null;
+      state.history = Array.isArray(prevHistory) ? prevHistory : (state.history || []).filter(h => !h || h.ts !== ts);
+      mf.modules[key] = state;
+      return { files: [] };
+    });
+  } catch (_) {}
+  try {
+    const store = await getDataStore();
+    const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
+    const list = await store.list();
+    for (const b of (list && list.blobs) || []) {
+      const k = b && b.key;
+      if (!k) continue;
+      if (k === `${base}.json` || k.startsWith(`${base}.p`)) await store.delete(k).catch(() => {});
+    }
+  } catch (_) {}
+}
 
 /* 按仓库读取 data/store/<warehouse>/ 下的上传模块并合成看板数据；
    该仓库未上传所需模块时回退内置基础数据，保证页面始终可访问。 */
@@ -472,6 +516,11 @@ async function warehouseDataset(wh, kind, base) {
   if (!derived && bundle.hasUploads) {
     const missing = keys.filter(k => !bundle.modules[k]);
     meta.error = [meta.error, `上传模块尚未合成看板（缺少或无法读取：${missing.join("、") || "无"}${bundle.warnings && bundle.warnings.length ? "；" + bundle.warnings.join("；") : ""}）`].filter(Boolean).join("；");
+  }
+  /* 合成失败时也不能让页面显示过期时间戳：至少标注当前实际使用的基础文件与时间 */
+  if (derived) {
+    meta.updatedAt = derived.updatedAt || meta.updatedAt;
+    meta.dataDate = derived.asOf || derived.date || meta.dataDate;
   }
   return { data: derived || base, meta };
 }
@@ -767,9 +816,12 @@ async function handleUpload(request) {
       : Object.values(sheetsObj).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
   };
   if (directParts) meta.gzipParts = chunkShas.length;
+  let prevCurrent = null, prevHistory = null;
   const { result } = await commitManifest(wh, (mf) => {
     const state = mf.modules[key] || { current: null, history: [] };
     const history = Array.isArray(state.history) ? state.history : [];
+    prevCurrent = state.current || null;
+    prevHistory = history.slice();
     let ts = fileStamp();
     if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
     const meta2 = { ...meta, ts, commitSha: "" };
@@ -782,11 +834,20 @@ async function handleUpload(request) {
   });
   const { ts, meta2 } = result;
   const verified = await verifyCurrent(wh, key, ts, 3000);
-  if (!verified) throw new Error(`数据已写入 ${ts}，但回读校验超时，请刷新后再确认`);
+  if (!verified) {
+    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    throw new Error(`数据写入后当前版本切换未生效，已回滚到上一版本，请重试`);
+  }
+  /* 快照内容回读校验：写坏的数据绝不能留在当前版本，否则看板会静默退回内置旧数据 */
+  const readback = await verifySnapshotReadable(wh, key, ts, meta.rowCount, { strictRows: !directParts });
+  if (!readback.ok) {
+    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    throw new Error(`快照回读校验失败（${readback.error}），已回滚到上一版本，请重新上传`);
+  }
   return json({
     ok: true, verified: true, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name,
-    ts, filename, rowCount: meta.rowCount, commitSha: meta2.commitSha, uploadedAt: meta2.uploadedAt,
-    message: `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，共 ${meta.rowCount} 行，历史版本已自动保存`
+    ts, filename, rowCount: readback.rowCount, commitSha: meta2.commitSha, uploadedAt: meta2.uploadedAt,
+    message: `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，共 ${readback.rowCount} 行，历史版本已自动保存`
   }, 200, request);
 }
 
@@ -1140,11 +1201,14 @@ async function processBlobStaging(meta) {
     }
     }
     const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
+    let prevCurrent = null, prevHistory = null;
     const { result } = await commitManifest(wh, (mf) => {
       invalidateManifest(wh);
       let ts = fileStamp();
       const state = mf.modules[key] || { current: null, history: [] };
       const history = Array.isArray(state.history) ? state.history : [];
+      prevCurrent = state.current || null;
+      prevHistory = history.slice();
       if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
       const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
       const partFiles = [];
@@ -1173,12 +1237,22 @@ async function processBlobStaging(meta) {
     const ts = result.ts;
     /* 回读校验：确认 manifest 当前版本已切到本次 ts，否则不算成功 */
     const verified = await verifyCurrent(wh, key, ts, 4000);
-    if (!verified) throw new Error("数据已写入但当前版本切换未生效，请稍后刷新确认，勿重复上传");
+    if (!verified) {
+      await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+      throw new Error("数据写入后当前版本切换未生效，已回滚到上一版本，请重新上传");
+    }
+    /* 快照内容回读校验：分片字节错位等写入损坏必须在此拦截，否则看板会静默退回内置旧数据 */
+    const readback = await verifySnapshotReadable(wh, key, ts, meta.rowCount, { strictRows: meta.encoding === "raw-xlsx" });
+    if (!readback.ok) {
+      await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+      throw new Error(`快照回读校验失败（${readback.error}），已回滚到上一版本，请重新上传该模块`);
+    }
     meta.status = "done";
     delete meta.stage; delete meta.blobKeys; delete meta.blobKey;
     meta.ts = ts;
+    meta.rowCount = readback.rowCount;
     meta.processedAt = stamp();
-    meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
+    meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，共 ${readback.rowCount} 行，历史版本已自动保存`;
     try { await Promise.all(blobKeys.filter(Boolean).map(k => store.delete(k).catch(() => {}))); } catch (_) {}
     delete meta.error;
   } catch (e) {

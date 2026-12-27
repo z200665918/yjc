@@ -924,8 +924,8 @@ body{
 .clock .t{font-size:11.5px!important;margin:0!important;white-space:nowrap}
 .clock .u{font-size:11px!important;margin:0!important;white-space:nowrap}
 .hubView,.hubDetail{padding-top:16px}
-@media(max-width:1240px){.clock .u:last-child{display:none}}
-@media(max-width:1020px){.clock .u{display:none}.top{gap:8px}}
+@media(max-width:1240px){.clock .u:last-child:not(#cUpdated){display:none}}
+@media(max-width:1020px){.clock .u:not(#cUpdated){display:none}.top{gap:8px}}
 @media(max-width:820px){.top{flex-wrap:wrap;min-height:48px;padding:10px 18px!important}.top::before{left:18px}.top h1{padding-left:62px}.clock{flex-wrap:wrap;justify-content:flex-start!important;margin-left:0;width:100%}}
 .card,.kpi,.bentoCard,.sumItem,.quadItem,.histItem,.dcCard,.dcHistRow,.histChip{
   background:var(--sheet)!important;border:1px solid rgba(0,0,0,.065)!important;
@@ -1123,7 +1123,7 @@ tfoot td,tfoot td:first-child{background:#FAF7F0!important;font-weight:600}
 .hint .dot{background:var(--brand2);box-shadow:0 0 0 3px var(--brandSoft)}
 
 /* ---- 响应式 ---- */
-@media(max-width:1180px){.top .clock .u:not(#cWeek){display:none!important}}
+@media(max-width:1180px){.top .clock .u:not(#cWeek):not(#cUpdated){display:none!important}}
 @media(max-width:900px){
   body{padding:10px 12px 34px!important}
   .top{flex-wrap:wrap!important;border-radius:12px}
@@ -1202,16 +1202,660 @@ body.full-mode .backDock{
 body.full-mode .foot{padding-bottom:64px!important}
 @media(min-width:820px){ body.full-mode .foot{padding-bottom:24px!important} }
 
+/* ==== THEME V4 统一视觉系统 ==== */
+/* ==========================================================================
+   THEME V4 · 统一视觉系统（唯一权威主题层，置于全部历史主题之后）
+   设计基调：暖白纸面 + 单一品牌金 + 语义色分工（蓝=时间 / 金=计划 / 绿=实际 / 红=风险）
+   ========================================================================== */
+:root{
+  /* 画布与纸面 */
+  --paper:#F4F1E8; --paper2:#EAE5D8; --paper3:#F8F5EE;
+  --sheet:#FFFFFF; --sheet2:#FBF9F4; --surface:#FFFFFF; --surface2:#F6F3EA;
+  /* 文字层级 */
+  --ink:#22201A; --ink2:#4B4739; --txt:#22201A; --txt2:#6B6555; --txt3:#948D7C;
+  /* 描边 */
+  --line:rgba(40,36,24,.11); --line2:rgba(40,36,24,.055); --line3:rgba(40,36,24,.03);
+  /* 品牌 */
+  --brand:#8A6212; --brand2:#B4881F; --brand3:#6E4E0E; --brandSoft:rgba(138,98,18,.09); --brandTint:rgba(180,136,31,.15);
+  /* 语义色：图表与状态统一使用 */
+  --ok:#2F7D5C; --okSoft:rgba(47,125,92,.12);
+  --info:#3B72B4; --infoSoft:rgba(59,114,180,.12);
+  --warn:#C08A2E; --warnSoft:rgba(192,138,46,.14);
+  --danger:#B4462F; --dangerSoft:rgba(180,70,47,.12);
+  /* 兼容既有变量名 */
+  --cyan:var(--brand); --blue:#3B72B4; --purple:#6B5CA5; --teal:#1F7A78;
+  --green:#8A6212; --amber:#C08A2E; --red:#B4462F; --gold:#B4881F;
+  --glow:0 0 0 3px rgba(138,98,18,.16);
+  --track:rgba(40,36,24,.07);
+  --headBg:#F6F3EA; --cellBg:#FFFFFF; --footBg:#F2EEE3;
+  --shadow:0 1px 2px rgba(40,36,24,.045), 0 10px 26px -18px rgba(40,36,24,.32);
+  --shadowHi:0 2px 6px rgba(40,36,24,.07), 0 24px 48px -22px rgba(40,36,24,.40);
+  --r:14px; --r2:10px; --r3:8px;
+}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{
+  background:
+    radial-gradient(1200px 680px at 6% -12%, rgba(180,136,31,.10), transparent 60%),
+    radial-gradient(1000px 620px at 98% -8%, rgba(59,114,180,.065), transparent 62%),
+    linear-gradient(180deg, #F9F6EF 0%, #F4F1E8 46%, #EFEBE0 100%) !important;
+  background-attachment:fixed;
+  color:var(--txt);
+  font-size:13.5px;
+  line-height:1.55;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:hidden;
+}
+body::before{display:none !important}
+::selection{background:rgba(180,136,31,.22)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(40,36,24,.16);border-radius:8px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(40,36,24,.3);background-clip:content-box}
+.mono{font-variant-numeric:tabular-nums}
+input:focus,select:focus,button:focus-visible{outline:none !important;border-color:rgba(138,98,18,.5) !important;box-shadow:0 0 0 3px rgba(138,98,18,.13) !important}
+
+/* ---------------- 顶栏 ---------------- */
+.top{
+  position:sticky !important; top:0; z-index:60;
+  max-width:1560px !important; margin:0 auto 18px !important;
+  padding:12px 20px !important;
+  display:flex !important; align-items:center !important; justify-content:space-between !important;
+  gap:18px !important; flex-wrap:nowrap !important;
+  background:rgba(255,255,255,.80) !important;
+  backdrop-filter:saturate(180%) blur(18px); -webkit-backdrop-filter:saturate(180%) blur(18px);
+  border:1px solid var(--line) !important; border-radius:16px !important;
+  box-shadow:0 1px 2px rgba(40,36,24,.04), 0 10px 30px -22px rgba(40,36,24,.40) !important;
+}
+.top::before,.top::after{display:none !important}
+.top>div:first-child{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 0%}
+h1{
+  font-size:18px !important; font-weight:700; letter-spacing:-.01em; line-height:1.25;
+  background:none !important; -webkit-text-fill-color:var(--ink) !important; color:var(--ink) !important;
+  white-space:nowrap; display:flex; align-items:center; gap:9px;
+}
+h1::before{
+  content:""; width:11px; height:11px; border-radius:4px; flex:0 0 auto;
+  background:linear-gradient(135deg,var(--brand2),var(--brand));
+  box-shadow:0 0 0 3px var(--brandSoft);
+}
+.sub{
+  display:block !important; font-size:11.5px !important; color:var(--txt3) !important;
+  letter-spacing:.02em; padding-left:20px; max-width:100%; min-width:0;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.clock{
+  display:flex !important;flex-direction:column !important;align-items:flex-end !important;
+  justify-content:flex-start !important;gap:2px !important;text-align:right;
+  flex:0 0 auto;max-width:420px;
+}
+.clock .d{font-size:13px !important;font-weight:700;color:var(--ink) !important;letter-spacing:.01em}
+.clock .t{font-size:12px !important;color:var(--brand) !important;font-weight:600}
+.clock .u{font-size:11px !important;color:var(--txt3) !important}
+#cUpdated{
+  display:block !important;align-self:flex-end;margin:2px 0 0 !important;
+  font-size:11px !important;font-weight:600 !important;letter-spacing:.01em;
+  padding:3px 11px !important;border-radius:99px !important;white-space:nowrap !important;
+  background:rgba(47,125,92,.09) !important;border:1px solid rgba(47,125,92,.24) !important;
+  color:#2C6E52 !important;cursor:pointer !important;transition:background .18s,border-color .18s;
+}
+#cUpdated:hover{background:rgba(47,125,92,.16) !important;border-color:rgba(47,125,92,.4) !important}
+#cUpdated.warn{
+  background:var(--dangerSoft) !important;border-color:rgba(180,70,47,.32) !important;
+  color:var(--danger) !important;font-weight:650 !important;
+}
+#cUpdated.warn:hover{background:rgba(180,70,47,.14) !important}
+.topTools{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.whSwitch,.seg,.mainTabs,.abcTagBar{
+  background:rgba(40,36,24,.045) !important; border:0 !important; border-radius:11px !important;
+  padding:3px !important; box-shadow:none !important; gap:2px !important;
+}
+.whBtn,.tabBtn,.seg button,.abcTag{
+  background:transparent !important; border:0 !important; border-radius:9px !important;
+  color:var(--txt2) !important; box-shadow:none !important; font-weight:550;
+  font-family:inherit; transition:background .16s, color .16s, box-shadow .16s;
+}
+.whBtn.on,.tabBtn.on,.seg button.on,.abcTag.on{
+  background:#fff !important; color:var(--brand) !important; font-weight:650;
+  box-shadow:0 1px 2px rgba(40,36,24,.10), 0 0 0 1px rgba(40,36,24,.05) !important;
+}
+.whBtn:hover,.tabBtn:hover,.seg button:hover:not(.on),.abcTag:hover{background:rgba(255,255,255,.72) !important;color:var(--ink) !important}
+.whBtn{padding:6px 13px !important;font-size:12.5px}
+.importBtn{
+  background:linear-gradient(135deg,var(--brand),var(--brand2)) !important; color:#fff !important;
+  border:0 !important; border-radius:10px !important; font-weight:600; font-size:12.5px;
+  padding:8px 14px !important; box-shadow:0 6px 16px -8px rgba(138,98,18,.85) !important;
+  transition:transform .16s, box-shadow .16s;
+}
+.importBtn:hover{filter:brightness(1.06);transform:translateY(-1px);box-shadow:0 10px 22px -10px rgba(138,98,18,.95) !important}
+.userBox{
+  display:flex !important; align-items:center; justify-content:flex-end; gap:7px;
+  margin:0 !important; font-size:11.5px; color:var(--txt2);
+}
+.userBox button{
+  background:#fff !important; border:1px solid var(--line) !important; border-radius:8px !important;
+  color:var(--txt2) !important; padding:5px 10px !important; font-family:inherit; font-size:11.5px;
+  cursor:pointer; transition:border-color .16s,color .16s;
+}
+.userBox button:hover{color:var(--brand) !important;border-color:rgba(138,98,18,.35) !important}
+
+/* ---------------- 控件行 ---------------- */
+.ctrl{
+  display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+  margin-bottom:16px !important; padding:10px 14px !important;
+  background:rgba(255,255,255,.72) !important; border:1px solid var(--line) !important;
+  border-radius:14px !important; box-shadow:var(--shadow) !important;
+  backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+}
+.seg{padding:3px !important}
+.seg button{padding:6px 14px !important;font-size:12.5px}
+input[type=date],input[type=text],input[type=password],input[type=search],select,.listHead input,.listHead select,.anaFilters input,.anaFilters select,.psFilters input,.psFilters select{
+  background:#fff !important; border:1px solid var(--line) !important; border-radius:9px !important;
+  color:var(--txt) !important; box-shadow:0 1px 1px rgba(40,36,24,.03) !important;
+  font-family:inherit; font-size:12.5px; padding:7px 10px !important; height:34px;
+}
+.ghost{
+  background:#fff !important; border:1px solid var(--line) !important; border-radius:9px !important;
+  color:var(--txt2) !important; padding:7px 13px !important; font-family:inherit; font-size:12.5px;
+  cursor:pointer; transition:border-color .16s,color .16s,transform .16s; box-shadow:0 1px 1px rgba(40,36,24,.03) !important;
+}
+.ghost:hover{border-color:rgba(138,98,18,.4) !important;color:var(--brand) !important;transform:translateY(-1px)}
+.hint{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--txt2);flex:1 1 auto;min-width:0}
+.hint .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--okSoft) !important;flex:0 0 auto}
+.hint .sep{color:var(--line);margin:0 2px}
+.hint .okText{color:var(--ok);font-weight:600}
+.hint .warnText{color:var(--danger);font-weight:600}
+.hint .srcBtn{
+  margin-left:auto;background:var(--brandSoft) !important;border:1px solid rgba(138,98,18,.28) !important;
+  color:var(--brand) !important;border-radius:99px !important;padding:3px 11px !important;
+  font-size:11.5px !important;font-family:inherit;cursor:pointer;white-space:nowrap;
+}
+.hint .srcBtn:hover{background:rgba(138,98,18,.16) !important}
+/* 数据来源浮层 */
+.srcPanel{
+  position:fixed; right:26px; top:78px; z-index:320; width:min(460px,calc(100vw - 40px));
+  background:#fff; border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadowHi);
+  overflow:hidden; animation:spIn .18s ease-out;
+}
+@keyframes spIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.spHead{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line2);font-size:13px;font-weight:650;color:var(--ink)}
+.spHead b{cursor:pointer;color:var(--txt3);font-size:16px;line-height:1;padding:0 4px}
+.spHead b:hover{color:var(--danger)}
+.spList{max-height:52vh;overflow:auto;padding:6px 0}
+.spItem{padding:7px 14px;font-size:11.5px;color:var(--txt2);border-bottom:1px dashed var(--line2);font-variant-numeric:tabular-nums}
+.spItem:last-child{border-bottom:0}
+.spFoot{padding:9px 14px;font-size:11px;color:var(--txt3);background:var(--surface2);border-top:1px solid var(--line2)}
+
+/* ---------------- 页签 ---------------- */
+.mainTabs{
+  max-width:1560px !important; margin:0 auto 16px !important; gap:2px;
+  flex-wrap:nowrap !important; overflow-x:auto; scrollbar-width:none;
+  background:rgba(255,255,255,.7) !important; border:1px solid var(--line) !important;
+  box-shadow:var(--shadow) !important; padding:4px !important;
+}
+.mainTabs::-webkit-scrollbar{display:none}
+.tabBtn{padding:8px 15px !important;font-size:12.5px;white-space:nowrap;flex:0 0 auto}
+.tabPanel{display:none;max-width:1560px;margin:0 auto}
+.tabPanel.on{display:block}
+
+/* ---------------- 卡片 ---------------- */
+.card{
+  background:var(--sheet) !important; border:1px solid var(--line) !important;
+  border-radius:var(--r) !important; box-shadow:var(--shadow) !important;
+  padding:18px 20px !important; position:relative;
+}
+.card::before{display:none !important}
+.card h3{
+  display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
+  font-size:14px !important; font-weight:650 !important; letter-spacing:.01em !important;
+  color:var(--ink) !important; margin:0 0 14px !important; line-height:1.4;
+}
+.card h3 i{
+  width:3px !important; height:13px !important; border-radius:2px !important;
+  background:linear-gradient(180deg,var(--brand2),var(--brand)) !important;
+  box-shadow:none !important; flex:0 0 auto; transform:translateY(1px);
+}
+.card h3 small{
+  font-size:11.5px !important; color:var(--txt3) !important; font-weight:500;
+  margin-left:auto !important; text-align:right; max-width:62%;
+}
+.card:hover{box-shadow:var(--shadowHi) !important}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(178px,1fr));gap:14px !important;margin-bottom:16px !important}
+.kpi{
+  background:var(--sheet) !important; border:1px solid var(--line) !important;
+  border-radius:var(--r2) !important; box-shadow:var(--shadow) !important;
+  padding:14px 16px !important; position:relative; overflow:hidden;
+  border-left:3px solid var(--c,var(--brand)) !important; border-top:1px solid var(--line) !important;
+}
+.kpi::after{display:none !important}
+.kpi .k{font-size:11.5px !important;color:var(--txt3) !important;letter-spacing:.02em;font-weight:550}
+.kpi .v{font-size:27px !important;font-weight:750;letter-spacing:-.03em;margin:6px 0 4px !important;color:var(--ink) !important;line-height:1.15}
+.kpi .v em{font-size:12.5px !important;font-weight:550;color:var(--txt3) !important;margin-left:3px;font-style:normal}
+.kpi .m{font-size:11.5px !important;color:var(--txt2) !important;line-height:1.5}
+.kpi .m .up{color:var(--ok);font-weight:650}
+.kpi .m .down{color:var(--danger);font-weight:650}
+.kpi:hover{transform:translateY(-2px);box-shadow:var(--shadowHi) !important;transition:transform .18s,box-shadow .18s}
+.grid{gap:16px !important}
+.sectionBreak{
+  display:flex; align-items:center; gap:14px; margin:28px 0 16px !important;
+  font-size:12px; font-weight:700; letter-spacing:.14em; color:var(--txt3);
+}
+.sectionBreak::before,.sectionBreak::after{content:"";height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.sectionBreak::before{width:40px}
+.sectionBreak::after{flex:1;background:linear-gradient(90deg,var(--line),transparent)}
+
+/* ---------------- 表格 ---------------- */
+.tbWrap{
+  overflow:auto; border:1px solid var(--line2); border-radius:12px; background:var(--sheet);
+  max-height:none;
+}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:12.5px}
+th,th:first-child{
+  background:var(--headBg) !important; color:var(--txt2) !important; font-weight:650 !important;
+  font-size:11.5px !important; letter-spacing:.02em; padding:9px 12px !important;
+  border-bottom:1px solid var(--line) !important; position:sticky; top:0; z-index:2; white-space:nowrap;
+  text-align:left;
+}
+td,td:first-child,tbody tr{background:transparent !important}
+td{
+  border-color:var(--line2) !important; font-size:12.5px; padding:8px 12px !important;
+  color:var(--txt); border-bottom:1px solid var(--line2); vertical-align:middle;
+}
+td.mono{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr{border-bottom:1px solid var(--line2);transition:background .12s}
+tbody tr:nth-child(even) td{background:rgba(40,36,24,.016)}
+tbody tr:hover td{background:var(--brandSoft) !important}
+tbody tr.today td{background:var(--brandTint) !important;font-weight:600}
+tfoot td,tfoot td:first-child{
+  background:var(--footBg) !important; font-weight:700; color:var(--ink) !important;
+  border-top:1px solid var(--line) !important; position:sticky; bottom:0;
+}
+.pill{display:inline-block;padding:2px 9px;border-radius:99px;font-size:11px;font-weight:650;line-height:1.6}
+.badgeA,.badgeB,.badgeC{background:var(--brandSoft) !important;color:var(--brand) !important;border-radius:5px;padding:1px 6px;font-size:11px;font-weight:700}
+.miniProg{background:var(--track) !important;border:0 !important;border-radius:99px;height:6px}
+.miniProg i{background:linear-gradient(90deg,var(--brand2),var(--brand)) !important;border-radius:99px}
+.regionLinks{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.regionLinks a{
+  display:inline-flex;align-items:center;gap:5px;padding:5px 12px;border-radius:99px;
+  background:#fff;border:1px solid var(--line);color:var(--txt2);text-decoration:none;font-size:12px;
+  transition:all .16s;
+}
+.regionLinks a:hover{border-color:rgba(138,98,18,.4);color:var(--brand)}
+.regionLinks a.on{background:var(--brand) !important;color:#fff !important;border-color:transparent !important;font-weight:600}
+
+/* ---------------- 大厅（卡牌） ---------------- */
+.hubView{max-width:1560px;margin:0 auto;padding:0 0 40px}
+.hubGroup{margin-bottom:26px}
+.hubGroupTitle{
+  display:flex; align-items:center; gap:12px; font-size:11.5px !important; font-weight:700;
+  letter-spacing:.16em; color:var(--txt3) !important; margin:0 0 12px !important;
+}
+.hubGroupTitle::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.bento{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.bentoCard{
+  grid-column:span var(--span,4); position:relative; overflow:hidden;
+  display:flex !important; flex-direction:column; gap:8px;
+  padding:18px 20px 15px !important; text-align:left; font-family:inherit; cursor:pointer;
+  background:var(--sheet) !important; border:1px solid var(--line) !important;
+  border-radius:var(--r) !important; box-shadow:var(--shadow) !important;
+  transition:transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s, border-color .2s;
+}
+.bentoCard::before{
+  content:"" !important; position:absolute; left:0; top:0; bottom:0; width:3px;
+  background:linear-gradient(180deg,var(--brand2),rgba(180,136,31,0)) !important;
+}
+.bentoCard:hover{
+  transform:translateY(-3px); box-shadow:var(--shadowHi) !important;
+  border-color:rgba(138,98,18,.24) !important; background:#fff !important;
+}
+.bcTop{display:flex !important;align-items:center;justify-content:space-between;gap:10px}
+.bcName{font-size:13px !important;font-weight:650 !important;color:var(--txt) !important;letter-spacing:.01em}
+.bcVal{
+  font-size:31px !important; font-weight:750; letter-spacing:-.03em; color:var(--ink) !important;
+  line-height:1.12; margin-top:4px !important; display:flex; align-items:baseline; gap:2px;
+}
+.bcUnit{font-size:13px !important;font-weight:600;color:var(--txt3) !important;margin-left:4px}
+.bcFoot{
+  display:flex !important;align-items:center;justify-content:space-between;gap:8px;
+  font-size:11.5px !important;color:var(--txt3) !important;margin-top:auto !important;
+  padding-top:11px !important;border-top:1px solid var(--line2);
+}
+.bcSrc{
+  display:flex;align-items:center;gap:6px;font-size:10.5px;color:var(--txt3);
+  background:var(--surface2);border-radius:7px;padding:4px 9px;margin-top:2px;
+  max-width:100%;overflow:hidden;
+}
+.bcSrc i{font-style:normal;color:var(--brand);opacity:.75;font-size:11px}
+.bcSrc span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcFoot time{font-variant-numeric:tabular-nums;color:var(--txt2);font-weight:600}
+.bcStatus{
+  display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:650;
+  padding:3px 10px;border-radius:99px;white-space:nowrap;
+}
+.bcStatus i{width:6px;height:6px;border-radius:50%;background:currentColor;box-shadow:none !important}
+.bcStatus.s-ok{color:var(--ok);background:var(--okSoft)}
+.bcStatus.s-warn{color:#97660F;background:var(--warnSoft)}
+.bcStatus.s-late{color:var(--danger);background:var(--dangerSoft)}
+.bentoCard.primary{
+  background:linear-gradient(150deg,#FFFBF0 0%,#FAF1DC 58%,#F4E7C9 100%) !important;
+  border-color:rgba(138,98,18,.26) !important;
+  box-shadow:0 2px 8px rgba(120,83,16,.05), 0 20px 40px -24px rgba(120,83,16,.42) !important;
+}
+.bentoCard.primary::before{background:linear-gradient(180deg,var(--brand),rgba(138,98,18,0)) !important}
+.bentoCard.primary:hover{background:linear-gradient(150deg,#FFFDF7 0%,#FCF5E3 58%,#F7ECD2 100%) !important}
+.bentoCard.primary .bcName,.bentoCard.primary .bcFoot{color:var(--txt2) !important}
+.bentoCard.primary .bcVal{color:#6E4E0E !important}
+
+/* ---------------- 聚焦页 ---------------- */
+.hubDetail{max-width:1560px;margin:0 auto;padding:0 0 40px}
+.hdBar{
+  position:sticky !important; top:0; z-index:55;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+  margin:0 calc(-1 * min(26px,3vw)) 18px; padding:12px min(26px,3vw) !important;
+  background:rgba(249,247,241,.88) !important; backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line) !important;
+}
+.hdBack{
+  display:inline-flex !important;align-items:center;gap:7px;padding:7px 13px !important;
+  border:1px solid var(--line) !important;border-radius:10px;background:#fff !important;
+  color:var(--brand) !important;font-size:12.5px !important;font-weight:600;cursor:pointer;
+  transition:all .16s;
+}
+.hdBack:hover{border-color:rgba(138,98,18,.4) !important;transform:translateX(-2px);box-shadow:var(--shadow)}
+.hdCrumb{font-size:12px;color:var(--txt3);flex:1 1 auto}
+.hdCrumb b{color:var(--txt);font-weight:650}
+.hdActions{display:flex;gap:8px}
+.hdBtn{
+  background:#fff !important;border:1px solid var(--line) !important;border-radius:9px !important;
+  color:var(--txt2) !important;padding:7px 13px !important;font-family:inherit;font-size:12.5px;
+  cursor:pointer;transition:all .16s;
+}
+.hdBtn:hover{border-color:rgba(138,98,18,.4) !important;color:var(--brand) !important}
+.hdHead{
+  display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;
+  margin-bottom:16px;
+}
+.hdTitle{font-size:22px !important;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
+.hdMetric{text-align:right}
+.hdMetric span{font-size:32px !important;font-weight:750;color:var(--brand) !important;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.hdMetric small{display:block;font-size:11.5px;color:var(--txt3);margin-top:2px}
+.hdCharts{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+.hdDrawer{
+  margin-top:16px;background:#fff !important;border:1px solid var(--line) !important;
+  border-radius:12px !important;box-shadow:var(--shadow) !important;overflow:hidden;
+}
+.hdDrawerToggle{
+  width:100%;display:flex;align-items:center;justify-content:space-between;
+  padding:12px 16px;background:none;border:0;font-family:inherit;font-size:13px;font-weight:650;
+  color:var(--txt);cursor:pointer;
+}
+.hdDrawerToggle span{font-size:11.5px;color:var(--txt3);font-weight:500}
+.hdDrawerBody{display:flex;flex-wrap:wrap;gap:8px;padding:0 16px 14px}
+.hdLink{
+  background:var(--surface2) !important;border:1px solid var(--line) !important;border-radius:8px !important;
+  color:var(--txt2) !important;padding:6px 12px !important;font-family:inherit;font-size:12px;
+  cursor:pointer;transition:all .16s;
+}
+.hdLink:hover{border-color:rgba(138,98,18,.4) !important;color:var(--brand) !important;background:#fff !important}
+.backDock{display:none}
+body.full-mode .backDock{
+  display:flex;align-items:center;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:70;
+  padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px));
+  background:linear-gradient(180deg,rgba(244,241,232,0),rgba(244,241,232,.97) 45%);
+}
+.backDock .bdBtn{
+  display:inline-flex;align-items:center;gap:6px;font-family:inherit;font-size:12.5px;font-weight:600;
+  padding:9px 14px;border-radius:10px;cursor:pointer;transition:.16s;
+  border:1px solid rgba(138,98,18,.26);background:#fff;color:var(--brand);
+  box-shadow:0 6px 18px -12px rgba(120,83,16,.55);
+}
+.backDock .bdBtn:hover{transform:translateY(-1px);border-color:rgba(138,98,18,.5)}
+.backDock .bdBtn.primary{background:var(--brand);color:#fff;border-color:transparent}
+.backDock .bdName{flex:1;min-width:0;font-size:12px;color:var(--txt3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.full-mode .foot{padding-bottom:64px !important}
+@media(min-width:820px){ body.full-mode .foot{padding-bottom:24px !important} }
+
+/* ---------------- 时间轴 / 进度 ---------------- */
+.axisWrap{display:flex;flex-direction:column;gap:4px;margin:2px 0 6px}
+.lane{position:relative;margin:0 0 32px}
+.lane:last-child{margin-bottom:0}
+.laneTop{display:flex;align-items:center;gap:10px;margin-bottom:10px;font-size:12.5px;flex-wrap:wrap}
+.laneTop b{font-weight:650;letter-spacing:.01em;color:var(--txt)}
+.laneTop .tag{
+  align-self:center;font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;
+  background:var(--brandSoft);color:var(--brand);font-variant-numeric:tabular-nums;
+}
+.laneTop .rv{margin-left:auto;color:var(--txt2);font-size:12px}
+.track{
+  position:relative;height:18px;border-radius:99px;background:var(--track) !important;
+  overflow:visible;border:0 !important;box-shadow:none !important;
+}
+.fill{position:absolute;left:0;top:0;bottom:0;border-radius:99px;width:0;transition:width .8s cubic-bezier(.2,.7,.3,1)}
+.fill.time{background:linear-gradient(90deg,rgba(59,114,180,.42),#3B72B4) !important;box-shadow:0 2px 10px -3px rgba(59,114,180,.6) !important}
+.fill.plan{background:linear-gradient(90deg,rgba(192,138,46,.42),#C08A2E) !important;box-shadow:none !important}
+.fill.act{background:linear-gradient(90deg,rgba(47,125,92,.42),#2F7D5C) !important;box-shadow:0 2px 10px -3px rgba(47,125,92,.55) !important}
+.sheen{background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent) !important}
+.ticks{position:absolute;inset:0;pointer-events:none}
+.ticks span{position:absolute;top:0;bottom:0;width:1px;background:rgba(40,36,24,.14)}
+.ticks span::after{
+  content:attr(data-l);position:absolute;top:23px;left:50%;transform:translateX(-50%);
+  font-size:9.5px;color:var(--txt3);white-space:nowrap;font-family:inherit;background:none;padding:0;
+}
+.ticks span.z::after{transform:translateX(2px)}
+.todayLine{
+  position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--danger);z-index:6;border-radius:2px;
+  box-shadow:0 0 0 3px rgba(180,70,47,.10) !important;
+}
+.todayLine::before{
+  content:"今天";position:absolute;top:-23px;left:50%;transform:translateX(-50%);
+  font-size:10px;color:var(--danger);white-space:nowrap;background:#fff;padding:1px 6px;border-radius:5px;
+  border:1px solid rgba(180,70,47,.28);font-weight:600;
+}
+.tlLegend{display:flex;flex-wrap:wrap;gap:16px;font-size:11.5px;color:var(--txt3);margin-top:14px}
+.tlLegend span{display:inline-flex;align-items:center;gap:6px}
+.tlLegend i{width:18px;height:4px;border-radius:99px;display:inline-block}
+.eta{
+  margin-top:26px !important;padding:14px 16px !important;border-radius:12px !important;
+  background:var(--surface2) !important;border:1px solid var(--line2) !important;
+  font-size:12.5px !important;color:var(--txt2) !important;line-height:1.9 !important;
+}
+.eta b{color:var(--brand) !important}
+
+/* ---------------- 仪表 / 排名 ---------------- */
+.gaugeBox{display:flex;flex-direction:column;align-items:center;gap:10px}
+.gauge{position:relative;display:flex;align-items:center;justify-content:center}
+.gauge svg{max-width:100%;height:auto}
+.gTxt{position:absolute;inset:auto 0 12px 0;text-align:center}
+.gTxt .n{font-size:30px;font-weight:750;color:var(--ink);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.gTxt .l{font-size:11.5px;color:var(--txt3)}
+.gScore{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--txt2)}
+.gScore .s{font-weight:650;color:var(--txt)}
+.gScore .badge{background:var(--brandSoft);color:var(--brand);border-radius:99px;padding:3px 11px;font-size:11.5px;font-weight:650}
+.miniBars{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;width:100%;margin-top:4px}
+.mb{flex:1 1 46px;background:var(--surface2);border:1px solid var(--line2);border-radius:9px;padding:7px 8px;text-align:center}
+.mb .t{font-size:10.5px;color:var(--txt3)}
+.mb .t b{display:block;color:var(--txt);font-size:12.5px;font-weight:650;margin-bottom:4px}
+.mbBar{height:5px;border-radius:99px;background:var(--track) !important;overflow:hidden;margin-top:5px}
+.mbBar i{display:block;height:100%;background:linear-gradient(90deg,var(--brand2),var(--brand))}
+.rank{display:flex;flex-direction:column;gap:8px}
+.rk{display:grid;grid-template-columns:26px 1fr 190px;gap:12px;align-items:center;padding:9px 11px;border-radius:10px;background:var(--surface2);border:1px solid var(--line2);transition:all .16s;cursor:default}
+.rk:hover{background:#fff;border-color:rgba(138,98,18,.28);box-shadow:var(--shadow)}
+.rk .no{font-size:12px;font-weight:700;color:var(--txt3);text-align:center}
+.rk.top .no{color:#fff;background:var(--brand);border-radius:7px;padding:2px 0}
+.rk .nm{font-size:12.5px;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rk .bar{height:8px;border-radius:99px;background:var(--track) !important;overflow:hidden;position:relative}
+.rk .bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--brand2),var(--brand))}
+.rk .barPct{font-size:11.5px;color:var(--txt2);text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------------- 汇总 / 四象限 ---------------- */
+.sumGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.sumItem{background:var(--sheet) !important;border:1px solid var(--line) !important;border-radius:var(--r2) !important;box-shadow:var(--shadow) !important;padding:13px 15px !important}
+.sumItem.clickable{cursor:pointer;transition:transform .16s,box-shadow .16s}
+.sumItem.clickable:hover{transform:translateY(-2px);box-shadow:var(--shadowHi) !important}
+.sumItem .k{font-size:11.5px;color:var(--txt3)}
+.sumItem .v{font-size:22px;font-weight:750;color:var(--ink);letter-spacing:-.02em;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.sumItem .d{font-size:11px;color:var(--txt3)}
+.quadGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.quadItem{background:var(--surface2) !important;border:1px solid var(--line) !important;border-radius:var(--r2) !important;padding:13px 15px !important}
+.quadItem .n{font-size:11.5px;color:var(--txt3)}
+.quadItem .v{font-size:21px;font-weight:750;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+.anaDesc{font-size:11.5px;color:var(--txt3);line-height:1.75;margin-bottom:14px;padding:10px 13px;background:var(--surface2);border-radius:10px;border:1px solid var(--line2)}
+.analysis h4{font-size:13px;font-weight:650;color:var(--ink);margin:18px 0 10px;display:flex;align-items:center;gap:8px}
+.analysis h4::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--brand)}
+.anaTwo{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.anaTwo>div{min-width:0}
+
+/* ---------------- 缺货模块 ---------------- */
+.shDayStatus{
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12.5px;color:var(--txt2);
+  background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:14px;
+}
+.shDayStatus b{color:var(--ink);font-weight:700}
+.shortGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.shortCard{background:var(--sheet) !important;border:1px solid var(--line) !important;border-radius:var(--r) !important;box-shadow:var(--shadow) !important;padding:16px 18px !important}
+.shortCard h4{font-size:13px;font-weight:650;color:var(--ink);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.shortCard h4::before{content:"";width:3px;height:12px;border-radius:2px;background:var(--brand)}
+.pieBlock{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.pie{width:132px;height:132px;border-radius:50%;position:relative;flex:0 0 auto}
+.pie::after{content:"";position:absolute;inset:22%;background:#fff;border-radius:50%;box-shadow:inset 0 0 0 1px var(--line2)}
+.pieCenter{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2}
+.pieCenter b{font-size:20px;font-weight:750;color:var(--ink);font-variant-numeric:tabular-nums}
+.pieCenter span{font-size:10.5px;color:var(--txt3)}
+.legend{display:flex;flex-direction:column;gap:8px;flex:1 1 220px;min-width:0}
+.legendRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;font-size:12px}
+.legendName{display:flex;align-items:center;gap:8px;color:var(--txt2);min-width:0;overflow:hidden;white-space:nowrap}
+.legendName .dot{width:9px;height:9px;border-radius:3px;flex:0 0 auto;box-shadow:none !important}
+.legendName span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.legendVal{font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+.barChart{display:flex;flex-direction:column;gap:9px}
+.barCol{display:grid;grid-template-columns:76px minmax(0,1fr) 56px;gap:10px;align-items:center;font-size:11.5px}
+.barLabel{order:-1;color:var(--txt2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.barTrack{height:9px;border-radius:99px;background:var(--track);overflow:hidden}
+.barTrack i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,var(--brand2),var(--brand))}
+.barValue{text-align:right;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+.listHead{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.histItem{background:var(--surface2) !important;border:1px solid var(--line2) !important;border-radius:11px !important;padding:9px 13px !important;margin-bottom:7px}
+.histItem summary{cursor:pointer;font-size:12.5px;color:var(--txt);display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.histItem summary b{font-weight:700;color:var(--ink)}
+.histMeta{font-size:11px;color:var(--txt3);margin-top:6px}
+.histCats{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+.histChip{display:inline-block;background:var(--brandSoft) !important;border:1px solid rgba(138,98,18,.2) !important;color:var(--brand) !important;border-radius:99px !important;padding:2px 10px !important;font-size:11px !important}
+.histChip.ok{background:var(--okSoft) !important;border-color:rgba(47,125,92,.28) !important;color:var(--ok) !important}
+
+/* ---------------- 弹层 ---------------- */
+.loginOverlay,.imModal{background:rgba(32,28,18,.44) !important;backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px)}
+.loginOverlay .box,.imModal .box,#dataOverlay .box{
+  background:#fff !important;border:1px solid var(--line) !important;border-radius:18px !important;
+  box-shadow:0 30px 70px -24px rgba(32,24,8,.5) !important;padding:26px !important;color:var(--txt) !important;
+}
+.loginOverlay h3{color:var(--ink) !important;font-size:18px !important;letter-spacing:.01em}
+.imModal h4{color:var(--ink) !important;font-size:15px !important}
+.loginOverlay .tip{color:var(--txt3) !important}
+.loginOverlay label{color:var(--txt2) !important}
+.loginOverlay input{background:#fff !important;border:1px solid var(--line) !important;color:var(--txt) !important;height:38px}
+/* 仅登录框的主按钮使用品牌渐变；上传中心等弹窗内按钮各自定义，避免整排按钮变成金色 */
+#loginOverlay button{
+  background:linear-gradient(135deg,var(--brand),var(--brand2)) !important;color:#fff !important;
+  border:0 !important;border-radius:10px !important;padding:11px !important;font-family:inherit;font-size:13px;
+  cursor:pointer;box-shadow:0 8px 20px -10px rgba(138,98,18,.9) !important;
+}
+#dataOverlay button{
+  background:#fff !important;color:var(--txt2) !important;border:1px solid var(--line) !important;
+  border-radius:9px !important;padding:7px 13px !important;font-family:inherit;font-size:12.5px;
+  cursor:pointer;box-shadow:none !important;white-space:nowrap;
+}
+#dataOverlay .dcBtn{
+  background:linear-gradient(135deg,var(--brand),var(--brand2)) !important;color:#fff !important;
+  border:0 !important;border-radius:9px !important;padding:7px 13px !important;
+  font-family:inherit;font-size:12.5px;cursor:pointer;
+}
+#dataOverlay .dcBtn.ghostBtn{background:#fff !important;color:var(--txt2) !important;border:1px solid var(--line) !important}
+#dataOverlay .dcTab{background:transparent !important;color:var(--txt3) !important;border:0 !important;font-weight:500}
+#dataOverlay .dcTab.on{
+  background:linear-gradient(135deg,var(--brand),var(--brand2)) !important;color:#fff !important;
+  font-weight:650;box-shadow:0 6px 16px -10px rgba(138,98,18,.9) !important;
+}
+#confirmOverlay button.ghost,#permOverlay button.ghost{background:#fff !important;color:var(--txt2) !important;border:1px solid var(--line) !important}
+.loginOverlay .permHint{background:var(--surface2) !important;border:1px solid var(--line) !important;color:var(--txt2) !important}
+.loginOverlay .permHint code{color:var(--brand) !important}
+.whCard{background:#fff !important;border:1.5px solid var(--line) !important;border-radius:13px !important;color:var(--txt2) !important;transition:all .18s}
+.whCard:hover{border-color:rgba(138,98,18,.5) !important;transform:translateY(-2px)}
+.whCard.on{border-color:var(--brand) !important;background:var(--brandSoft) !important;box-shadow:0 0 0 3px rgba(138,98,18,.10)}
+.whCard .whIcon{background:var(--brandSoft) !important;color:var(--brand) !important}
+.whCard .whName{color:var(--ink) !important}
+.confirmBtns .ghost{background:#fff !important;border:1px solid var(--line) !important;color:var(--txt2) !important}
+/* 数据上传中心 */
+.dcWhBar{background:var(--brandSoft) !important;border:1px solid rgba(138,98,18,.24) !important;color:var(--txt2) !important}
+.dcTabs{
+  background:rgba(40,36,24,.045) !important;border:1px solid var(--line2) !important;
+  border-radius:11px !important;padding:4px !important;gap:5px !important;margin-bottom:14px !important;
+  border-bottom:1px solid var(--line2) !important;
+}
+.dcTab{color:var(--txt3) !important;border-radius:9px !important;padding:7px 14px !important}
+.dcTab.on{background:linear-gradient(135deg,var(--brand),var(--brand2)) !important;color:#fff !important;font-weight:650;box-shadow:0 6px 16px -10px rgba(138,98,18,.9) !important}
+.dcCard{background:var(--surface2) !important;border:1px solid var(--line) !important;border-radius:12px !important;padding:13px 14px !important}
+.dcCard .dcName{color:var(--ink) !important;font-weight:650}
+.dcCard .dcFreq{background:var(--brandSoft) !important;border-color:rgba(138,98,18,.3) !important;color:var(--brand) !important}
+.dcCard .dcFreq.month{background:var(--warnSoft) !important;border-color:rgba(192,138,46,.35) !important;color:#97660F !important}
+.dcCard .dcMeta{color:var(--txt3) !important}
+.dcCard .dcMeta b{color:var(--brand) !important}
+.dcBtn{background:linear-gradient(135deg,var(--brand),var(--brand2)) !important;color:#fff !important;border:0 !important;border-radius:9px !important;padding:7px 13px !important;font-family:inherit;font-size:12.5px;cursor:pointer}
+.dcBtn.ghostBtn{background:#fff !important;color:var(--txt2) !important;border:1px solid var(--line) !important}
+.dcHistRow{background:var(--surface2) !important;border:1px solid var(--line2) !important;border-radius:10px !important}
+.dcHistRow.cur{background:var(--brandSoft) !important;border-color:rgba(138,98,18,.3) !important}
+.dcPreview th{background:var(--headBg) !important;color:var(--txt2) !important}
+.dcPreview td{border-color:var(--line2) !important;color:var(--txt) !important}
+.dcStatusBar .dcStatChip{background:var(--brandSoft) !important;color:var(--brand) !important;border-radius:99px !important}
+.dcStatusBar .dcStatChip.stale{background:var(--warnSoft) !important;color:#97660F !important}
+.dcStatusBar .dcStatChip.none{background:var(--dangerSoft) !important;color:var(--danger) !important}
+
+/* ---------------- 反馈 ---------------- */
+#offlineTip{background:var(--dangerSoft) !important;border-color:rgba(180,70,47,.3) !important;color:var(--danger) !important;border-radius:12px !important;padding:11px 15px !important}
+#dataOverlay .dcNote,.dcNote{color:var(--txt3) !important}
+.foot{color:var(--txt3) !important;font-size:11.5px !important}
+.foot code{background:var(--surface2) !important;border-radius:5px;padding:1px 6px !important;color:var(--brand) !important}
+
+/* ---------------- 响应式 ---------------- */
+@media(max-width:1280px){
+  .hdCharts{grid-template-columns:1fr}
+}
+@media(max-width:1100px){
+  .bentoCard{grid-column:span 6 !important}
+}
+@media(max-width:1180px){
+  .top .clock .u:not(#cWeek):not(#cUpdated){display:none !important}
+  .anaTwo{grid-template-columns:1fr}
+}
+@media(max-width:980px){
+  .top{flex-wrap:wrap !important;border-radius:14px;padding:12px 14px !important}
+  .top>div:first-child{flex:1 1 100%}
+  .sub{padding-left:20px;white-space:normal}
+  .topTools{order:3;width:100%;justify-content:flex-start}
+  .clock{align-items:flex-start;text-align:left}
+  .bentoCard{grid-column:span 12 !important}
+  .lane{grid-template-columns:1fr;gap:6px}
+}
+@media(max-width:640px){
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr)) !important}
+  .card{padding:14px !important}
+  .tabBtn{padding:7px 12px !important;font-size:12px}
+  .hdTitle{font-size:19px !important}
+  .hdMetric span{font-size:26px !important}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}
+}
+
 </style>
 </head>
 <body class="hub-mode">
 
 <header class="top">
-  <div>
+  <div class="brand">
     <h1 id="dashTitle">铜仁云聚仓整合看板</h1>
-    <div class="sub">配送计划 · 缺货预警 · 临期滞销 一体化看板 · 各板块仅显示北京时间当日数据 · 时间进度 = 已过工作日权重占比 · 应完成进度 = 已过期间计划 ÷ 全周期计划 · 达成率 = 实际 ÷ 计划</div>
+    <div class="sub">配送计划 · 缺货预警 · 临期滞销 · 库存结构　一体化看板　｜　时间进度＝已过工作日权重　应完成进度＝截至当日计划　达成率＝实际 ÷ 计划</div>
   </div>
-  <div class="clock">
+  <div class="topTools">
     <div class="whSwitch" id="whSwitch" title="切换仓库看板">
       <button type="button" class="whBtn on" data-wh="tongren">铜仁云聚仓</button>
       <button type="button" class="whBtn" data-wh="chongqing">重庆云聚仓</button>
@@ -1220,6 +1864,8 @@ body.full-mode .foot{padding-bottom:64px!important}
       <button type="button" class="importBtn" id="dataCenterBtn" title="按 13 个独立模块上传并管理历史版本">数据上传与历史</button>
     </div>
     <div class="userBox" id="userBox" style="display:none"><span id="userName"></span><button type="button" id="btnPerm" title="查看权限">权限</button><button type="button" id="btnLogout">退出</button></div>
+  </div>
+  <div class="clock">
     <div class="d mono" id="cDate">--</div>
     <div class="t mono" id="cTime">--</div>
     <div class="u" id="cWeek">--</div>
@@ -1302,10 +1948,10 @@ body.full-mode .foot{padding-bottom:64px!important}
     <h3><i></i>时间进度 vs 计划达成进度<small id="axisSub">--</small></h3>
     <div class="axisWrap" id="axis"></div>
     <div class="tlLegend">
-      <span><i style="background:linear-gradient(90deg,rgba(224,181,81,.55),#dfae4f)"></i>时间进度（工作日权重）</span>
-      <span><i style="background:linear-gradient(90deg,rgba(200,163,60,.55),#c8a33c)"></i>应完成进度（截至当日计划）</span>
-      <span><i style="background:linear-gradient(90deg,rgba(184,150,60,.55),#B48A1E)"></i>实际达成（累计实际 ÷ 全周期计划）</span>
-      <span><i style="background:#c96a5a"></i>当前日期基准线</span>
+      <span><i style="background:linear-gradient(90deg,rgba(59,114,180,.35),#3B72B4)"></i>时间进度（工作日权重）</span>
+      <span><i style="background:linear-gradient(90deg,rgba(192,138,46,.35),#C08A2E)"></i>应完成进度（截至当日计划）</span>
+      <span><i style="background:linear-gradient(90deg,rgba(47,125,92,.35),#2F7D5C)"></i>实际达成（累计实际 ÷ 全周期计划）</span>
+      <span><i style="background:#B4462F"></i>当前日期基准线</span>
     </div>
   </div>
 
@@ -1314,14 +1960,14 @@ body.full-mode .foot{padding-bottom:64px!important}
     <div class="gaugeBox">
       <div class="gauge">
         <svg width="212" height="126" viewBox="0 0 212 126">
-          <path d="M14 118 A92 92 0 0 1 198 118" fill="none" stroke="rgba(240,232,200,.95)" stroke-width="19" stroke-linecap="round"/>
+          <path d="M14 118 A92 92 0 0 1 198 118" fill="none" stroke="rgba(40,36,24,.08)" stroke-width="19" stroke-linecap="round"/>
           <path id="gArc" d="M14 118 A92 92 0 0 1 198 118" fill="none" stroke="url(#gg)" stroke-width="19"
                 stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289"
                 style="transition:stroke-dashoffset 1.25s cubic-bezier(.22,1,.36,1)"/>
-          <path id="gTime" d="M14 118 A92 92 0 0 1 198 118" fill="none" stroke="#dfae4f" stroke-width="3"
+          <path id="gTime" d="M14 118 A92 92 0 0 1 198 118" fill="none" stroke="#3B72B4" stroke-width="3"
                 stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289" opacity=".95"/>
           <defs><linearGradient id="gg" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stop-color="#c96a5a"/><stop offset=".55" stop-color="#dfae4f"/><stop offset="1" stop-color="#B48A1E"/>
+            <stop offset="0" stop-color="#B4462F"/><stop offset=".55" stop-color="#C08A2E"/><stop offset="1" stop-color="#2F7D5C"/>
           </linearGradient></defs>
         </svg>
         <div class="gTxt"><div class="n mono" id="gNum">0%</div><div class="l" id="gLab">达成率</div></div>
@@ -1342,11 +1988,11 @@ body.full-mode .foot{padding-bottom:64px!important}
     <h3><i></i>每日计划 vs 实际与小计达成率<small>柱=金额　线=当日达成率　虚线=日均实际</small></h3>
     <svg class="chart" id="chartDaily" viewBox="0 0 660 300" preserveAspectRatio="none"></svg>
     <div class="tlLegend">
-      <span><i style="background:rgba(200,163,60,.75)"></i>日计划</span>
-      <span><i style="background:rgba(184,150,60,.85)"></i>日实际</span>
-      <span><i style="background:#82703F"></i>日均实际</span>
-      <span><i style="background:#dfae4f"></i>当日达成率</span>
-      <span><i style="background:rgba(201,106,90,.5)"></i>累计落后区间</span>
+      <span><i style="background:rgba(192,138,46,.55)"></i>日计划</span>
+      <span><i style="background:rgba(47,125,92,.85)"></i>日实际</span>
+      <span><i style="background:#7A7466"></i>日均实际</span>
+      <span><i style="background:#3B72B4"></i>当日达成率</span>
+      <span><i style="background:rgba(180,70,47,.42)"></i>累计落后区间</span>
     </div>
   </div>
   <div class="card">
@@ -2209,7 +2855,12 @@ async function fetchDataset(apiPath, fallbackFile){
         const j = await r.json().catch(()=>({}));
         if(r.ok && j.ok && j.data){
           API_BASE = base;
-          DATA_HEALTH[apiPath] = { source:j.source || "unknown", error:j.error || "", warning:j.warning || "", updatedAt:j.updatedAt || "", modules:j.modules || [] };
+          DATA_HEALTH[apiPath] = {
+            source: j.source || "unknown", error: j.error || "", warning: j.warning || "",
+            updatedAt: j.updatedAt || "", dataDate: j.dataDate || "",
+            modules: j.modules || [], sources: j.sources || [], sourceFiles: j.sourceFiles || [],
+            fallbacks: j.fallbacks || {}
+          };
           return j.data;
         }
         lastMsg = j.error || `接口返回 ${r.status}`;
@@ -2227,16 +2878,59 @@ function renderDataHealth(){
   const tip = $("#saveTip"); if(!tip) return;
   const core = ["/api/dashboard","/api/shortage","/api/inventory-analysis","/api/supplier-stock","/api/store-analysis"];
   /* 云端快照读取失败会写入 warning（非 error），也必须提示；否则页面静默退回内置快照 */
-  const bad = Object.entries(DATA_HEALTH).filter(([k,v]) => core.some(p => k.startsWith(p)) && (v.error || (v.source === "builtin" && v.warning)));
+  const entries = Object.entries(DATA_HEALTH).filter(([k]) => core.some(p => k.startsWith(p)));
+  const bad = entries.filter(([k,v]) => v.error || (v.source === "builtin" && v.warning));
+  /* 各板块实际使用的基础文件与时间戳：显示的时间必须与真实文件一致 */
+  const srcFiles = [];
+  entries.forEach(([k,v]) => (v.sources||[]).forEach(s => {
+    const label = (v.sourceFiles || []).find(x => x.startsWith(s.key + ":")) || s.key;
+    srcFiles.push(`${k.replace("/api/","")} ← ${label}${s.uploadedAt ? `（${s.uploadedAt}）` : ""}`);
+  }));
+  const dates = entries.map(([k,v]) => v.dataDate || "").filter(Boolean).sort();
+  const stamps = entries.map(([k,v]) => v.updatedAt || "").filter(Boolean).sort();
+  const newestDate = dates.length ? dates[dates.length - 1] : "";
+  const newestStamp = stamps.length ? stamps[stamps.length - 1] : "";
+  const upd = $("#cUpdated");
+  if(upd){
+    upd.textContent = newestStamp ? `数据 ${newestDate || "--"} · 更新 ${newestStamp}` : "数据未同步";
+    upd.title = srcFiles.length ? srcFiles.join("\n") : "暂无上传的基础文件";
+    upd.classList.toggle("warn", !!bad.length);
+    upd.dataset.healthReady = "1";
+    /* 点击数据状态胶囊即可展开「各板块实际使用的基础文件」清单 */
+    upd.style.cursor = srcFiles.length ? "pointer" : "default";
+    upd.onclick = srcFiles.length ? () => showSourcePanel(srcFiles) : null;
+  }
   if(!bad.length){
-    if(tip.dataset.healthWarn){ delete tip.dataset.healthWarn; tip.removeAttribute("title"); applyAuthUI(); }
+    if(tip.dataset.healthWarn){ delete tip.dataset.healthWarn; tip.removeAttribute("title"); }
+    tip.innerHTML = `<span class="dot"></span><span class="okText">在线数据</span>` +
+      (newestDate ? `<span class="sep">·</span><span class="mono">${esc(newestDate)}</span>` : "") +
+      (newestStamp ? `<span class="sep">·</span><span class="mono">${esc(newestStamp)}</span>` : "") +
+      (srcFiles.length ? `<button type="button" class="srcBtn" id="srcBtn">数据来源 ${srcFiles.length}</button>` : "");
+    tip.title = srcFiles.join("\n");
+    const b = $("#srcBtn");
+    if(b) b.onclick = () => showSourcePanel(srcFiles);
     return;
   }
   const msg = bad.map(([k,v]) => `${k.replace("/api/","")}: ${v.error || v.warning}`).join("；");
   /* 必须转义：COS/Gateway 错误常含 <Error> XML，直接写 innerHTML 会把错误正文吞掉，只剩空冒号 */
-  tip.innerHTML = `<span style="color:var(--red)">⚠ 在线数据读取异常：${esc(msg.slice(0,160))}</span>`;
+  tip.innerHTML = `<span class="warnText">⚠ 在线数据读取异常：${esc(msg.slice(0,160))}</span>`;
   tip.title = msg;
   tip.dataset.healthWarn = "1";
+}
+/* 数据来源浮层：列出每个板块实际使用的基础文件、上传时间与数据日期 */
+function showSourcePanel(files){
+  const old = $("#srcPanel"); if(old) old.remove();
+  const box = document.createElement("div");
+  box.id = "srcPanel";
+  box.className = "srcPanel";
+  box.innerHTML = `<div class="spHead">当前看板实际使用的基础文件<b>×</b></div>
+    <div class="spList">${files.map(f=>`<div class="spItem">${esc(f)}</div>`).join("")}</div>
+    <div class="spFoot">时间戳与下列文件一一对应；若上传了新文件，刷新后即同步更新。</div>`;
+  document.body.appendChild(box);
+  const close = () => { box.remove(); document.removeEventListener("click", outside, true); };
+  const outside = (e) => { if(!box.contains(e.target)) close(); };
+  box.querySelector(".spHead b").onclick = close;
+  setTimeout(() => document.addEventListener("click", outside, true), 0);
 }
 async function load(){
   const data = await fetchDataset(`/api/dashboard?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/seed.json");
@@ -2245,7 +2939,7 @@ async function load(){
 }
 
 const SH_CATS = ["酒水","粮油","休食","日化","百货","散称食品"];
-const SH_COLORS = ["#A87C16","#e0a82e","#5b8ff9","#e07a5f","#9b7ebd","#A98F3F","#c96a8a","#8A7A55","#3d8c9e","#c08a3e"];
+const SH_COLORS = ["#B4881F","#D89B3C","#8A6212","#B4462F","#7C8B3E","#2F6BA8","#C0708F","#9A8B63","#1F7A78","#C6A05A"];
 const SH_CATS_ALL = ["酒水","粮油","休食","日化","百货","散称食品","牛奶","未动销品","新品","未分类","定量食品","物料"];
 function shColor(name){
   const i = SH_CATS_ALL.indexOf(name);
@@ -2340,8 +3034,25 @@ function shCurrentDay(){
   const today = shTodayMd();
   if(SHORTAGE && SHORTAGE.days && SHORTAGE.days[today]) return SHORTAGE.days[today];
   if(SHORTAGE && !SHORTAGE.days && SHORTAGE.date === today) return SHORTAGE;
-  /* 当日数据未更新时返回 null，由调用方显示"当日数据未更新"提示 */
-  return null;
+  /* 当日文件尚未上传时，回退到最近一个可用日期：上传的检验表常只包含前一日数据，
+     整块留白比“显示最近一次数据”更不可用 */
+  return shLatestDay();
+}
+/* 最近一个可用日期的缺货数据（当日未上传时回退展示） */
+function shLatestDay(){
+  if(!SHORTAGE) return null;
+  const days = (SHORTAGE.days && typeof SHORTAGE.days === "object") ? SHORTAGE.days : null;
+  let key = "", d = null;
+  if(days){
+    const keys = Object.keys(days).filter(k => days[k]);
+    keys.sort((a,b) => shDateKey(b) - shDateKey(a));
+    key = keys[0] || "";
+    d = key ? days[key] : null;
+  }else if(SHORTAGE.date && (SHORTAGE.tongren || SHORTAGE.summary)){
+    key = SHORTAGE.date; d = SHORTAGE;
+  }
+  if(!d) return null;
+  return Object.assign({}, d, { date: d.date || key, __fallback:true, __fallbackDate:key });
 }
 function shClearDay(){
   ["#shPieTrTotal","#shPieTrA","#shPieGy","#shPieGyA"].forEach(s=>shPie($(s),[],0,"当日无数据"));
@@ -2368,10 +3079,13 @@ function shRenderHistory(){
   const today=shTodayMd(), current=(SHORTAGE && SHORTAGE.date) || today;
   const keys=Object.keys(days).sort((a,b)=>shDateKey(b)-shDateKey(a));
   if(!keys.length){ box.innerHTML=`<div style="font-size:11.5px;color:var(--txt3)">暂无日期数据。上传新数据后，当日与历史数据会在此折叠展示。</div>`; return; }
+  const latest=keys[0];
   box.innerHTML=keys.map(k=>{
     const d=days[k], s=d.summary||{}, cats=(d.tongren?.categories||[]).filter(x=>x.shortage>0).map(x=>`<span class="histChip">${x.category} ${fmt(x.shortage)}</span>`).join("");
-    const isCurrent=k===current || k===today, tag=isCurrent?` <span class="histChip">当日</span>`:"";
-    return `<details class="histItem"${isCurrent?" open":""}><summary><b>${k}</b>${tag} · ${warehouseShortName()} ${fmt(s.tongrenTotal||0)}（A ${fmt(s.tongrenA||0)}） · 贵阳 ${fmt(s.guiyangTotal||0)}（A ${fmt(s.guiyangA||0)}）</summary><div class="histMeta">导入时间：${d.importedAt||"--"}</div><div class="histCats">${cats||`<span class="histChip">暂无品类数据</span>`}</div></details>`;
+    const isToday=k===today, isLatest=k===latest&&!isToday;
+    const tag=isToday?` <span class="histChip ok">当日</span>`:(isLatest?` <span class="histChip">最近可用</span>`:"");
+    const open=isToday||isLatest;
+    return `<details class="histItem"${open?" open":""}><summary><b>${k}</b>${tag} · ${warehouseShortName()} ${fmt(s.tongrenTotal||0)}（A ${fmt(s.tongrenA||0)}） · 贵阳 ${fmt(s.guiyangTotal||0)}（A ${fmt(s.guiyangA||0)}）</summary><div class="histMeta">导入时间：${d.importedAt||"--"}</div><div class="histCats">${cats||`<span class="histChip">暂无品类数据</span>`}</div></details>`;
   }).join("");
 }
 function shOverallRate(cats, fallbackTotal, fallbackA){
@@ -2394,7 +3108,10 @@ function shRender(){
   }
   const s=day.summary||{}, tc=day.tongren?.categories||[], gc=day.guiyang?.categories||[];
   const wn = warehouseName();
-  $("#shDayStatus").textContent=`当前显示：${day.date||today} ${day.date===today?"当日":"最近"}数据 · 最后导入 ${day.importedAt||"--"}`;
+  const isToday = (day.date||today) === today;
+  $("#shDayStatus").innerHTML = day.__fallback
+    ? `当前显示：<b>${esc(day.date||today)}</b>（最近可用） · 当日 ${today} 数据尚未上传，显示最近一次上传的数据 · 最后导入 ${esc(day.importedAt||"--")}`
+    : `当前显示：<b>${esc(day.date||today)}</b> ${isToday?"当日":"最近"}数据 · 最后导入 ${esc(day.importedAt||"--")}`;
   const trOverall = shOverallRate(tc, s.tongrenTotal||0, s.tongrenA||0), gyOverall = shOverallRate(gc, s.guiyangTotal||0, s.guiyangA||0);
   $("#shOverallRate").innerHTML = `<span class="histChip">${wn}整体缺货率 ${trOverall.rate}（${fmt0(trOverall.shortage)} / ${fmt0(trOverall.total)}）</span><span class="histChip">${wn}A类整体缺货率 ${trOverall.aRate}（${fmt0(trOverall.aShortage)} / ${fmt0(trOverall.aTotal)}）</span><span class="histChip">贵阳整体缺货率 ${gyOverall.rate}（${fmt0(gyOverall.shortage)} / ${fmt0(gyOverall.total)}）</span><span class="histChip">贵阳A类整体缺货率 ${gyOverall.aRate}（${fmt0(gyOverall.aShortage)} / ${fmt0(gyOverall.aTotal)}）</span>`;
   shPie($("#shPieTrTotal"), tc.map(x=>({name:x.category,value:x.shortage})), s.tongrenTotal||0, "总计缺货");
@@ -2868,7 +3585,10 @@ function invRender(){
 const heavyPromises = {};
 function updateShortageTabLabel(){
   const shTab = $("#shortageListTab");
-  if(shTab) shTab.textContent = `${shTodayMd()}缺货清单`;
+  if(!shTab) return;
+  const day = shCurrentDay();
+  const d = (day && (day.date || day.__fallbackDate)) || shTodayMd();
+  shTab.textContent = `${d}缺货清单`;
 }
 function renderActivePanel(){
   const active = $("#mainTabs .tabBtn.on")?.dataset.panel;
@@ -3076,9 +3796,9 @@ function render(){
   const planP = sumPlan/totalPlan;
   const actP  = totalPlan>0? totalAct/totalPlan : 0; // 实际累计/全周期计划
   const lanes = [
-    {n:"时间进度（工作日权重）", t:timeP, cls:"time", tag:`${(timeP*100).toFixed(1)}%`, col:"var(--amber)", rv:`已过 ${passed} 天 · 工作日 ${tp.done}/${tp.tot}`},
-    {n:"应完成进度（截至当日计划）", t:cur?cur.dueP:planP, cls:"plan", tag:`${((cur?cur.dueP:planP)*100).toFixed(1)}%`, col:"var(--blue)", rv:`应完成 ${fmt0(sumPlan)} 万`},
-    {n:"实际达成进度（累计实际 ÷ 全周期计划）", t:Math.min(actP,1), cls:"act", tag:`${(actP*100).toFixed(1)}%`, col:"var(--green)", rv:`已完成 ${fmt0(totalAct)} 万`}
+    {n:"时间进度（工作日权重）", t:timeP, cls:"time", tag:`${(timeP*100).toFixed(1)}%`, col:CH.time, rv:`已过 ${passed} 天 · 工作日 ${tp.done}/${tp.tot}`},
+    {n:"应完成进度（截至当日计划）", t:cur?cur.dueP:planP, cls:"plan", tag:`${((cur?cur.dueP:planP)*100).toFixed(1)}%`, col:CH.plan, rv:`应完成 ${fmt0(sumPlan)} 万`},
+    {n:"实际达成进度（累计实际 ÷ 全周期计划）", t:Math.min(actP,1), cls:"act", tag:`${(actP*100).toFixed(1)}%`, col:CH.act, rv:`已完成 ${fmt0(totalAct)} 万`}
   ];
   const tickAt = [0,.25,.5,.75,1];
   $("#axis").innerHTML = lanes.map(l=>`
@@ -3409,9 +4129,11 @@ let shListBuilt = false, shListDirty = true;
 function shListTodayRows(){
   const day = shCurrentDay();
   if(!day) return [];
+  const rows = Array.isArray(day.shortageList) ? day.shortageList : [];
+  /* 回退到最近可用日期时，展示该日完整清单，不再按当日日期过滤 */
+  if(day.__fallback) return rows;
   const ymd = beijingYmd(0), md = shTodayMd();
-  return (Array.isArray(day.shortageList) ? day.shortageList : [])
-    .filter(r => !r.statDate || String(r.statDate) === ymd || String(r.statDate) === md);
+  return rows.filter(r => !r.statDate || String(r.statDate) === ymd || String(r.statDate) === md);
 }
 function shListRows(){
   const all = shListTodayRows();
@@ -3468,14 +4190,18 @@ function shListBuildFilters(){
 
 function renderShortageList(){
   if(!SHORTAGE || !$("#shListTbl")) return;
-  const d = shTodayMd();
+  const today = shTodayMd();
+  const day = shCurrentDay();
+  const fallback = !!(day && day.__fallback);
+  const d = (day && (day.date || day.__fallbackDate)) || today;
   const label = `${d}缺货清单`;
   const tab = $("#shortageListTab"); if(tab) tab.textContent = label;
   const title = $("#shListTitle"); if(title) title.textContent = label;
   const all = shListTodayRows();
+  const scope = fallback ? `最近可用日期（当日 ${today} 尚未上传）` : "仅显示北京时间当日清单";
   const sub = $("#shListSub");
   if(sub) sub.textContent = all.length
-    ? `数据日期 ${d} · 共 ${all.length} 行 · 仅显示北京时间当日清单 · 到货时间：日期审核淘汰 > 36小时到货 > 可用库存/在途库存/贵阳库存`
+    ? `数据日期 ${d} · 共 ${all.length} 行 · ${scope} · 到货时间：日期审核淘汰 > 36小时到货 > 可用库存/在途库存/贵阳库存`
     : `数据日期 ${d} · 当日数据未更新，清单为空`;
   shListBuildFilters();
   const rows = shListRows();
@@ -3483,8 +4209,8 @@ function renderShortageList(){
   if(status){
     const n = rows.length, total = all.length;
     status.textContent = total
-      ? (n === total ? `${d} 缺货清单共 ${total} 行` : `已筛选 ${n} / ${total} 行（${d}）`)
-      : `${d} 当日数据未更新，缺货清单为空`;
+      ? (n === total ? `${d} 缺货清单共 ${total} 行${fallback ? "（最近可用日期）" : ""}` : `已筛选 ${n} / ${total} 行（${d}）`)
+      : `${today} 当日数据未更新，缺货清单为空`;
   }
   const admin = false; /* 在线版缺货原因统一随源文件上传更新 */
   const body = $("#shListTbl");
@@ -3623,6 +4349,8 @@ function renderAnalysis(){
 }
 
 /* ---------- SVG 图表 ---------- */
+/* 图表配色（与视觉层保持一致）：时间=蓝 / 计划=金 / 实际=绿 / 基准=红 */
+const CH = { time:"#3B72B4", plan:"#C08A2E", act:"#2F7D5C", avg:"#7A7466", today:"#B4462F", rate:"#3B72B4", track:"rgba(40,36,24,.08)" };
 function niceMax(v){ const e=Math.pow(10,Math.floor(Math.log10(v))); const n=Math.ceil(v/e*2)/2*e; return n; }
 
 function drawDaily(rows, idx){
@@ -3640,39 +4368,39 @@ function drawDaily(rows, idx){
   for(let i=0;i<=4;i++){ const yy=T+ih-i/4*ih;
     g+=`<line class="cb" x1="${L}" y1="${yy}" x2="${W-R}" y2="${yy}"/>
         <text class="cl" x="${L-7}" y="${yy+3.5}" text-anchor="end">${fmt0(mx*i/4)}</text>
-        <text class="cl" x="${W-R+7}" y="${yy+3.5}" fill="#dfae4f">${(rateMax*i/4*100).toFixed(0)}%</text>`; }
+        <text class="cl" x="${W-R+7}" y="${yy+3.5}" fill="${CH.rate}">${(rateMax*i/4*100).toFixed(0)}%</text>`; }
   // 未达标日的缺口区间（红）
   let lagBars = "";
   const lagW = Math.max(0.6, bw-2);
   show.forEach((r,i)=>{ if(r.d<=asOf && r.rate<1 && r.act>0){
     lagBars += `<rect class="barR" x="${L+i*bw+(bw-lagW)/2}" y="${y(r.act)}" width="${lagW}" height="${Math.max(1,y(r.plan)-y(r.act))}"
-      fill="rgba(201,106,90,.42)" rx="1"><title>${r.d} 缺口 ${fmt(r.plan-r.act)} 万</title></rect>`;} });
+      fill="rgba(180,70,47,.22)" rx="1"><title>${r.d} 缺口 ${fmt(r.plan-r.act)} 万</title></rect>`;} });
   let bars="", pctLabels="", line="", pts=[];
   show.forEach((r,i)=>{
     const x=L+i*bw, w=Math.max(1.4,bw*0.34);
     bars += `<rect class="barR" x="${x+bw*0.14}" y="${y(r.plan)}" width="${w}" height="${Math.max(0,T+ih-y(r.plan))}"
-      fill="rgba(200,163,60,.68)" rx="1.5"><title>${r.d} 计划 ${fmt(r.plan)} 万</title></rect>`;
+      fill="rgba(192,138,46,.50)" rx="1.5"><title>${r.d} 计划 ${fmt(r.plan)} 万</title></rect>`;
     if(r.act>0){
       bars += `<rect class="barR" x="${x+bw*0.52}" y="${y(r.act)}" width="${w}" height="${Math.max(0,T+ih-y(r.act))}"
-        fill="rgba(184,150,60,.9)" rx="1.5" style="filter:drop-shadow(0 0 5px rgba(184,150,60,.35))"><title>${r.d} 实际 ${fmt(r.act)} 万 · 达成 ${(r.rate*100).toFixed(1)}%</title></rect>`;
+        fill="rgba(47,125,92,.88)" rx="1.5" style="filter:drop-shadow(0 0 5px rgba(47,125,92,.28))"><title>${r.d} 实际 ${fmt(r.act)} 万 · 达成 ${(r.rate*100).toFixed(1)}%</title></rect>`;
       pctLabels += `<text class="cl" x="${x+bw*0.69}" y="${Math.max(T+9, y(r.act)-4)}" text-anchor="middle"
-        fill="${r.rate>=1?'#B48A1E':'#dfae4f'}" style="font-size:8.5px">${Math.round(r.rate*100)}%</text>`;
+        fill="${r.rate>=1?CH.act:CH.plan}" style="font-size:8.5px">${Math.round(r.rate*100)}%</text>`;
     }
     if(r.act>0||r.d<=asOf) pts.push([x+bw/2, ry(r.act>0?r.rate:0), r]);
   });
   line = `<polyline points="${pts.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ")}" fill="none"
-    stroke="#dfae4f" stroke-width="1.8" stroke-linejoin="round" style="filter:drop-shadow(0 0 5px rgba(224,181,81,.4))"/>`;
-  const dots = pts.map(p=>`<circle class="scatterDot" cx="${p[0]}" cy="${p[1]}" r="2.8" fill="#dfae4f"
-    stroke="#F4EDD5" stroke-width="1"><title>${p[2].d} 达成 ${(p[2].act>0?p[2].rate*100:0).toFixed(1)}%</title></circle>`).join("");
+    stroke="${CH.rate}" stroke-width="1.8" stroke-linejoin="round" style="filter:drop-shadow(0 0 5px rgba(59,114,180,.35))"/>`;
+  const dots = pts.map(p=>`<circle class="scatterDot" cx="${p[0]}" cy="${p[1]}" r="2.8" fill="${CH.rate}"
+    stroke="#FFFFFF" stroke-width="1"><title>${p[2].d} 达成 ${(p[2].act>0?p[2].rate*100:0).toFixed(1)}%</title></circle>`).join("");
   // 100% 参考线 + 今日线
-  const ref = `<line x1="${L}" y1="${ry(1)}" x2="${W-R}" y2="${ry(1)}" stroke="rgba(224,181,81,.42)"
-     stroke-dasharray="5 4"/><text class="cl" x="${W-R+6}" y="${ry(1)+3.5}" fill="#dfae4f">100%</text>`;
-  const avgRef = avgAct>0 ? `<line x1="${L}" y1="${y(avgAct)}" x2="${W-R}" y2="${y(avgAct)}" stroke="#82703F"
+  const ref = `<line x1="${L}" y1="${ry(1)}" x2="${W-R}" y2="${ry(1)}" stroke="rgba(59,114,180,.38)"
+     stroke-dasharray="5 4"/><text class="cl" x="${W-R+6}" y="${ry(1)+3.5}" fill="${CH.rate}">100%</text>`;
+  const avgRef = avgAct>0 ? `<line x1="${L}" y1="${y(avgAct)}" x2="${W-R}" y2="${y(avgAct)}" stroke="${CH.avg}"
      stroke-width="1.6" stroke-dasharray="7 4"><title>日均实际 ${fmt(avgAct)} 万（按有实际配送日计算）</title></line>
-     <text class="cl" x="${W-R-6}" y="${y(avgAct)-4}" text-anchor="end" fill="#82703F" style="font-size:9px">日均 ${fmt(avgAct)} 万</text>` : "";
+     <text class="cl" x="${W-R-6}" y="${y(avgAct)-4}" text-anchor="end" fill="${CH.avg}" style="font-size:9px">日均 ${fmt(avgAct)} 万</text>` : "";
   const tx = L+(idx+0.5)*bw;
-  const today = `<line x1="${tx}" y1="${T-4}" x2="${tx}" y2="${T+ih}" stroke="#c96a5a" stroke-width="1.5"
-     stroke-dasharray="3 3"/><text class="cl" x="${tx}" y="${T-8}" fill="#c96a5a" text-anchor="middle">今日</text>`;
+  const today = `<line x1="${tx}" y1="${T-4}" x2="${tx}" y2="${T+ih}" stroke="${CH.today}" stroke-width="1.5"
+     stroke-dasharray="3 3"/><text class="cl" x="${tx}" y="${T-8}" fill="${CH.today}" text-anchor="middle">今日</text>`;
   // X 轴标签
   let xl="";
   const step = Math.ceil(show.length/11);
@@ -3699,29 +4427,29 @@ function drawTrend(rows, asOfDate){
     const x=L+i*bw, w=Math.max(3,bw*0.5);
     const ok = r.rate>=1;
     bars+=`<rect class="barR" x="${x+(bw-w)/2}" y="${y(r.rate)}" width="${w}" height="${Math.max(0,T+ih-y(r.rate))}"
-      rx="2" fill="${r.act>0?(ok?"rgba(184,150,60,.85)":"rgba(201,106,90,.70)"):"rgba(205,176,90,.28)"}"
-      ${r.act>0?`style="filter:drop-shadow(0 0 5px ${ok?'rgba(184,150,60,.32)':'rgba(201,106,90,.30)'})"`:""}>
+      rx="2" fill="${r.act>0?(ok?"rgba(47,125,92,.82)":"rgba(180,70,47,.62)"):"rgba(192,138,46,.24)"}"
+      ${r.act>0?`style="filter:drop-shadow(0 0 5px ${ok?'rgba(47,125,92,.28)':'rgba(180,70,47,.26)'})"`:""}>
       <title>${r.d}　计划 ${fmt(r.plan)} 万 / 实际 ${fmt(r.act)} 万　达成 ${(r.act>0?r.rate*100:0).toFixed(1)}%</title></rect>`;
     pctLabels += `<text class="cl" x="${x+bw/2}" y="${Math.max(T+9, y(r.rate)-4)}" text-anchor="middle"
-      fill="${r.act>0?(ok?'#B48A1E':'#c96a5a'):'#8F7F5C'}" style="font-size:10px">${(r.act>0?r.rate*100:0).toFixed(1)}%</text>`;
+      fill="${r.act>0?(ok?CH.act:CH.today):'#948D7C'}" style="font-size:10px">${(r.act>0?r.rate*100:0).toFixed(1)}%</text>`;
     pts.push([x+bw/2, r.gapPp, r]);
   });
   const gmax = Math.max(8, ...pts.map(p=>Math.abs(p[1])))*1.3;
   const gy = v => T+ih/2 - v/gmax*(ih/2-6);
   const zero = gy(0);
   const line = `<polyline points="${pts.map(p=>p[0].toFixed(1)+","+gy(p[1]).toFixed(1)).join(" ")}" fill="none"
-    stroke="#C6A23C" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(188,156,70,.45))"/>`;
+    stroke="${CH.time}" stroke-width="2" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px rgba(59,114,180,.35))"/>`;
   const dots = pts.map(p=>`<g><circle class="scatterDot" cx="${p[0]}" cy="${gy(p[1])}" r="3.4"
-    fill="${p[1]>=0?"#B48A1E":"#c96a5a"}" stroke="#F4EDD5" stroke-width="1.4"/>
+    fill="${p[1]>=0?CH.act:CH.today}" stroke="#FFFFFF" stroke-width="1.4"/>
     <title>${p[2].d}　追赶差 ${p[1]>=0?"+":""}${p[1].toFixed(1)} pp</title></g>`).join("");
-  const area = `<rect x="${L}" y="${zero}" width="${iw}" height="${T+ih-zero}" fill="rgba(184,150,60,.07)"/>
-    <rect x="${L}" y="${T}" width="${iw}" height="${zero-T}" fill="rgba(201,106,90,.07)"/>`;
-  const zl = `<line x1="${L}" y1="${zero}" x2="${W-R}" y2="${zero}" stroke="rgba(92,78,36,.28)" stroke-dasharray="6 4"/>
-    <text class="cl" x="${W-R+7}" y="${zero+3.5}" fill="#8F7F5C">0pp</text>
-    <text class="cl" x="${W-R+7}" y="${gy(gmax)+3.5}" fill="#B48A1E">+${gmax.toFixed(0)}</text>
-    <text class="cl" x="${W-R+7}" y="${gy(-gmax)+3.5}" fill="#c96a5a">-${gmax.toFixed(0)}</text>`;
-  const ref = `<line x1="${L}" y1="${y(1)}" x2="${W-R}" y2="${y(1)}" stroke="rgba(224,181,81,.42)" stroke-dasharray="5 4"/>
-    <text class="cl" x="${L-7}" y="${y(1)+3.5}" text-anchor="end" fill="#dfae4f">100%</text>`;
+  const area = `<rect x="${L}" y="${zero}" width="${iw}" height="${T+ih-zero}" fill="rgba(59,114,180,.07)"/>
+    <rect x="${L}" y="${T}" width="${iw}" height="${zero-T}" fill="rgba(180,70,47,.06)"/>`;
+  const zl = `<line x1="${L}" y1="${zero}" x2="${W-R}" y2="${zero}" stroke="rgba(40,36,24,.26)" stroke-dasharray="6 4"/>
+    <text class="cl" x="${W-R+7}" y="${zero+3.5}" fill="#948D7C">0pp</text>
+    <text class="cl" x="${W-R+7}" y="${gy(gmax)+3.5}" fill="${CH.time}">+${gmax.toFixed(0)}</text>
+    <text class="cl" x="${W-R+7}" y="${gy(-gmax)+3.5}" fill="${CH.today}">-${gmax.toFixed(0)}</text>`;
+  const ref = `<line x1="${L}" y1="${y(1)}" x2="${W-R}" y2="${y(1)}" stroke="rgba(59,114,180,.34)" stroke-dasharray="5 4"/>
+    <text class="cl" x="${L-7}" y="${y(1)+3.5}" text-anchor="end" fill="${CH.time}">100%</text>`;
   let xl="";
   list.forEach((r,i)=>{ xl+=`<text class="cl" x="${L+i*bw+bw/2}" y="${H-10}" text-anchor="middle">${r.d.slice(5).replace("-","/")}</text>`; });
   svg.innerHTML = g+area+ref+bars+pctLabels+zl+line+dots+xl;
@@ -3983,6 +4711,20 @@ function hubMetrics(){
   };
   return m;
 }
+/* 每张大厅卡片对应的数据接口：用于显示该卡片实际使用的基础文件 */
+const HUB_SRC_API = {
+  delivery:"/api/dashboard", store:"/api/store-analysis", category:"/api/inventory-analysis",
+  shortage:"/api/shortage", expiry:"/api/shortage", awshortage:"/api/shortage",
+  violation:"/api/store-analysis", inventory:"/api/inventory-analysis", supplier:"/api/supplier-stock"
+};
+function hubSourceOf(cardId){
+  const api = HUB_SRC_API[cardId]; if(!api) return {file:"", when:""};
+  const key = Object.keys(DATA_HEALTH).find(k => k.startsWith(api));
+  const h = key ? DATA_HEALTH[key] : null;
+  if(!h || !Array.isArray(h.sources) || !h.sources.length) return {file:"", when:(h&&h.updatedAt)||""};
+  const s = h.sources.slice().sort((a,b)=> String(b.uploadedAt||"").localeCompare(String(a.uploadedAt||"")))[0];
+  return { file: s.filename || s.key || "", when: s.uploadedAt || (h.updatedAt||""), date: s.dataDate || "" };
+}
 function hubRender(){
   const host = $("#hubView"); if(!host) return;
   const m = hubMetrics();
@@ -3991,10 +4733,14 @@ function hubRender(){
       <div class="hubGroupTitle">${g.name}</div>
       <div class="bento">${g.cards.map(c => {
         const x = m[c.id] || {};
-        return `<button type="button" class="bentoCard${c.primary?" primary":""}" data-card="${c.id}" data-target="${c.target}" style="--span:${c.span}">
+        const src = hubSourceOf(c.id);
+        const stamp = hubShortTime(x.updated || src.when);
+        const tip = src.file ? `来源文件：${src.file}${src.date?`（数据日期 ${src.date}）`:""}${src.when?`　上传 ${src.when}`:""}` : "";
+        return `<button type="button" class="bentoCard${c.primary?" primary":""}" data-card="${c.id}" data-target="${c.target}" style="--span:${c.span}" title="${esc(tip)}">
           <div class="bcTop"><span class="bcName">${c.name}</span>${hubStatusTone(x.cls||"s-ok", x.label||"正常")}</div>
           <div class="bcVal mono">${x.val!=null?x.val:"--"}<span class="bcUnit">${x.unit||""}</span></div>
-          <div class="bcFoot"><span>${x.cap||""}</span><time>${hubShortTime(x.updated)}</time></div>
+          ${src.file ? `<div class="bcSrc"><i>◧</i><span>${esc(src.file)}</span></div>` : ""}
+          <div class="bcFoot"><span>${x.cap||""}</span><time>${stamp}</time></div>
         </button>`;
       }).join("")}</div>
     </div>`).join("");
@@ -4866,7 +5612,10 @@ function tick(){
   $("#cDate").textContent = `${y}.${pad(m+1)}.${pad(d)}`;
   $("#cTime").textContent = `${pad(now.getUTCHours())}:${pad(now.getUTCMinutes())}:${pad(now.getUTCSeconds())}`;
   $("#cWeek").textContent = `${WEEK[now.getUTCDay()]} · 第 ${week} 周`;
-  $("#cUpdated").textContent = `最后更新：${DATA.updatedAt || "--"}`;
+  /* 顶栏「数据状态」由 renderDataHealth 统一维护（显示各板块实际使用的基础文件时间），
+     未加载在线数据前才回落到配送计划的更新时间 */
+  const upd = $("#cUpdated");
+  if(upd && !upd.dataset.healthReady) upd.textContent = `最后更新：${DATA.updatedAt || "--"}`;
 }
 /* 微信内置浏览器引导：微信常拦截外链与下载，提示改用系统浏览器打开 */
 (function(){
@@ -4919,22 +5668,3 @@ window.addEventListener("resize", ()=>{ const p=period(range,asOf); const {rows}
 </script>
 </body>
 </html>
-<style id="yellowCleanFix">
-/* 淡雅黄收尾：原来深色底上的白字，换成浅金底后改为深褐字 */
-.imModal .box,.loginOverlay .box{color:var(--txt)!important}
-.imModal h4,.loginOverlay h3,.imModal .msg{color:var(--txt)!important}
-.imModal .box .x,.loginOverlay .box .x{color:var(--txt2)!important}
-.imModal .box input,.loginOverlay .box input{color:var(--txt)}
-.bentoCard.primary{color:var(--txt)!important}
-.bentoCard.primary .bcName,.bentoCard.primary .bcFoot{color:var(--txt2)!important}
-.bentoCard.primary .bcVal,.bentoCard.primary .bcNum{color:#7A5A12!important}
-</style>
-<style id="yellowCleanFix2">
-body{background-image:radial-gradient(1100px 620px at 12% -8%,rgba(240,226,186,.55),transparent 60%),radial-gradient(900px 520px at 92% 0%,rgba(233,214,168,.45),transparent 62%),linear-gradient(180deg,var(--bg2),var(--bg) 60%)!important;background-color:var(--bg2)!important}
-</style>
-<style id="yellowCleanFix3">
-/* 状态点 / 选中胶囊强行统一为琥珀金 */
-.dot{background:#C79A3C!important;box-shadow:0 0 9px rgba(199,154,60,.55)!important}
-.whBtn.on,.tabBtn.on,.seg button.on,.abcTag.on{background:linear-gradient(135deg,#B48A1E,#D9A62B)!important;color:#FFFDF6!important;border-color:rgba(150,112,20,.35)!important}
-.whBtn.on{color:#43341C!important}
-</style>

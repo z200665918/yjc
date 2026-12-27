@@ -36,6 +36,38 @@ function stamp() {
 function todayYmd() {
   return new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
 }
+/* 从上传文件名中解析数据日期：支持 20261226 / 2026-12-26 / 1226 / 12.26 等常见写法。
+   用于让各看板显示的时间戳与其实际使用的基础文件保持一致。 */
+function dateFromFilename(filename, fallbackTs) {
+  const s = String(filename || "");
+  let m = s.match(/(20\d{2})[-_.\/]?(\d{1,2})[-_.\/]?(\d{1,2})/);
+  if (m) return `${m[1]}-${String(m[2]).padStart(2, "0")}-${String(m[3]).padStart(2, "0")}`;
+  /* 形如 1226 / 12.26 / 12-26 的短日期：月份需在 1-12、日期在 1-31 */
+  const re = /(?<!\d)(\d{1,2})[-_.\/](\d{1,2})(?!\d)/g;
+  let last = null;
+  for (const mm of s.matchAll(re)) {
+    const mo = Number(mm[1]), da = Number(mm[2]);
+    if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) last = { mo, da };
+  }
+  if (!last) {
+    const re2 = /(?<!\d)(\d{2})(\d{2})(?!\d)/g;
+    for (const mm of s.matchAll(re2)) {
+      const mo = Number(mm[1]), da = Number(mm[2]);
+      if (mo >= 1 && mo <= 12 && da >= 1 && da <= 31) last = { mo, da };
+    }
+  }
+  if (last) {
+    const year = String(fallbackTs || "").slice(0, 4);
+    const y = /^\d{4}$/.test(year) ? year : new Date(Date.now() + 8 * 3600 * 1000).getUTCFullYear();
+    return `${y}-${String(last.mo).padStart(2, "0")}-${String(last.da).padStart(2, "0")}`;
+  }
+  return "";
+}
+/* 由版本号（YYYYMMDD_HHMMSS）取数据日期 */
+function dateFromTs(ts) {
+  const s = String(ts || "");
+  return /^\d{8}/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : "";
+}
 function toYmd(v) {
   if (v === undefined || v === null || v === "") return "";
   if (typeof v === "number" && Number.isFinite(v)) {
@@ -238,7 +270,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
   const snapshotCache = new Map();
 
   async function loadBundle(wh, keys, manifestOverride) {
-    const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "", today: todayYmd(), selection: {} };
+    const result = { warehouse: wh, manifest: null, modules: {}, updatedAt: "", hasUploads: false, error: "", today: todayYmd(), selection: {}, sources: {} };
     try {
       const manifest = manifestOverride || await ghGetFile(`${storePrefix}/${wh}/manifest.json`);
       if (manifest && manifest.modules) result.manifest = manifest;
@@ -286,6 +318,18 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
             result.fallbacks[key] = ts;
           }
           loaded = true;
+          /* 记录该模块实际使用的文件与时间戳：看板显示的时间必须与其基础文件一致 */
+          const meta = (state?.current?.ts === ts ? state.current : (state?.history || []).find(h => h && h.ts === ts)) || null;
+          const filename = snap.filename || (meta && meta.filename) || "";
+          result.sources[key] = {
+            ts,
+            filename,
+            uploadedAt: (meta && meta.uploadedAt) || "",
+            rowCount: (meta && meta.rowCount) || snap.rowCount || 0,
+            sheetNames: (meta && meta.sheetNames) || snap.sheetNames || [],
+            dataDate: dateFromFilename(filename, ts) || dateFromTs(ts),
+            fallback: ts !== state?.current?.ts
+          };
           break;
         }
       }
@@ -295,11 +339,18 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       }
     }));
     result.hasUploads = Object.keys(result.modules).length > 0;
-    result.updatedAt = result.manifest?.updatedAt || "";
+    /* 全局更新时间取「所选基础文件中最新的上传时间」，而非 manifest 的写入时间，
+       否则任一模块上传都会让所有板块显示同一时间戳，与实际所用文件不符 */
+    const stamps = Object.values(result.sources).map(s => s.uploadedAt || "").filter(Boolean).sort();
+    result.updatedAt = stamps.length ? stamps[stamps.length - 1] : (result.manifest?.updatedAt || "");
     return result;
   }
 
   function info(bundle, kind) {
+    const sources = bundle.sources || {};
+    const used = Object.entries(sources).map(([key, s]) => ({ key, ...s }));
+    /* 板块级数据日期：取所用基础文件里最新的一个 */
+    const dates = used.map(s => s.dataDate || "").filter(Boolean).sort();
     return {
       warehouse: bundle.warehouse,
       source: bundle.hasUploads ? "uploaded" : "builtin",
@@ -309,7 +360,11 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       warning: (bundle.warnings || []).join("；"),
       fallbacks: bundle.fallbacks || {},
       today: bundle.today || "",
-      selection: bundle.selection || {}
+      selection: bundle.selection || {},
+      sources: used,
+      dataDate: dates.length ? dates[dates.length - 1] : "",
+      /* 各板块实际使用的基础文件清单，前端据此显示与文件同步的时间戳 */
+      sourceFiles: used.map(s => `${s.key}:${s.filename || s.ts}${s.dataDate ? `(${s.dataDate})` : ""}`)
     };
   }
 
@@ -317,6 +372,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
   function buildSupplierStock(bundle, base) {
     const sh = sheetWithHeader(bundle.modules["order-check"], 1, ["1、自动订货表-底表", /自动订货表-底表/]);
     if (!sh) return null;
+    const src = (bundle.sources || {})["order-check"] || {};
     const C = {
       code: col(sh.header, "商品编码", 1), barcode: col(sh.header, "商品条码", 2),
       name: col(sh.header, "商品名称", 3), spec: col(sh.header, "规格型号", 4),
@@ -344,9 +400,10 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     items.sort((a, b) => a.supplier.localeCompare(b.supplier, "zh-CN") || b.monthlyPlan - a.monthlyPlan || a.code.localeCompare(b.code));
     return {
       ...base,
-      asOf: toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
-      sourceFile: bundle.modules["order-check"].filename || "",
-      updatedAt: bundle.updatedAt || stamp(),
+      asOf: src.dataDate || dateFromTs(src.ts) || toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
+      sourceFile: bundle.modules["order-check"].filename || src.filename || "",
+      updatedAt: src.uploadedAt || bundle.updatedAt || stamp(),
+      sourceTs: src.ts || "",
       suppliers: [...new Set(items.map(x => x.supplier))].sort((a, b) => a.localeCompare(b, "zh-CN")),
       rows: items
     };
@@ -432,12 +489,21 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       regionMap.get(reg).plan = r2(regionMap.get(reg).plan + plan / 10000);
     }
     const regions = [...regionMap.entries()].map(([name, v]) => ({ name, plan: r2(v.plan), act: r2(v.act) }));
+    /* 配送计划的时间戳必须与其实际使用的基础文件一致：
+       门店-营业日汇总 / 部门汇总 / 督导片区对照分别记录来源，取其中最新的上传时间。 */
+    const srcs = ["store-business-daily", "dept-summary", "supervisor-areas"]
+      .map(k => (bundle.sources || {})[k]).filter(s => s && s.ts);
+    const stamps = srcs.map(s => s.uploadedAt || "").filter(Boolean).sort();
+    const srcDates = srcs.map(s => s.dataDate || "").filter(Boolean).sort();
     return {
       ...base,
       daily, stores, categories, regions,
       storeRegions: [...new Set(stores.map(s => `${s.name}|${s.region || "未分配"}`))]
         .map(x => { const [name, region] = x.split("|"); return { name, region }; }),
-      updatedAt: bundle.updatedAt || stamp()
+      updatedAt: stamps.length ? stamps[stamps.length - 1] : (bundle.updatedAt || stamp()),
+      asOf: srcDates.length ? srcDates[srcDates.length - 1] : (base.updatedAt || ""),
+      sourceTs: srcs.map(s => s.ts).join(","),
+      sourceFiles: srcs.map(s => s.filename || s.ts)
     };
   }
 
@@ -445,6 +511,9 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
   function buildInventory(bundle, base) {
     const invSnap = bundle.modules["order-check"], delSnap = bundle.modules["goods-summary"];
     if (!invSnap || !delSnap) return null;
+    const invSrc = (bundle.sources || {})["order-check"] || {};
+    const delSrc = (bundle.sources || {})["goods-summary"] || {};
+    const invStamps = [invSrc.uploadedAt, delSrc.uploadedAt].filter(Boolean).sort();
     const shInv = sheetWithHeader(invSnap, 0, ["基础数据-当日库存表-日更新", /当日库存表/]);
     const shDel = sheetWithHeader(delSnap, 2, [/工作表0|商品汇总/]) || sheetWithHeader(delSnap, 0, [/工作表0|商品汇总/]);
     if (!shInv || !shDel) return null;
@@ -696,7 +765,12 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         invAmount: r2(x.invAmount), turnoverDays: x.turnoverDays === null ? null : r1(x.turnoverDays), health: x.health }));
     return {
       ...base,
-      asOf, sourceFile: invSnap.filename || "", updatedAt: bundle.updatedAt || stamp(),
+      /* 库存分析的时间戳/数据日期跟随实际使用的核验表与商品汇总文件 */
+      asOf: invSrc.dataDate || dateFromTs(invSrc.ts) || asOf,
+      sourceFile: invSnap.filename || invSrc.filename || "",
+      updatedAt: invStamps.length ? invStamps[invStamps.length - 1] : (bundle.updatedAt || stamp()),
+      sourceTs: [invSrc.ts, delSrc.ts].filter(Boolean).join(","),
+      sourceFiles: [invSrc, delSrc].filter(s => s && s.ts).map(s => s.filename || s.ts),
       summary: { skuCount: all.length, inventorySku: all.filter(x => x.invQty > 0).length,
         deliverySku: all.filter(x => x.deliveryQty > 0).length, matchedSku: all.filter(x => x.invQty > 0 && x.deliveryQty > 0).length,
         zeroOrNegativeSku: negSku + zeroSku, negativeSku: negSku, zeroSku,
@@ -815,8 +889,17 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     });
     const top = stores.slice().sort((a, b) => b.deliveryAmt - a.deliveryAmt).slice(0, 20);
     const wh = (inv || {}).warehouse || base.warehouseCategories || [];
+    /* 门店分析的时间戳跟随其实际使用的三份基础文件 */
+    const saSrcs = ["region-stock", "store-goods", "abc-analysis"]
+      .map(k => (bundle.sources || {})[k]).filter(s => s && s.ts);
+    const saStamps = saSrcs.map(s => s.uploadedAt || "").filter(Boolean).sort();
+    const saDates = saSrcs.map(s => s.dataDate || "").filter(Boolean).sort();
     return {
-      ...base, updatedAt: bundle.updatedAt || stamp(),
+      ...base,
+      updatedAt: saStamps.length ? saStamps[saStamps.length - 1] : (bundle.updatedAt || stamp()),
+      asOf: saDates.length ? saDates[saDates.length - 1] : (base.asOf || ""),
+      sourceTs: saSrcs.map(s => s.ts).join(","),
+      sourceFiles: saSrcs.map(s => s.filename || s.ts),
       deliveryAmountPeriod: base.deliveryAmountPeriod || "",
       summary: { warehouseSku: wh.sku || 0, warehouseAmount: wh.amount || 0,
         warehouseNegativeSku: wh.negativeSku || 0, warehouseZeroStock: wh.zeroSku || 0,
@@ -843,12 +926,17 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     };
     if (C.code < 0 || C.stock < 0 || C.threshold < 0) return null;
     const yMap = buildYStatusMap(shOrder);
+    /* 缺货清单的「统计日期」必须等于其基础文件（核验表）的数据日期，
+       不能写死为「今天」：上传 1226 的核验表时，行上必须显示 2026-12-26 */
+    const shSrcMeta = (bundle.sources || {})["order-check"] || {};
+    const rowStatDate = shSrcMeta.dataDate || dateFromTs(shSrcMeta.ts)
+      || toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10));
     const rows = [];
     for (const r of shOrder.data) {
       const code = normCode(r[C.code]);
       if (!code) continue;
       const stock = num(r[C.stock]), threshold = num(r[C.threshold]);
-      rows.push({ statDate: toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)),
+      rows.push({ statDate: rowStatDate,
         code, barcode: text(r[C.barcode]), name: text(r[C.name]), spec: text(r[C.spec]),
         dept: text(r[C.dept]), category: refineCategory(normalizeCategory(r[C.dept]), yStatusOf(yMap, code, r[C.barcode])),
         isA: text(r[C.abc]).charAt(0).toUpperCase() === "A",
@@ -1015,7 +1103,14 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const awShortage = { total: rows.filter(r => r.aw !== null && r.aw <= 0).length,
       aTotal: awList.length, aSkuTotal: rows.filter(r => r.isA).length,
       categories: [...awCatMap.values()], aList: awList };
-    const md = toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)).slice(5);
+    /* 缺货预警的日期必须来自实际使用的核验表文件（文件名含 1226 → 12-26），
+       不能写死为「今天」：上传昨日文件时看板仍应显示该文件的数据日期 */
+    const shSrc = (bundle.sources || {})["order-check"] || {};
+    const shStamps = ["order-check", "guiyang-stock", "guiyang-audit", "wholesale-orders", "goods-summary", "ande-warning"]
+      .map(k => (bundle.sources || {})[k]).filter(s => s && s.ts);
+    const shStampList = shStamps.map(s => s.uploadedAt || "").filter(Boolean).sort();
+    const srcDate = shSrc.dataDate || dateFromTs(shSrc.ts);
+    const md = srcDate ? srcDate.slice(5) : toYmd(new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)).slice(5);
     const date = md.replace(/^0/, "").replace("-0", "-");
     const summary = {
       tongrenTotal: trTotal, tongrenA: trA, tongrenARate: pct(trA, trTotal),
@@ -1049,11 +1144,16 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     };
     return {
       ...base, date, currentDate: date, importedAt: dayData.importedAt,
-      updatedAt: bundle.updatedAt || stamp(), summary,
+      updatedAt: shStampList.length ? shStampList[shStampList.length - 1] : (bundle.updatedAt || stamp()),
+      sourceTs: shStamps.map(s => s.ts).join(","),
+      sourceFiles: shStamps.map(s => s.filename || s.ts),
+      statDate: srcDate || base.statDate || "",
+      summary,
       tongren: dayData.tongren, guiyang: dayData.guiyang,
       minDelivery: dayData.minDelivery, expiry: dayData.expiry, slow: dayData.slow,
       promotion: dayData.promotion, awShortage, shortageList,
-      days: { [date]: dayData }, notes: dayData.notes
+      /* 历史日期一并保留，上传新文件只覆盖对应日期，不清空历史 */
+      days: { ...(base.days || {}), [date]: dayData }, notes: dayData.notes
     };
   }
 
