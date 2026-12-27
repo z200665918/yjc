@@ -257,6 +257,12 @@ td{
   color:var(--txt); border-bottom:1px solid var(--line2); vertical-align:middle;
 }
 td.mono{text-align:right;font-variant-numeric:tabular-nums}
+/* 超长单元格（多条码串 / 长名称）统一省略号收尾，完整值用 title 悬浮查看 */
+.cellClip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcCell{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+/* 缺货清单列宽固定，超宽时由 .tbWrap 横向滚动 */
+#shListTable{table-layout:fixed !important;width:1560px !important;max-width:none !important}
+#shListTable td,#supTbl td{overflow:hidden;text-overflow:ellipsis}
 tbody tr{border-bottom:1px solid var(--line2);transition:background .12s}
 tbody tr:nth-child(even) td{background:rgba(40,36,24,.016)}
 tbody tr:hover td{background:var(--brandSoft) !important}

@@ -1462,6 +1462,12 @@ td{
   color:var(--txt); border-bottom:1px solid var(--line2); vertical-align:middle;
 }
 td.mono{text-align:right;font-variant-numeric:tabular-nums}
+/* 超长单元格（多条码串 / 长名称）统一省略号收尾，完整值用 title 悬浮查看 */
+.cellClip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bcCell{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
+/* 缺货清单列宽固定，超宽时由 .tbWrap 横向滚动 */
+#shListTable{table-layout:fixed !important;width:1560px !important;max-width:none !important}
+#shListTable td,#supTbl td{overflow:hidden;text-overflow:ellipsis}
 tbody tr{border-bottom:1px solid var(--line2);transition:background .12s}
 tbody tr:nth-child(even) td{background:rgba(40,36,24,.016)}
 tbody tr:hover td{background:var(--brandSoft) !important}
@@ -2321,6 +2327,11 @@ body.full-mode .foot{padding-bottom:64px !important}
     <h3><i></i><span id="shListTitle">缺货清单</span><small id="shListSub">--</small></h3>
     <div class="psFilters" id="shListFilters"></div>
     <div class="tbWrap"><table id="shListTable">
+      <colgroup>
+        <col style="width:52px"><col style="width:100px"><col style="width:78px"><col style="width:124px"><col style="width:200px">
+        <col style="width:58px"><col style="width:86px"><col style="width:86px"><col style="width:126px"><col style="width:96px">
+        <col style="width:96px"><col style="width:84px"><col style="width:156px"><col style="width:108px"><col style="width:110px">
+      </colgroup>
       <thead><tr><th>序号</th><th>统计日期</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>A类品</th><th>商品部门</th><th>商品类别</th><th>商品规格</th><th>当前可用库存</th><th>当前在途库存</th><th>贵阳库存</th><th>供应商</th><th>缺货原因</th><th>到货时间</th></tr></thead>
       <tbody id="shListTbl"></tbody>
     </table></div>
@@ -2513,6 +2524,21 @@ const fmt0 = n => Math.round(n).toLocaleString("zh-CN");
 const fmt2 = n => (Math.round(n*100)/100).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmtQty = n => Number(n || 0).toLocaleString("zh-CN",{maximumFractionDigits:4});
 const displayWidth = s => { let w=0; for(const ch of String(s===null||s===undefined?"":s)) w += ch.charCodeAt(0) <= 255 ? 1 : 2; return w; };
+/* 条码字段可能包含多条码串（如「a,b,c…共10个」），直接整串渲染会把表格列撑到近千像素。
+   表格内统一压缩为「首个条码 等N个」，完整值用 title 悬浮查看，避免挤压相邻列。 */
+const barcodeText = v => {
+  const s = String(v === null || v === undefined ? "" : v).trim();
+  if(!s) return "";
+  const parts = s.split(/[,，;；\s]+/).map(x=>x.trim()).filter(Boolean);
+  return parts.length > 1 ? `${parts[0]} 等${parts.length}个` : s;
+};
+const barcodeCell = v => {
+  const s = String(v === null || v === undefined ? "" : v).trim();
+  if(!s) return "--";
+  const parts = s.split(/[,，;；\s]+/).map(x=>x.trim()).filter(Boolean);
+  if(parts.length <= 1) return esc(s);
+  return `<span class="bcCell" title="${esc(s)}">${esc(parts[0])} 等${parts.length}个</span>`;
+};
 const normRegion = n => String(n || "").replace(/片区$/, "").trim();
 const pct = n => (n*100).toFixed(1)+"%";
 function animatePct(el, target){
@@ -3137,7 +3163,7 @@ function shRender(){
   const minDelivery = day.minDelivery || {list:[]};
   $("#shMinDeliverySub").textContent = `统计日期为当日 · 核验表底表 AL列当前库存 > 0 且 < BY列配送系数 · 合计 ${fmt0(minDelivery.total||minDelivery.list.length)} 项`;
   shRenderWarn($("#shMinDeliveryList"), minDelivery.list, (r,i)=>[
-    `<td class="mono">${i+1}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode||"--"}</td><td><b>${r.name}</b>${r.isA?` <span class="badgeA">A</span>`:""}</td>`,
+    `<td class="mono">${i+1}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${barcodeCell(r.barcode)}</td><td><b>${r.name}</b>${r.isA?` <span class="badgeA">A</span>`:""}</td>`,
     `<td class="mono">${fmtQty(r.stock)}</td><td class="mono">${fmtQty(r.minQty)}</td><td class="mono neg">${fmtQty(r.gap)}</td><td>${r.unit||"--"}</td><td>${r.supplier||"未匹配供应商"}</td>`
   ], 10, "当日暂无达不到最小配送量商品");
   const exp = day.expiry || {list:[]}, slow = day.slow || {list:[]};
@@ -3146,12 +3172,12 @@ function shRender(){
   shWarnSummary($("#shExpirySummary"), exp.list, true);
   shWarnSummary($("#shSlowSummary"), slow.list);
   shRenderWarn($("#shExpiryList"), exp.list, r=>[
-    `<td>${r.andeWarning||"否"}</td><td>${r.seq||"--"}</td><td>${r.type}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode}</td><td><b>${r.name}</b></td><td>${r.unit||"--"}</td>`,
+    `<td>${r.andeWarning||"否"}</td><td>${r.seq||"--"}</td><td>${r.type}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${barcodeCell(r.barcode)}</td><td><b>${r.name}</b></td><td>${r.unit||"--"}</td>`,
     `<td class="mono">${fmt(r.qty)}</td><td class="mono">${fmt(r.amount)}</td><td>${r.producedAt||"--"}</td><td>${r.expiredAt||"--"}</td>`,
     `<td class="mono">${fmt(r.shelfDays)}天</td><td class="mono ${r.remainDays<0?"neg":""}">${fmt(r.remainDays)}天</td>`
   ], 14, "当日暂无临期商品", r=>r.andeWarning==="否" ? "andeWarnRow" : "");
   shRenderWarn($("#shSlowList"), slow.list, r=>[
-    `<td>${r.seq||"--"}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode}</td><td><b>${r.name}</b></td><td>${r.unit||"--"}</td>`,
+    `<td>${r.seq||"--"}</td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${barcodeCell(r.barcode)}</td><td><b>${r.name}</b></td><td>${r.unit||"--"}</td>`,
     `<td class="mono">${fmt(r.qty)}</td><td class="mono">${fmt(r.amount)}</td><td>${r.lastInbound||"--"}</td>`,
     `<td class="mono">${fmt(r.inDays)}天</td><td class="mono">${fmt(r.delivery30)}</td>`
   ], 11, "当日暂无滞销商品");
@@ -3159,7 +3185,7 @@ function shRender(){
   const pv = v => v === null || v === undefined ? "—" : fmtQty(v);
   $("#shPromotionSub").textContent = `清单：滞销促销情况-根据促销更新（表内商品均需促销处理） · N列上限 · AK列已配送（90天÷3） · 合计 ${fmt0(promo.total||promo.list.length)} 项（有配送记录 ${fmt0(promo.withRecord||0)} 项）`;
   shRenderWarn($("#shPromotionList"), promo.list, (r,i)=>[
-    `<td class="mono">${i+1}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode||"--"}</td><td><b>${r.name}</b>${r.stopped?` <span class="badgeA">中止</span>`:""}</td><td>${r.spec||"--"}</td><td>${r.unit||"--"}</td>`,
+    `<td class="mono">${i+1}</td><td class="mono">${r.code}</td><td class="mono">${barcodeCell(r.barcode)}</td><td><b>${r.name}</b>${r.stopped?` <span class="badgeA">中止</span>`:""}</td><td>${r.spec||"--"}</td><td>${r.unit||"--"}</td>`,
     `<td class="mono">${fmtQty(r.limit)}</td><td class="mono">${pv(r.delivered)}</td><td class="mono">${pv(r.remaining)}</td>`,
     `<td class="mono ${r.progress!==null && r.progress<100 ? "neg" : ""}">${r.progress===null||r.progress===undefined?"—":(r.progress.toFixed(1)+"%")}</td><td>${r.hasRecord?"有":"无"}</td>`
   ], 11, "当日暂无促销进度数据");
@@ -3206,7 +3232,7 @@ function awRender(){
   $("#awCategoryFoot").innerHTML = `<td>合计</td><td class="mono">${fmt0(catTotal)}</td><td class="mono">${fmt0(catShort)}</td><td class="mono">${catRate}</td><td class="mono">${fmt0(catA)}</td>`;
   shFillSelect($("#awCategoryFilter"), cats.map(x=>x.category));
   shRenderList($("#awList"), a.aList||[], r=>[
-    `<td></td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${r.barcode||"--"}</td><td><b>${r.name}</b></td>`,
+    `<td></td><td>${r.category}</td><td class="mono">${r.code}</td><td class="mono">${barcodeCell(r.barcode)}</td><td><b>${r.name}</b></td>`,
     `<td class="mono ${r.stock<0?"neg":""}">${fmt(r.stock)}</td><td>${r.supplier||"未匹配供应商"}</td>`
   ], "#awSearch", "#awCategoryFilter", 7);
   [...$("#awList").querySelectorAll("tr")].forEach((tr,i)=>{ if(tr.cells[0]) tr.cells[0].textContent = i+1; });
@@ -3240,27 +3266,39 @@ function renderSupplierStock(){
   ].map(x=>`<div class="kpi" style="--c:${x.c}"><div class="k">${x.k}</div><div class="v mono">${x.v}<em>${x.u}</em></div><div class="m">${x.m}</div></div>`).join("");
   $("#supStatus").textContent = `数据日期 ${d.asOf||"--"} · 显示 ${rows.length} / ${all.length} 行 · ${nSup} 个供应商`;
   /* 列宽按内容自动匹配文字长度：中文按 2 个字符宽度计，取表头与各列最长值 */
+  const SUP_COL_CAP = [46, 80, 140, 196, 132, 74, 82, 96, 108, 84, 104, 122];
   const supCols = [
     ...document.querySelectorAll("#supTbl thead th")
   ].map((th, c) => {
     let w = displayWidth(th.textContent.trim());
     for (const r of rows) {
-      const vals = [()=>String(rows.length), ()=>r.code, ()=>r.barcode, ()=>r.name, ()=>r.spec, ()=>r.unit, ()=>r.category,
+      const vals = [()=>String(rows.length), ()=>r.code, ()=>barcodeText(r.barcode), ()=>r.name, ()=>r.spec, ()=>r.unit, ()=>r.category,
         ()=>fmt0(r.ai), ()=>fmt0(r.aj), ()=>r.factor, ()=>fmt0(r.monthlyPlan), ()=>r.supplier];
       if (vals[c]) w = Math.max(w, displayWidth(vals[c]()));
     }
-    return Math.min(420, Math.max(56, w * 8 + 26));
+    const cap = SUP_COL_CAP[c] || 420;
+    return Math.min(cap, Math.max(56, w * 8 + 26));
   });
   let cg = $("#supColGroup");
   if (!cg) { cg = document.createElement("colgroup"); cg.id = "supColGroup"; $("#supTbl").insertBefore(cg, $("#supTbl").firstChild); }
   cg.innerHTML = supCols.map(w=>`<col style="width:${w}px">`).join("");
+  /* 固定表格布局 + 明确总宽：列宽不再被超长内容撑开；容器更宽时列按比例铺满，更窄时横向滚动 */
+  const supTbl = $("#supTbl");
+  const supColsSum = supCols.reduce((a, b) => a + b, 0);
+  const supWrap = supTbl.closest(".tbWrap");
+  const supAvail = Math.max(960, (supWrap ? supWrap.clientWidth : 0) || 0);
+  supTbl.style.tableLayout = "fixed";
+  supTbl.style.width = Math.max(supColsSum, supAvail) + "px";
+  supTbl.style.minWidth = Math.max(supColsSum, supAvail) + "px";
   const ylw = "color:#8a6300;background:#fff4c2;font-weight:700";
   $("#supTbody").innerHTML = rows.map((r,i)=>`<tr>
-    <td class="mono">${i+1}</td><td class="mono">${esc(r.code)}</td><td class="mono">${esc(r.barcode)}</td>
-    <td>${esc(r.name)}</td><td>${esc(r.spec)}</td><td>${esc(r.unit)}</td><td>${esc(r.category)}</td>
+    <td class="mono">${i+1}</td><td class="mono">${esc(r.code)}</td><td class="mono">${barcodeCell(r.barcode)}</td>
+    <td><span class="cellClip" title="${esc(r.name)}">${esc(r.name)}</span></td>
+    <td><span class="cellClip" title="${esc(r.spec||"--")}">${esc(r.spec||"--")}</span></td>
+    <td>${esc(r.unit)}</td><td>${esc(r.category)}</td>
     <td class="mono">${fmt0(r.ai)}</td><td class="mono">${fmt0(r.aj)}</td><td class="mono">${esc(r.factor)}</td>
     <td class="mono" style="${ylw}" data-sort-num="${r.monthlyPlan}">${fmt0(r.monthlyPlan)}</td>
-    <td>${esc(r.supplier)}</td>
+    <td><span class="cellClip" title="${esc(r.supplier)}">${esc(r.supplier)}</span></td>
   </tr>`).join("") || `<tr><td colspan="12" style="text-align:center;color:var(--txt3);padding:18px">无匹配数据</td></tr>`;
   $("#supFoot").innerHTML = `<td colspan="10" style="text-align:right">合计（${rows.length} 行）</td><td class="mono" style="${ylw}">${fmt0(sumMonthly)}</td><td></td>`;
   applySavedSorts();
@@ -3553,7 +3591,7 @@ function invRender(){
   const q = d.quadrants || {}, qrows = q.rows || [];
   $("#invQuadSub").textContent = `${q.basis||"--"} · 含税库存分界 ${fmt2(q.thresholdInv||0)}万 / 出库分界 ${fmt2(q.thresholdOut||0)}万`;
   $("#invQuadGrid").innerHTML = qrows.map(x=>`<div class="quadItem"><div class="k">${x.label}</div><div class="v mono">${fmt0(x.sku)} SKU</div><div class="d">${x.desc}<br>含税库存 ${fmt2(x.invAmount)}万 · 出库 ${fmt2(x.deliveryAmount)}万 · 库存占比 ${x.invShare}%</div></div>`).join("");
-  $("#invQuadTbl").innerHTML = qrows.map(x=>{ const it=(x.items||[])[0]||{}; return `<tr><td><b>${x.label}</b></td><td class="mono">${fmt0(x.sku)}</td><td class="mono">${fmt2(x.invAmount)}</td><td class="mono">${fmt2(x.deliveryAmount)}</td><td class="mono">${x.invShare}%</td><td>${it.name?`${it.name}（${it.code}）`:"--"}</td></tr>`; }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--txt3);padding:18px">暂无数据</td></tr>`;
+  $("#invQuadTbl").innerHTML = qrows.map(x=>{ const it=(x.items||[])[0]||{}; const nm = it.name?`${it.name}（${it.code}）`:"--"; return `<tr><td><b>${x.label}</b></td><td class="mono">${fmt0(x.sku)}</td><td class="mono">${fmt2(x.invAmount)}</td><td class="mono">${fmt2(x.deliveryAmount)}</td><td class="mono">${x.invShare}%</td><td><span class="cellClip" style="max-width:260px" title="${esc(nm)}">${esc(nm)}</span></td></tr>`; }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--txt3);padding:18px">暂无数据</td></tr>`;
 
   const svg = $("#invQuadChart");
   const pts = (q.points||[]).slice().sort((a,b)=>(b.x+b.y)-(a.x+a.y)).slice(0,900);
@@ -4222,10 +4260,10 @@ function renderShortageList(){
       : `<td>${esc(r.reason || "")}</td>`;
     return `<tr>
       <td class="mono">${i+1}</td>
-      <td>${esc(r.statDate)}</td>
+      <td class="mono">${esc(r.statDate)}</td>
       <td class="mono">${esc(r.code)}</td>
-      <td class="mono">${esc(r.barcode)}</td>
-      <td>${esc(r.name)}</td>
+      <td class="mono">${barcodeCell(r.barcode)}</td>
+      <td><span class="cellClip" title="${esc(r.name)}">${esc(r.name)}</span></td>
       <td>${r.isA ? '<span class="badgeA">A</span>' : "--"}</td>
       <td>${esc(r.dept)}</td>
       <td>${esc(r.category)}</td>
@@ -4233,7 +4271,7 @@ function renderShortageList(){
       <td class="mono" data-sort-num="${Number(r.available) || 0}">${fmtQty(r.available)}</td>
       <td class="mono" data-sort-num="${Number(r.transit) || 0}">${fmtQty(r.transit)}</td>
       <td class="mono" data-sort-num="${Number(r.gyStock) || 0}">${fmtQty(r.gyStock)}</td>
-      <td>${esc(r.supplier || "")}</td>
+      <td><span class="cellClip" style="max-width:180px" title="${esc(r.supplier || "")}">${esc(r.supplier || "")}</span></td>
       ${reasonCell}
       <td style="color:${ac};font-weight:600">${esc(a)}</td>
     </tr>`;

@@ -96,6 +96,7 @@ const server = http.createServer(async (req, res) => {
       const wh = url.searchParams.get("warehouse") || "tongren";
       if (kind === "health") return json(res, { ok: true });
       if (kind === "session") return json(res, { ok: true, user: { username: "yjccg", role: "admin" } });
+      if (kind === "delivery-margin") return json(res, { ok: true, data: readJson("data/delivery-margin.json") });
       if (kind === "hub-summary") {
         const [inv, sup] = await Promise.all([dataset(wh, "inventory-analysis"), dataset(wh, "supplier-stock")]);
         const id = inv.data || {}, sd = sup.data || {};
