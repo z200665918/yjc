@@ -99,11 +99,17 @@ const server = http.createServer(async (req, res) => {
       if (kind === "hub-summary") {
         const [inv, sup] = await Promise.all([dataset(wh, "inventory-analysis"), dataset(wh, "supplier-stock")]);
         const id = inv.data || {}, sd = sup.data || {};
+        const invFiles = (inv.meta && inv.meta.sourceFiles) || [];
+        const supFiles = (sup.meta && sup.meta.sourceFiles) || [];
         return json(res, { ok: true, data: {
           inventorySummary: id.summary || null,
           inventoryUpdatedAt: id.updatedAt || null,
+          inventorySourceFiles: invFiles,
+          inventoryDataDate: (inv.meta && inv.meta.dataDate) || "",
           supplierRowCount: Array.isArray(sd.rows) ? sd.rows.length : null,
-          supplierUpdatedAt: sd.updatedAt || null
+          supplierUpdatedAt: sd.updatedAt || null,
+          supplierSourceFiles: supFiles,
+          supplierDataDate: (sup.meta && sup.meta.dataDate) || ""
         } });
       }
       if (!["dashboard", "shortage", "inventory-analysis", "supplier-stock", "store-analysis"].includes(kind))

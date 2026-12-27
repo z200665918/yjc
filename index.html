@@ -4721,9 +4721,20 @@ function hubSourceOf(cardId){
   const api = HUB_SRC_API[cardId]; if(!api) return {file:"", when:""};
   const key = Object.keys(DATA_HEALTH).find(k => k.startsWith(api));
   const h = key ? DATA_HEALTH[key] : null;
-  if(!h || !Array.isArray(h.sources) || !h.sources.length) return {file:"", when:(h&&h.updatedAt)||""};
-  const s = h.sources.slice().sort((a,b)=> String(b.uploadedAt||"").localeCompare(String(a.uploadedAt||"")))[0];
-  return { file: s.filename || s.key || "", when: s.uploadedAt || (h.updatedAt||""), date: s.dataDate || "" };
+  if(h && Array.isArray(h.sources) && h.sources.length){
+    const s = h.sources.slice().sort((a,b)=> String(b.uploadedAt||"").localeCompare(String(a.uploadedAt||"")))[0];
+    return { file: s.filename || s.key || "", when: s.uploadedAt || (h.updatedAt||""), date: s.dataDate || "" };
+  }
+  /* 库存结构 / 供应商备货的指标来自 hub-summary，这里回落到其实际使用的基础文件 */
+  const sum = HUB_SUMMARY || {};
+  const raw = cardId === "supplier" ? sum.supplierSourceFiles : sum.inventorySourceFiles;
+  if(Array.isArray(raw) && raw.length){
+    const names = raw.map(f => String(f).replace(/^[^:]+:/,"").replace(/\([^)]*\)\s*$/,"").trim()).filter(Boolean);
+    const when = cardId === "supplier" ? sum.supplierUpdatedAt : sum.inventoryUpdatedAt;
+    const date = cardId === "supplier" ? sum.supplierDataDate : sum.inventoryDataDate;
+    if(names.length) return { file: names.join("、"), when: when || "", date: date || "" };
+  }
+  return {file:"", when:(h&&h.updatedAt)||""};
 }
 function hubRender(){
   const host = $("#hubView"); if(!host) return;

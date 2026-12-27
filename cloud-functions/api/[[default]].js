@@ -1495,8 +1495,12 @@ export default async function onRequest(context) {
       return json({ ok: true, data: {
         inventorySummary: inv.data && inv.data.summary ? inv.data.summary : null,
         inventoryUpdatedAt: inv.data && inv.data.updatedAt ? inv.data.updatedAt : null,
+        inventorySourceFiles: Array.isArray(inv.sourceFiles) ? inv.sourceFiles : [],
+        inventoryDataDate: inv.dataDate || "",
         supplierRowCount: sup.data && Array.isArray(sup.data.rows) ? sup.data.rows.length : null,
-        supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null
+        supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null,
+        supplierSourceFiles: Array.isArray(sup.sourceFiles) ? sup.sourceFiles : [],
+        supplierDataDate: sup.dataDate || ""
       } }, 200, request);
     }
     if (pathname === "/api/dashboard") {
