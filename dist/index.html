@@ -4333,6 +4333,16 @@ async function dcDownloadAllTemplates(){
     await new Promise(r=>setTimeout(r, 300));
   }
 }
+/* /api/modules 的 modules 是数组（元素含 key/current），兼容旧对象形态 */
+function dcModuleState(mods, key){
+  const list = mods && mods.modules;
+  if(!list) return null;
+  return Array.isArray(list) ? list.find(x => x && x.key === key) : list[key];
+}
+function dcCurrentTs(mods, key){
+  const st = dcModuleState(mods, key);
+  return (st && (st.currentTs || (st.current && st.current.ts))) || "";
+}
 async function dcLoadModules(force){
   const wh = CURRENT_WAREHOUSE;
   if(!force){
@@ -4642,16 +4652,13 @@ async function dcUploadDirect(key, file, onProgress){
       if(rowCount && doneRows && doneRows !== rowCount){
         throw new Error(`云端入库行数(${doneRows})与上传解析结果(${rowCount})不一致，请重新上传`);
       }
-      const mods0 = await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 });
-      const st0 = mods0 && mods0.modules && mods0.modules[key];
-      const curTs0 = st0 && (st0.currentTs || (st0.current && st0.current.ts));
-      if(!curTs0 || String(curTs0) !== String(uploadId).slice(0, 8)){
+      /* /api/modules 返回 modules 数组，需按 key 查找；不可直接用 mods.modules[key] */
+      const curTs0 = dcCurrentTs(await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 }), key);
+      if(!curTs0 || String(curTs0).indexOf(String(uploadId).slice(0, 8)) < 0){
         for(let k=0;k<12;k++){
           await new Promise(r=>setTimeout(r, 1500));
-          const mods = await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 });
-          const stt = mods && mods.modules && mods.modules[key];
-          const curTs = stt && (stt.currentTs || (stt.current && stt.current.ts));
-          if(curTs && (String(curTs).indexOf(uploadId.slice(0,8)) >= 0 || k >= 5)) break;
+          const curTs = dcCurrentTs(await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 }), key);
+          if(curTs && (String(curTs).indexOf(String(uploadId).slice(0,8)) >= 0 || k >= 5)) break;
         }
       }
       return st;
@@ -4686,17 +4693,18 @@ async function dcUpload(key, file){
             ? await dcUploadChunked(body)
             : await api("/api/upload", { method:"POST", body: JSON.stringify(body) });
         }
-        /* 关键修复：必须回读 manifest 确认 current 已切到新版本（ts），才视为更新成功 */
+        /* 关键修复：直接读 /api/modules 核对 current 已切到新版本（ts），
+           不能用 dcLoadModules(true) 的返回值——它返回 undefined 且 DC_MODULES 是数组而非对象 */
         setDcProgress(96, "上传完成，正在核对云端数据是否已更新…");
         DC_CACHE[CURRENT_WAREHOUSE] = null;
         const expectTs = j && (j.ts || (j.snapshot && j.snapshot.ts));
         let confirmed = !expectTs;
         for (let i = 0; i < 20; i++) {
-          const mf = await dcLoadModules(true);
-          const stt = mf && mf.modules && mf.modules[key];
-          if (stt && stt.current && stt.current.ts === expectTs) { confirmed = true; break; }
+          const mf = await api(`/api/modules?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 180000 });
+          if (expectTs && dcCurrentTs(mf, key) === expectTs) { confirmed = true; break; }
           await new Promise(r => setTimeout(r, 1000));
         }
+        await dcLoadModules(true);
         if (!confirmed) throw new Error(`数据已上传(${expectTs || "?"})，但云端当前版本未切换，请勿重复上传，稍后刷新页面或联系管理员`);
         if($("#dcHistoryPane").style.display !== "none") await dcLoadHistory();
         await refreshDashboard(msg=>setDcProgress(98, msg));
