@@ -1,0 +1,185 @@
+/* 回归测试：大文件（blob 暂存）链路 + 小文件直传链路 修复验证
+   覆盖：① 当前版本真实切换 ② 坏数据不落盘 ③ 同模块并发不丢更新 ④ 多模块并发 ⑤ 锁释放
+   运行：node scripts/test-staging-fix.js  */
+import zlib from "node:zlib";
+const store = new Map();
+globalThis.__TEST_STORE__ = store;
+const { api } = await import("./_test-loader.mjs?" + Date.now());
+
+let pass = 0, fail = 0, only = process.argv[2] || "";
+function assert(name, cond, extra) {
+  cond = !!cond;
+  if (only && name.indexOf(only) < 0) return;
+  if (extra && !cond) console.log("    → " + extra);
+  if (cond) { pass++; console.log("  ✓ " + name); }
+  else { fail++; console.log("  ✗ " + name); }
+}
+function section(t) { console.log("\n" + t); }
+function snapshot(rowCount, extra = {}) {
+  return JSON.stringify(Object.assign({ sheets: { S1: [["a", "b"], [1, 2]] }, sheetNames: ["S1"], rowCount, filename: "t.xlsx" }, extra));
+}
+function gzip(json) { return zlib.gzipSync(Buffer.from(json, "utf8")); }
+let seq = 0;
+function baseMeta(over = {}) {
+  seq++;
+  return Object.assign({
+    uploadId: `u${String(seq).padStart(3, "0")}_${Math.random().toString(36).slice(2, 8)}`,
+    warehouse: "tongren", module: "abc-analysis",
+    filename: "t.xlsx", size: 1234, rowCount: 2, status: "queued",
+    uploadedBy: "yjccg", updatedAt: ""
+  }, over);
+}
+async function putStaging(meta, json) {
+  const gz = gzip(json);
+  const k = `data/staging/${meta.warehouse}/${meta.module}/${meta.uploadId}.p0.bin`;
+  store.set(k, gz);
+  meta.blobKeys = [k];
+  return gz;
+}
+/* 模拟 handleStagingStatus 的推进入口：首次 queued → process；processing → 继续推进 */
+function runJob(meta) {
+  return api.processBlobStaging(meta);
+}
+function readManifest(wh = "tongren") {
+  const p = `data/store/${wh}/manifest.json`;
+  return store.has(p) ? JSON.parse(store.get(p).toString("utf8")) : null;
+}
+function state(wh, key) {
+  const mf = readManifest(wh);
+  return (mf && mf.modules && mf.modules[key]) || { current: null, history: [] };
+}
+function lockLeft(wh = "tongren") { return store.has(`data/store/${wh}/_lock.json`); }
+
+console.log("大文件链路修复回归测试（内存 Blob 模拟）\n");
+
+/* ---------- 用例 1：正常上传后当前版本真实切换 ---------- */
+section("用例 1：正常上传");
+store.clear();
+const m1 = baseMeta();
+await putStaging(m1, snapshot(2));
+const r1 = await runJob(m1);
+assert("状态为 done", r1.status === "done", r1.error);
+assert("返回 ts", !!r1.ts);
+assert("manifest 当前版本已切换到本次 ts", state("tongren", "abc-analysis").current.ts === r1.ts);
+assert("历史版本已保存 1 条", state("tongren", "abc-analysis").history.length === 1);
+assert("索引分片已写入", store.has(`data/store/tongren/abc-analysis/${r1.ts}.json`));
+assert("数据分片已写入", store.has(`data/store/tongren/abc-analysis/${r1.ts}.p0.gz`));
+assert("暂存区已清理", !store.has(`data/staging/tongren/abc-analysis/${m1.uploadId}.p0.bin`));
+assert("任务标记 ts", r1.ts === m1.ts);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 2：坏数据不落盘、不切换 ---------- */
+section("用例 2：行数不一致的坏数据");
+store.clear();
+const m0 = baseMeta();
+await putStaging(m0, snapshot(2));
+const r0 = await runJob(m0);
+const goodTs = r0.ts;
+const m2 = baseMeta();
+await putStaging(m2, snapshot(999)); /* 文件实际 2 行，浏览器声称 999 行 */
+const r2 = await runJob(m2);
+assert("状态为 error", r2.status === "error");
+assert("报错含行数校验", /行数/.test(r2.error || ""), r2.error);
+assert("当前版本未切换", state("tongren", "abc-analysis").current.ts === goodTs);
+assert("历史仍只有 1 条", state("tongren", "abc-analysis").history.length === 1);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 2b：无法解压的垃圾数据 ---------- */
+section("用例 2b：损坏的 gzip");
+store.clear();
+const m2b = baseMeta();
+store.set(`data/staging/tongren/abc-analysis/${m2b.uploadId}.p0.bin`, Buffer.from("not-a-gzip", "utf8"));
+m2b.blobKeys = [`data/staging/tongren/abc-analysis/${m2b.uploadId}.p0.bin`];
+const r2b = await runJob(m2b);
+assert("状态为 error", r2b.status === "error");
+assert("报错提示解压/解析失败", /解压|解析/.test(r2b.error || ""), r2b.error);
+assert("manifest 未生成", readManifest() === null);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 3：不同模块并发，互不覆盖 ---------- */
+section("用例 3：不同模块并发");
+store.clear();
+const ma = baseMeta({ module: "abc-analysis" });
+const mb = baseMeta({ module: "dept-summary" });
+await putStaging(ma, snapshot(2));
+await putStaging(mb, snapshot(2));
+const [ra, rb] = await Promise.all([runJob(ma), runJob(mb)]);
+assert("A 成功", ra.status === "done", ra.error);
+assert("B 成功", rb.status === "done", rb.error);
+assert("A 当前版本正确", state("tongren", "abc-analysis").current.ts === ra.ts);
+assert("B 当前版本正确", state("tongren", "dept-summary").current.ts === rb.ts);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 4：同一模块并发，两次都不丢 ---------- */
+section("用例 4：同一模块并发");
+for (let round = 1; round <= 3; round++) {
+  store.clear();
+  const x = baseMeta({ module: "abc-analysis" });
+  const y = baseMeta({ module: "abc-analysis" });
+  await putStaging(x, snapshot(2, { tag: "x" }));
+  await putStaging(y, snapshot(2, { tag: "y" }));
+  const [rx, ry] = await Promise.all([runJob(x), runJob(y)]);
+  const hist = state("tongren", "abc-analysis").history.map(h => h.ts);
+  const okBoth = rx.status === "done" && ry.status === "done";
+  const okHist = hist.includes(rx.ts) && hist.includes(ry.ts);
+  const okCur = [rx.ts, ry.ts].includes(state("tongren", "abc-analysis").current.ts);
+  assert(`第${round}轮 两次均成功`, okBoth, `x=${rx.status}:${rx.error} y=${ry.status}:${ry.error}`);
+  assert(`第${round}轮 历史含两个版本`, okHist, hist.join(","));
+  assert(`第${round}轮 当前版本指向其一`, okCur);
+  assert(`第${round}轮 锁已释放`, !lockLeft());
+}
+
+/* ---------- 用例 5：多次串行上传，历史累积且当前版本始终最新 ---------- */
+section("用例 5：串行上传 5 次");
+store.clear();
+let lastTs = null;
+for (let i = 0; i < 5; i++) {
+  const mm = baseMeta({ module: "abc-analysis" });
+  await putStaging(mm, snapshot(2, { n: i }));
+  const rr = await runJob(mm);
+  if (rr.status !== "done") { assert(`第${i + 1}次成功`, false, rr.error); break; }
+  lastTs = rr.ts;
+}
+assert("5 次全部完成后当前版本 = 最后一次", state("tongren", "abc-analysis").current.ts === lastTs);
+assert("历史 5 条", state("tongren", "abc-analysis").history.length === 5);
+
+/* ---------- 用例 6：小文件直传链路（commitManifest）并发 ---------- */
+section("用例 6：小文件直传并发");
+store.clear();
+async function directUpload(wh, key, ts, tag) {
+  const { result } = await api.commitManifest(wh, (mf) => {
+    const st = mf.modules[key] || { current: null, history: [] };
+    const meta = { ts, filename: "t.xlsx", uploadedBy: "yjccg", tag };
+    mf.modules[key] = { current: meta, history: st.history.concat([meta]).slice(-60) };
+    return { files: [{ path: `data/store/${wh}/${key}/${ts}.json`, content: JSON.stringify({ tag }) }], result: { ts } };
+  });
+  return result;
+}
+const [d1, d2, d3] = await Promise.all([
+  directUpload("tongren", "abc-analysis", "20261227_100000", "d1"),
+  directUpload("tongren", "abc-analysis", "20261227_100001", "d2"),
+  directUpload("tongren", "abc-analysis", "20261227_100002", "d3")
+]);
+const dhist = state("tongren", "abc-analysis").history.map(h => h.ts);
+assert("3 次直传都成功", [d1, d2, d3].every(x => x && x.ts));
+assert("直传历史含 3 个版本", [d1.ts, d2.ts, d3.ts].every(t => dhist.includes(t)), dhist.join(","));
+assert("直传当前版本指向其一", [d1.ts, d2.ts, d3.ts].includes(state("tongren", "abc-analysis").current.ts));
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 7：大文件 + 小文件混合并发 ---------- */
+section("用例 7：大文件与小文件混合并发");
+store.clear();
+const mixBig = baseMeta({ module: "abc-analysis" });
+await putStaging(mixBig, snapshot(2, { tag: "big" }));
+const [rMixBig, rMixSmall] = await Promise.all([
+  runJob(mixBig),
+  directUpload("tongren", "abc-analysis", "20261227_110000", "small")
+]);
+const mixHist = state("tongren", "abc-analysis").history.map(h => h.ts);
+assert("大文件成功", rMixBig.status === "done", rMixBig.error);
+assert("小文件成功", !!rMixSmall.ts);
+assert("混合后历史含两版本", mixHist.includes(rMixBig.ts) && mixHist.includes(rMixSmall.ts), mixHist.join(","));
+assert("锁已释放", !lockLeft());
+
+console.log(`\n结果：${pass} 通过，${fail} 失败`);
+process.exit(fail ? 1 : 0);

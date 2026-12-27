@@ -299,10 +299,9 @@ function buildSnapshotFiles(wh, key, ts, snapshot, manifest) {
   return files;
 }
 /* 直存压缩分片：复用已上传的 blob SHA，提交时零回读、零重组，避免大文件最后一次提交超时 */
-function buildDirectGzipFiles(wh, key, ts, shas, indexMeta, manifest) {
+function buildDirectGzipFiles(wh, key, ts, shas, indexMeta) {
   const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
   const files = [
-    { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
     { path: `${base}.json`, content: JSON.stringify({ ...indexMeta, _snapshotGzipParts: shas.length }) }
   ];
   for (let i = 0; i < shas.length; i++) files.push({ path: `${base}.p${i}.gz`, sha: shas[i] });
@@ -325,15 +324,100 @@ function normalizeModule(v) {
   if (!MODULE_BY_KEY.has(key)) throw new Error("未知的数据模块");
   return key;
 }
+const MANIFEST_REV_TTL_MS = 1500;
+const MANIFEST_LOCK_MS = 55000;
+const MANIFEST_LOCK_RETRY = 20;
+const manifestRev = new Map();
+function manifestRevPath(wh) { return `${STORE_PREFIX}/${wh}/_rev.json`; }
+function manifestLockPath(wh) { return `${STORE_PREFIX}/${wh}/_lock.json`; }
+async function readRev(wh, force) {
+  const now = Date.now();
+  const cur = manifestRev.get(wh);
+  if (!force && cur && now - cur.at < MANIFEST_REV_TTL_MS) return cur.rev;
+  let rev = cur ? cur.rev : null;
+  try {
+    const store = await getDataStore();
+    const buf = await blobReadRaw(store, manifestRevPath(wh), "strong");
+    if (buf) { try { rev = JSON.parse(buf.toString("utf8")).rev || 0; } catch (_) {} } else rev = 0;
+  } catch (_) {}
+  manifestRev.set(wh, { at: now, rev });
+  return rev;
+}
 async function loadManifest(wh) {
   const cached = manifestCache.get(wh);
-  if (cached && Date.now() - cached.at < MANIFEST_TTL_MS) return cached.data;
+  const rev = await readRev(wh, false);
+  if (cached && (rev === null || cached.rev === rev) && Date.now() - cached.at < MANIFEST_TTL_MS) return cached.data;
   const m = await ghGetFile(manifestPath(wh));
   const result = m && m.modules ? m : blankManifest(wh);
-  manifestCache.set(wh, { at: Date.now(), data: result });
+  manifestCache.set(wh, { at: Date.now(), data: result, rev });
   return result;
 }
-function invalidateManifest(wh) { manifestCache.delete(wh); }
+function invalidateManifest(wh) { manifestCache.delete(wh); manifestRev.delete(wh); }
+async function sleepMs(ms) { return new Promise(r => setTimeout(r, ms)); }
+async function acquireManifestLock(wh) {
+  const store = await getDataStore();
+  const lockKey = manifestLockPath(wh);
+  const token = `${process.pid}_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
+  for (let i = 0; i < MANIFEST_LOCK_RETRY; i++) {
+    let owner = null, createdAt = 0;
+    const cur = await blobReadRaw(store, lockKey, "strong");
+    if (cur) { try { const j = JSON.parse(cur.toString("utf8")); owner = j.owner; createdAt = j.createdAt || 0; } catch (_) {} }
+    if (owner && owner !== token && Date.now() - createdAt < MANIFEST_LOCK_MS) { await sleepMs(200 + Math.min(1500, i * 150)); continue; }
+    try { await store.set(lockKey, JSON.stringify({ owner: token, createdAt: Date.now() })); } catch (_) { await sleepMs(200); continue; }
+    const chk = await blobReadRaw(store, lockKey, "strong");
+    let ok = false;
+    if (chk) { try { ok = JSON.parse(chk.toString("utf8")).owner === token; } catch (_) {} }
+    if (ok) return token;
+    await sleepMs(200 + Math.min(1500, i * 150));
+  }
+  throw new Error("数据正被其他上传任务更新，请稍后重试");
+}
+async function releaseManifestLock(wh, token) {
+  try {
+    const store = await getDataStore();
+    const cur = await blobReadRaw(store, manifestLockPath(wh), "strong");
+    if (cur) { const j = JSON.parse(cur.toString("utf8")); if (j.owner === token) await store.delete(manifestLockPath(wh)); }
+  } catch (_) {}
+}
+async function commitManifest(wh, mutate) {
+  const store = await getDataStore();
+  const lock = await acquireManifestLock(wh);
+  try {
+    manifestCache.delete(wh);
+    const base = await ghGetFile(manifestPath(wh));
+    const mf = base && base.modules ? base : blankManifest(wh);
+    const rev = ((await readRev(wh, true)) || 0) + 1;
+    const ctx = await mutate(mf);
+    mf.updatedAt = stamp();
+    const payload = JSON.stringify(mf, null, 2) + "\n";
+    for (const f of ctx.files || []) {
+      if (f.path === manifestPath(wh)) throw new Error("提交内容中不得直接包含 manifest");
+      if (f.copyFrom) { const b = await blobReadRaw(store, f.copyFrom, "strong"); if (!b) throw new Error("历史快照分片缺失：" + f.copyFrom); f.content = b; delete f.copyFrom; }
+    }
+    await Promise.all((ctx.files || []).map(f => f.delete ? store.delete(f.path) : store.set(f.path, f.content)));
+    await store.set(manifestPath(wh), payload);
+    const back = await blobReadRaw(store, manifestPath(wh), "strong");
+    if (!back || back.toString("utf8") !== payload) throw new Error("manifest 写入后回读校验失败，请重试");
+    await store.set(manifestRevPath(wh), JSON.stringify({ rev, at: stamp() }));
+    manifestCache.set(wh, { at: Date.now(), data: mf, rev });
+    manifestRev.set(wh, { at: Date.now(), rev });
+    return { manifest: mf, rev, result: ctx.result };
+  } finally {
+    await releaseManifestLock(wh, lock);
+  }
+}
+async function verifyCurrent(wh, key, ts, timeoutMs) {
+  const deadline = Date.now() + (timeoutMs || 0);
+  while (true) {
+    try {
+      const store = await getDataStore();
+      const buf = await blobReadRaw(store, manifestPath(wh), "strong");
+      if (buf) { const mf = JSON.parse(buf.toString("utf8")); if (mf.modules && mf.modules[key] && mf.modules[key].current && mf.modules[key].current.ts === ts) return true; }
+    } catch (_) {}
+    if (Date.now() >= deadline) return false;
+    await sleepMs(300);
+  }
+}
 
 /* 按仓库读取 data/store/<warehouse>/ 下的上传模块并合成看板数据；
    该仓库未上传所需模块时回退内置基础数据，保证页面始终可访问。 */
@@ -640,46 +724,29 @@ async function handleUpload(request) {
       return json({ ok: false, error: "模块数据超过 32MB 上限，请精简后上传" }, 413, request);
     }
   }
-  const manifest = await loadManifest(wh);
-  invalidateManifest(wh);
-  let ts = fileStamp();
-  const existing = (manifest.modules[key] && manifest.modules[key].history) || [];
-  if (existing.some(h => h.ts === ts)) ts = `${ts}_${existing.length + 1}`;
-  const filename = String(body.filename || `${MODULE_BY_KEY.get(key).name}.xlsx`).slice(0, 160);
-  const meta = {
-    ts, filename,
-    uploadedAt: stamp(),
-    uploadedBy: user.username,
-    commitSha: "",
-    sheetNames: directParts
-      ? (Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [])
-      : Object.keys(sheets),
-    rowCount: directParts
-      ? (Number(body.rowCount) || 0)
-      : Object.values(sheets).reduce((s, rows) => s + (Array.isArray(rows) ? rows.length : 0), 0)
-  };
-  if (directParts) meta.gzipParts = chunkShas.length;
-  const snapshot = directParts ? null : { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets };
-  const state = manifest.modules[key] || { current: null, history: [] };
-  const history = (Array.isArray(state.history) ? state.history : []).concat([meta]).slice(-60);
-  manifest.modules[key] = { current: meta, history };
-  manifest.updatedAt = stamp();
-  const files = directParts
-    ? buildDirectGzipFiles(wh, key, ts, chunkShas, { ts, warehouse: wh, module: key, filename, sheetNames: meta.sheetNames, rowCount: meta.rowCount }, manifest)
-    : buildSnapshotFiles(wh, key, ts, snapshot, manifest);
-  const commitSha = await ghCommit(
-    files,
-    `[dashboard] ${WAREHOUSES[wh]} 上传 ${MODULE_BY_KEY.get(key).name} (${ts})`
-  );
-  meta.commitSha = commitSha;
-  manifest.modules[key].current = meta;
-  manifest.modules[key].history[manifest.modules[key].history.length - 1] = meta;
+  const { result } = await commitManifest(wh, (mf) => {
+    const state = mf.modules[key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    let ts = fileStamp();
+    if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+    const meta2 = { ...meta, ts, commitSha: "" };
+    const nextHistory = history.concat([meta2]).slice(-60);
+    mf.modules[key] = { current: meta2, history: nextHistory };
+    const files = directParts
+      ? buildDirectGzipFiles(wh, key, ts, chunkShas, { ts, warehouse: wh, module: key, filename, sheetNames: meta.sheetNames, rowCount: meta.rowCount }, mf)
+      : buildSnapshotFiles(wh, key, ts, { ...meta2, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets }, mf);
+    return { files, result: { ts, meta2 } };
+  });
+  const { ts, meta2 } = result;
+  const verified = await verifyCurrent(wh, key, ts, 3000);
+  if (!verified) throw new Error(`数据已写入 ${ts}，但回读校验超时，请刷新后再确认`);
   return json({
-    ok: true, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name,
-    ts, filename, rowCount: meta.rowCount, commitSha, uploadedAt: meta.uploadedAt,
-    message: `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`
+    ok: true, verified: true, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name,
+    ts, filename, rowCount: meta.rowCount, commitSha: meta2.commitSha, uploadedAt: meta2.uploadedAt,
+    message: `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，共 ${meta.rowCount} 行，历史版本已自动保存`
   }, 200, request);
 }
+
 async function handleRestore(request) {
   const user = requireAdmin(request);
   if (!user) return json({ ok: false, error: "当前账号没有恢复权限" }, 403, request);
@@ -692,65 +759,32 @@ async function handleRestore(request) {
   const oldPath = snapshotPath(wh, key, ts);
   const idx = await ghGetRawJson(oldPath);
   if (!idx) throw new Error("未找到该历史版本");
-  const manifest = await loadManifest(wh);
-  invalidateManifest(wh);
-  let newTs = fileStamp();
-  const state = manifest.modules[key] || { current: null, history: [] };
-  const history = Array.isArray(state.history) ? state.history : [];
-  if (history.some(h => h.ts === newTs)) newTs = `${newTs}_${history.length + 1}`;
-  const meta = {
-    ts: newTs, filename: `恢复自 ${ts}_${idx.filename || ""}`,
-    uploadedAt: stamp(), uploadedBy: user.username, commitSha: "",
-    restoredFrom: ts, sheetNames: idx.sheetNames || [],
-    rowCount: idx.rowCount || 0
-  };
-  const nextHistory = history.concat([meta]).slice(-60);
-  manifest.modules[key] = { current: meta, history: nextHistory };
-  manifest.updatedAt = stamp();
-  let files;
-  if (idx._snapshotGzipParts) {
-    /* 压缩分片快照恢复：从 Blob 复制二进制分片，无需解压重组 */
-    const oldBase = oldPath.replace(/\.json$/, "");
-    const newBase = snapshotPath(wh, key, newTs).replace(/\.json$/, "");
-    const store = await getDataStore();
-    const count = idx._snapshotGzipParts;
-    const partFiles = [];
-    for (let i = 0; i < count; i++) {
-      const buf = await blobReadRaw(store, `${oldBase}.p${i}.gz`);
-      if (!buf) throw new Error("历史快照分片缺失，请重新上传");
-      partFiles.push({ path: `${newBase}.p${i}.gz`, content: buf });
-    }
-    meta.gzipParts = count;
-    files = [
-      ...partFiles,
-      { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
-      { path: snapshotPath(wh, key, newTs), content: JSON.stringify({
-        _blobGzip: true, _snapshotGzipParts: count,
-        ts: newTs, warehouse: wh, module: key, filename: meta.filename,
-        sheetNames: meta.sheetNames, rowCount: meta.rowCount
-      }) }
-    ];
-  } else {
-    const snap = await ghGetFile(oldPath);
-    if (!snap || !snap.sheets) throw new Error("未找到该历史版本");
-    meta.filename = `恢复自 ${ts}_${snap.filename || ""}`;
-    meta.sheetNames = snap.sheetNames || [];
-    meta.rowCount = snap.rowCount || 0;
-    const newSnap = { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets: snap.sheets };
-    files = buildSnapshotFiles(wh, key, newTs, newSnap, manifest);
-  }
-  const commitSha = await ghCommit(
-    files,
-    `[dashboard] ${WAREHOUSES[wh]} 倒查恢复 ${MODULE_BY_KEY.get(key).name} ← ${ts}`
-  );
-  meta.commitSha = commitSha;
-  manifest.modules[key].current = meta;
-  manifest.modules[key].history[manifest.modules[key].history.length - 1] = meta;
+  const snap0 = await ghGetFile(oldPath);
+  if (!snap0 || !snap0.sheets) throw new Error("该历史版本内容缺失（快照分片可能已清理），无法恢复");
+  const { result } = await commitManifest(wh, (mf) => {
+    const state = mf.modules[key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    let newTs = fileStamp();
+    if (history.some(h => h.ts === newTs)) newTs = `${newTs}_${history.length + 1}`;
+    const meta = {
+      ts: newTs, filename: `恢复自 ${ts}_${idx.filename || ""}`,
+      uploadedAt: stamp(), uploadedBy: user.username, commitSha: "",
+      restoredFrom: ts, sheetNames: idx.sheetNames || [],
+      rowCount: idx.rowCount || 0
+    };
+    const files = buildSnapshotFiles(wh, key, newTs, { ...meta, warehouse: wh, module: key, moduleName: MODULE_BY_KEY.get(key).name, sheets: snap0.sheets }, mf);
+    mf.modules[key] = { current: meta, history: history.concat([meta]).slice(-60) };
+    return { files, result: { newTs, meta } };
+  });
+  const { newTs, meta } = result;
+  const verified = await verifyCurrent(wh, key, newTs, 3000);
   return json({
-    ok: true, warehouse: wh, module: key, ts: newTs, restoredFrom: ts, commitSha,
+    ok: true, verified, warehouse: wh, module: key, ts: newTs, restoredFrom: ts, commitSha: meta.commitSha,
     message: `已将【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】恢复到 ${ts} 版本，原历史记录保留`
   }, 200, request);
 }
+
+
 
 /* ---------- 原文件暂存区：浏览器不解析 Excel，仅直传原文件分片；云端后台解析并更新 ---------- */
 const STAGING_PREFIX = "data/staging";
@@ -830,30 +864,29 @@ async function processStaging(meta) {
     if (meta.stage === "sheets_ready") {
       const snapShas = meta.snapShas || [];
       if (!snapShas.length) throw new Error("快照分片缺失，请重新上传");
-      const manifest = await loadManifest(wh);
-      invalidateManifest(wh);
-      let ts = fileStamp();
-      const state = manifest.modules[key] || { current: null, history: [] };
-      const history = Array.isArray(state.history) ? state.history : [];
-      if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
-      const snapshotMeta = {
-        ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
-        commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: snapShas.length
-      };
-      manifest.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
-      manifest.updatedAt = stamp();
-      const files = buildDirectGzipFiles(wh, key, ts, snapShas,
-        { ts, warehouse: wh, module: key, filename: meta.filename, sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount }, manifest);
-      for (let i = 0; i < parts; i++) files.push({ path: stagingPartPath(wh, key, uploadId, i), delete: true });
-      const commitSha = await ghCommit(files, `[dashboard] ${WAREHOUSES[wh]} 后台更新 ${MODULE_BY_KEY.get(key).name} (${ts})`);
-      snapshotMeta.commitSha = commitSha;
-      manifest.modules[key].current = snapshotMeta;
-      manifest.modules[key].history[manifest.modules[key].history.length - 1] = snapshotMeta;
+      const { result } = await commitManifest(wh, (mf) => {
+        invalidateManifest(wh);
+        let ts = fileStamp();
+        const state = mf.modules[key] || { current: null, history: [] };
+        const history = Array.isArray(state.history) ? state.history : [];
+        if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+        const snapshotMeta = {
+          ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
+          commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: snapShas.length
+        };
+        mf.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
+        const files = buildDirectGzipFiles(wh, key, ts, snapShas,
+          { ts, warehouse: wh, module: key, filename: meta.filename, sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount }, mf);
+        for (let i = 0; i < parts; i++) files.push({ path: stagingPartPath(wh, key, uploadId, i), delete: true });
+        return { files, result: { ts, snapshotMeta } };
+      });
+      const ts = result.ts;
+      const verified = await verifyCurrent(wh, key, ts, 4000);
+      if (!verified) throw new Error("数据已写入但当前版本切换未生效，请稍后刷新确认，勿重复上传");
       meta.status = "done";
       delete meta.stage;
       delete meta.snapShas;
       meta.ts = ts;
-      meta.commitSha = commitSha;
       meta.processedAt = stamp();
       meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
     } else {
@@ -977,6 +1010,8 @@ async function handleBlobCommit(request) {
   await saveStagingMeta(meta);
   return json({ ok: true, uploadId, status: "queued", message: "文件已上传至云端暂存区，后台更新中" }, 200, request);
 }
+/* 大文件链路（blob commit 后台解析）收尾：与小文件链路统一走 commitManifest（锁 + 回读校验 + 版本号），
+   避免「读改写 manifest」在多实例下并发覆盖，导致提示成功但当前版本未切换 */
 async function processBlobStaging(meta) {
   const { uploadId } = meta, wh = meta.warehouse, key = meta.module;
   const blobKeys = meta.blobKeys || [meta.blobKey];
@@ -995,43 +1030,57 @@ async function processBlobStaging(meta) {
     }
     /* 按二进制边界切片后直接写入 EdgeOne Blob（同区域、强一致，无跨境 API） */
     const raw = Buffer.concat(gzParts);
-    const manifest = await loadManifest(wh);
-    invalidateManifest(wh);
-    let ts = fileStamp();
-    const state = manifest.modules[key] || { current: null, history: [] };
-    const history = Array.isArray(state.history) ? state.history : [];
-    if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
-    const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
-    const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
-    const partFiles = [];
-    for (let i = 0; i < Math.ceil(raw.length / partSize); i++) {
-      partFiles.push({ path: `${base}.p${i}.gz`, content: raw.subarray(i * partSize, Math.min(raw.length, (i + 1) * partSize)) });
+    /* 落盘前校验：解压后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本 */
+    let snapshotJson;
+    try {
+      const probe = zlib.gunzipSync(raw).toString("utf8");
+      snapshotJson = JSON.parse(probe);
+      const probeRows = Number(snapshotJson && snapshotJson.rowCount) || 0;
+      if (meta.rowCount && probeRows !== Number(meta.rowCount)) {
+        throw new Error(`解压后行数(${probeRows})与上传解析结果(${meta.rowCount})不一致，请重新上传`);
+      }
+    } catch (e) {
+      if (String(e.message || "").indexOf("行数") >= 0) throw e;
+      throw new Error("暂存文件解压/解析失败，请重新上传");
     }
-    const partCount = partFiles.length || 1;
-    if (!partFiles.length) partFiles.push({ path: `${base}.p0.gz`, content: Buffer.alloc(0) });
-    const snapshotMeta = {
-      ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
-      commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: partCount
-    };
-    manifest.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
-    manifest.updatedAt = stamp();
-    const files = [
-      ...partFiles,
-      { path: manifestPath(wh), content: JSON.stringify(manifest, null, 2) + "\n" },
-      { path: snapshotPath(wh, key, ts), content: JSON.stringify({
-        _blobGzip: true, _snapshotGzipParts: partCount,
-        ts, warehouse: wh, module: key, filename: meta.filename,
-        sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount
-      }) }
-    ];
-    const commitSha = await ghCommit(files, `[dashboard] ${WAREHOUSES[wh]} 直传更新 ${MODULE_BY_KEY.get(key).name} (${ts})`);
-    snapshotMeta.commitSha = commitSha;
-    manifest.modules[key].current = snapshotMeta;
-    manifest.modules[key].history[manifest.modules[key].history.length - 1] = snapshotMeta;
+    const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
+    const { result } = await commitManifest(wh, (mf) => {
+      invalidateManifest(wh);
+      let ts = fileStamp();
+      const state = mf.modules[key] || { current: null, history: [] };
+      const history = Array.isArray(state.history) ? state.history : [];
+      if (history.some(h => h.ts === ts)) ts = `${ts}_${history.length + 1}`;
+      const base = snapshotPath(wh, key, ts).replace(/\.json$/, "");
+      const partFiles = [];
+      for (let i = 0; i < Math.ceil(raw.length / partSize); i++) {
+        partFiles.push({ path: `${base}.p${i}.gz`, content: raw.subarray(i * partSize, Math.min(raw.length, (i + 1) * partSize)) });
+      }
+      const partCount = partFiles.length || 1;
+      if (!partFiles.length) partFiles.push({ path: `${base}.p0.gz`, content: Buffer.alloc(0) });
+      const snapshotMeta = {
+        ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy,
+        commitSha: "", sheetNames: meta.sheetNames || [], rowCount: meta.rowCount || 0, gzipParts: partCount
+      };
+      mf.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
+      return {
+        files: [
+          ...partFiles,
+          { path: snapshotPath(wh, key, ts), content: JSON.stringify({
+            _blobGzip: true, _snapshotGzipParts: partCount,
+            ts, warehouse: wh, module: key, filename: meta.filename,
+            sheetNames: snapshotMeta.sheetNames, rowCount: snapshotMeta.rowCount
+          }) }
+        ],
+        result: { ts, gzipParts: partCount }
+      };
+    });
+    const ts = result.ts;
+    /* 回读校验：确认 manifest 当前版本已切到本次 ts，否则不算成功 */
+    const verified = await verifyCurrent(wh, key, ts, 4000);
+    if (!verified) throw new Error("数据已写入但当前版本切换未生效，请稍后刷新确认，勿重复上传");
     meta.status = "done";
     delete meta.stage; delete meta.blobKeys; delete meta.blobKey;
     meta.ts = ts;
-    meta.commitSha = commitSha;
     meta.processedAt = stamp();
     meta.message = `已更新【${WAREHOUSES[wh]}】的【${MODULE_BY_KEY.get(key).name}】模块，历史版本已自动保存`;
     try { await Promise.all(blobKeys.map(k => store.delete(k))); } catch (_) {}
