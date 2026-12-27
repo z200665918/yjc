@@ -2810,7 +2810,16 @@ let API_BASE = "";   // 在线版：同源 /api 为唯一数据服务
 /* 在线版仅使用同源 /api（EdgeOne Pages 与页面同源），不再探测本地端口 */
 function apiBases(){
   const cur = location.port ? `${location.protocol}//${location.hostname}:${location.port}` : "";
-  return ["", cur, API_BASE].filter((v,i,a)=>!!v && a.indexOf(v)===i);
+  /* 注意：同源基址 "" 必须保留。线上是默认端口（https 443），cur 为空；
+     旧写法 filter(!!v) 会把 "" 一起过滤掉，得到空数组 → 所有数据集请求一个都不发，
+     整站静默退回内置快照（线上「上传后数据不更新 / 配送计划 KPI 全 --」的根因）。 */
+  const out = [];
+  for(const v of ["", cur, API_BASE]){
+    if(v === null || v === undefined) continue;
+    if(out.includes(v)) continue;
+    out.push(v);
+  }
+  return out;
 }
 let DATA = JSON.parse(JSON.stringify(SEED));
 let SA = window.STORE_ANALYSIS || null;
