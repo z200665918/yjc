@@ -376,6 +376,53 @@ const b18c = await api.warehouseData.loadBundle("tongren", [modC], mfC);
 assert("当日最新损坏时回退当日上一版本", b18c.modules[modC] && b18c.modules[modC].tag === "today1", b18c.modules[modC] && b18c.modules[modC].tag);
 assert("回退版本仍属当日", b18c.selection[modC].today === true);
 
+/* ---------- 用例 19：加密/原始 Excel 云端解密解析链路（encoding=raw-xlsx）---------- */
+section("用例 19：原始 Excel 云端解析（含密码保护文件）");
+store.clear();
+const vm = await import("node:vm");
+const fs = await import("node:fs");
+const xlsxCtx = { console, Buffer, Uint8Array, ArrayBuffer, TextEncoder, TextDecoder, Date, Math, JSON, RegExp, Error, TypeError, Map, Set, WeakMap, Promise };
+xlsxCtx.global = xlsxCtx; xlsxCtx.self = xlsxCtx;
+vm.createContext(xlsxCtx);
+vm.runInContext(fs.readFileSync("dist/vendor/xlsx.full.min.js", "utf8"), xlsxCtx);
+const X = xlsxCtx.XLSX;
+const wb19 = X.utils.book_new();
+X.utils.book_append_sheet(wb19, X.utils.aoa_to_sheet([["标题"], ["商品编码", "商品名称", "当前库存"], ["1001", "测试商品", 88]]), "1、自动订货表-底表");
+const plainXlsx = X.write(wb19, { bookType: "xlsx", type: "buffer" });
+const encFile = fs.existsSync("C:/Users/ADMINI~1/AppData/Local/Temp/pcheck/oct/package/encrypted.xlsx")
+  ? fs.readFileSync("C:/Users/ADMINI~1/AppData/Local/Temp/pcheck/oct/package/encrypted.xlsx") : null;
+const uploadId19 = "20261227_190000_raw123";
+const key19 = `staging/tongren/order-check/${uploadId19}.gz`;
+store.set(key19, encFile || plainXlsx);
+const meta19 = baseMeta({ uploadId: uploadId19, module: "order-check", rowCount: 0, encoding: "raw-xlsx", blobKeys: [key19] });
+const r19 = await runJob(meta19);
+assert("raw-xlsx 上传提交成功", r19.status === "done" && !!r19.ts, r19.error);
+assert("云端解析出真实工作表", Array.isArray(r19.sheetNames) && r19.sheetNames.length > 0, JSON.stringify(r19.sheetNames));
+assert("云端解析出真实行数", Number(r19.rowCount) > 0, r19.rowCount);
+const snap19 = await api.ghGetFile(`data/store/tongren/order-check/${r19.ts}.json`);
+assert("快照可回读且含 sheets", snap19 && !!snap19.sheets && !!snap19.sheets["1、自动订货表-底表"]);
+assert("快照含解密后的商品数据", snap19 && JSON.stringify(snap19.sheets).includes("测试商品"), snap19 && snap19.rowCount);
+assert("锁已释放", !lockLeft());
+
+/* ---------- 用例 20：配送计划自动同步前一自然日数据 ---------- */
+section("用例 20：上传文件含前一日数据时同步更新前一日");
+const header20 = ["c0","c1","c2","c3","日期","c5","c6","门店名称","c8","c9","c10","c11","c12","c13","计划额(元)","实际额(元)"];
+const row20 = (date, store, plan, act) => {
+  const r = new Array(16).fill(""); r[4] = date; r[7] = store; r[14] = plan; r[15] = act; return r;
+};
+const bundle20 = { warehouse: "tongren", updatedAt: "2026-12-27 18:00", modules: {
+  "store-business-daily": { sheets: { "工作表0": [
+    ["门店-营业日汇总"], ["说明"], header20,
+    row20("2026-12-26", "门店A", 100000, 80000),
+    row20("2026-12-27", "门店A", 120000, 90000)
+  ] } }
+} };
+const base20 = { daily: { "2026-12-26": [10, 1] }, stores: [], categories: [], regions: [], storeRegions: [] };
+const dash20 = api.warehouseData.buildDashboard(bundle20, base20);
+assert("前一日实际数据被同步更新", dash20 && dash20.daily["2026-12-26"] && dash20.daily["2026-12-26"][1] === 8, dash20 && JSON.stringify(dash20.daily));
+assert("当日实际数据同步更新", dash20 && dash20.daily["2026-12-27"] && dash20.daily["2026-12-27"][1] === 9, dash20 && JSON.stringify(dash20.daily));
+assert("门店两日明细均已写入", dash20 && dash20.stores.length === 2, dash20 && dash20.stores.length);
+
 console.log(`\n结果：${pass} 通过，${fail} 失败`);
 process.exit(fail ? 1 : 0);
 

@@ -840,6 +840,16 @@ async function loadServerXlsx() {
   XLSX_LIB = m.default || m;
   return XLSX_LIB;
 }
+/* 检验表等 Excel 文件带打开密码：社区版 SheetJS 不支持 OOXML 解密，
+   服务端用 office-crypto 解密 OLE2 加密工作簿后再解析。 */
+const XLSX_PASSWORD = "52511314";
+async function decryptXlsxBuffer(buf) {
+  const isEncrypted = buf && buf.length >= 8 && buf[0] === 0xD0 && buf[1] === 0xCF
+    && buf[2] === 0x11 && buf[3] === 0xE0 && buf[4] === 0xA1 && buf[5] === 0xB1;
+  if (!isEncrypted) return buf;
+  const { decryptWorkbookBuffer } = await import("./_office-crypto.generated.js");
+  return decryptWorkbookBuffer(buf, XLSX_PASSWORD);
+}
 function stagingBase(wh, key, uploadId) { return `${STAGING_PREFIX}/${wh}/${key}/${uploadId}`; }
 function stagingMetaPath(wh, key, uploadId) { return `${stagingBase(wh, key, uploadId)}.meta.json`; }
 function stagingPartPath(wh, key, uploadId, i) { return `${stagingBase(wh, key, uploadId)}.p${i}.bin`; }
@@ -881,9 +891,9 @@ async function saveStagingMeta(meta, extraFiles = []) {
     { path: stagingMetaPath(wh, key, uploadId), content: JSON.stringify(meta, null, 2) + "\n" }
   ], `[dashboard] 暂存区状态 ${MODULE_BY_KEY.get(key).name} ${uploadId} ${meta.status}`);
 }
-function workbookToSheets(buf) {
+function parseWorkbookSheets(buf) {
   const XLSX = XLSX_LIB;
-  const wb = XLSX.read(buf, { type: "buffer", cellDates: false, raw: true });
+  const wb = XLSX.read(buf, { type: "buffer", cellDates: false, raw: true, password: XLSX_PASSWORD });
   const sheets = {};
   for (const name of wb.SheetNames || []) {
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: false });
@@ -897,6 +907,10 @@ function workbookToSheets(buf) {
     sheets[name] = compact;
   }
   return sheets;
+}
+async function workbookToSheets(buf) {
+  await loadServerXlsx();
+  return parseWorkbookSheets(await decryptXlsxBuffer(buf));
 }
 /* 后台处理拆为两步，避免单次云函数超过 EdgeOne 120 秒上限：
    第一步：读暂存原文件 → 云端解析 Excel → 压缩为快照分片并保存 SHA
@@ -1050,7 +1064,7 @@ async function handleBlobCommit(request) {
     size: Number(body.size) || 0, parts: 0, blobKeys,
     /* 浏览器在无 CompressionStream 的环境（微信内置浏览器/旧 WebView）会退化为明文直传。
        必须把压缩方式随任务持久化，后台解析时才能选对解码路径，否则明文被当 gzip 解必然失败。 */
-    encoding: String(body.encoding || "gzip") === "plain" ? "plain" : "gzip",
+    encoding: ["plain", "raw-xlsx"].includes(String(body.encoding || "")) ? String(body.encoding) : "gzip",
     sheetNames: Array.isArray(body.sheetNames) ? body.sheetNames.slice(0, 80) : [],
     rowCount: Number(body.rowCount) || 0, status: "queued",
     createdAt: stamp(), updatedAt: stamp(), uploadedBy: user.username
@@ -1078,10 +1092,24 @@ async function processBlobStaging(meta) {
     }
     /* 按二进制边界切片后直接写入 EdgeOne Blob（同区域、强一致，无跨境 API） */
     const raw = Buffer.concat(gzParts);
-    /* 落盘前校验：解码后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本。
-       落盘统一写 gzip 字节（与 .p*.gz / _blobGzip 索引一致），明文直传场景需先重新压缩。 */
     let snapshotJson;
     let snapshotRaw = raw;
+    /* 加密 Excel 直传：浏览器无法解密 OLE2 文件，上传原始字节，由云端用密码解密并解析工作表 */
+    if (meta.encoding === "raw-xlsx") {
+      await loadServerXlsx();
+      const decrypted = await decryptXlsxBuffer(raw);
+      const sheets = parseWorkbookSheets(decrypted);
+      const sheetNames = Object.keys(sheets);
+      const rowCount = sheetNames.reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
+      if (!rowCount) throw new Error("加密 Excel 解密后未解析到有效工作表，请确认文件与密码");
+      snapshotJson = { warehouse: wh, module: key, filename: meta.filename, sheets, sheetNames, rowCount };
+      snapshotRaw = zlib.gzipSync(Buffer.from(JSON.stringify(snapshotJson), "utf8"));
+      meta.sheetNames = sheetNames;
+      meta.rowCount = rowCount;
+      meta.decrypted = true;
+    } else {
+    /* 落盘前校验：解码后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本。
+       落盘统一写 gzip 字节（与 .p*.gz / _blobGzip 索引一致），明文直传场景需先重新压缩。 */
     try {
       const decodeText = (text, recompress) => {
         snapshotJson = JSON.parse(text);
@@ -1109,6 +1137,7 @@ async function processBlobStaging(meta) {
       /* 区分「坏数据」与「解码方式不匹配」，避免笼统文案掩盖真实原因（历史上正是这句盖住了明文直传 bug） */
       const detail = (e && e.message) ? String(e.message) : "未知原因";
       throw new Error(`暂存文件解码失败（${meta.encoding === "plain" ? "明文" : "gzip"}）：${detail.slice(0, 120)}`);
+    }
     }
     const partSize = 18 * 1024 * 1024; /* Blob 单对象上限 25MB，18MB 留足余量 */
     const { result } = await commitManifest(wh, (mf) => {

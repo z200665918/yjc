@@ -4451,7 +4451,7 @@ async function dcParseExcel(file, onProgress){
   if(onProgress) onProgress(26, `文件读取完成（${mb(buf.length)} MB），正在解析 Excel…`);
   await dcNextPaint();
   let wb;
-  try{ wb = XLSX.read(buf, { type:"array", cellDates:false, raw:true }); }
+  try{ wb = XLSX.read(buf, { type:"array", cellDates:false, raw:true, password:"52511314" }); }
   catch(e){ throw new Error("Excel 解析失败：" + (e.message || "文件格式不受支持")); }
   const names = wb.SheetNames || [];
   const sheets = {};
@@ -4576,7 +4576,7 @@ function dcParseExcelWorker(file, onProgress){
       importScripts(${JSON.stringify(xlsxUrl)});
       self.onmessage = e => {
         try{
-          const wb = self.XLSX.read(new Uint8Array(e.data.buf), {type:'array', cellDates:false, raw:true});
+          const wb = self.XLSX.read(new Uint8Array(e.data.buf), {type:'array', cellDates:false, raw:true, password:'52511314'});
           const names = wb.SheetNames || [], sheets = {};
           for(let i=0;i<names.length;i++){
             const rows = self.XLSX.utils.sheet_to_json(wb.Sheets[names[i]], {header:1, raw:true, blankrows:false});
@@ -4609,20 +4609,36 @@ function dcParseExcelWorker(file, onProgress){
     }).catch(reject);
   });
 }
+/* OLE2 复合文档头：加密的 .xlsx/.xls 以此开头，社区版 SheetJS 无法解密，需直传原始字节由云端解密 */
+async function dcIsEncryptedOffice(file){
+  try{
+    const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    return head.length >= 8 && head[0]===0xD0 && head[1]===0xCF && head[2]===0x11 && head[3]===0xE0
+      && head[4]===0xA1 && head[5]===0xB1 && head[6]===0x1A && head[7]===0xE1;
+  }catch(_){ return false; }
+}
 async function dcUploadDirect(key, file, onProgress){
   const uploadId = `${beijingYmd(0).replace(/-/g,"")}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
-  if(onProgress) onProgress(2, "正在后台线程解析 Excel（页面可正常操作）…");
-  await dcNextPaint();
-  const sheets = await dcParseExcelWorker(file, onProgress);
-  const sheetNames = Object.keys(sheets);
-  const rowCount = sheetNames.reduce((s,n)=>s+(Array.isArray(sheets[n])?sheets[n].length:0), 0);
-  const text = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets, sheetNames, rowCount });
-  if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
-  await dcNextPaint();
-  const gz = await gzipTextToBytes(text);
+  const encrypted = await dcIsEncryptedOffice(file);
+  let text = "", sheetNames = [], rowCount = 0;
+  if(encrypted){
+    /* 加密检验表：直接上传原文件字节，云端用密码解密并解析，避免浏览器解析出空工作表 */
+    if(onProgress) onProgress(60, "检测到密码保护 Excel，直传原始文件由云端解密…");
+    await dcNextPaint();
+  }else{
+    if(onProgress) onProgress(2, "正在后台线程解析 Excel（页面可正常操作）…");
+    await dcNextPaint();
+    const sheets = await dcParseExcelWorker(file, onProgress);
+    sheetNames = Object.keys(sheets);
+    rowCount = sheetNames.reduce((s,n)=>s+(Array.isArray(sheets[n])?sheets[n].length:0), 0);
+    text = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets, sheetNames, rowCount });
+    if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
+    await dcNextPaint();
+  }
+  const gz = encrypted ? null : await gzipTextToBytes(text);
   /* 无 CompressionStream 时退化为明文直传，必须把编码方式告诉云端，否则后台会按 gzip 解包导致「解压/解析失败」 */
-  const payloadEncoding = gz ? "gzip" : "plain";
-  const bytes = gz || new TextEncoder().encode(text);
+  const payloadEncoding = encrypted ? "raw-xlsx" : (gz ? "gzip" : "plain");
+  const bytes = encrypted ? new Uint8Array(await file.arrayBuffer()) : (gz || new TextEncoder().encode(text));
   const blobMax = 20 * 1024 * 1024; /* EdgeOne Blob 单对象上限 25MB，按 20MB 预留 */
   const total = Math.ceil(bytes.length / blobMax);
   const blobKeys = [];
@@ -4681,7 +4697,7 @@ async function dcUpload(key, file){
     "模块数据更新确认",
     `即将使用【${file.name}】更新【${wn}】的【${moduleName}】模块（仅更新该模块，不影响其他模块与历史数据），请确认是否继续？`,
     async ()=>{
-      const useDirect = file.size > 2 * 1024 * 1024;
+      const useDirect = file.size > 2 * 1024 * 1024 || await dcIsEncryptedOffice(file);
       dcStartProgress(`正在更新：${moduleName}`, useDirect ? `后台线程解析并直传暂存区：${file.name}` : `准备解析 ${file.name}`);
       try{
         let j;

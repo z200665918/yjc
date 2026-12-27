@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@edgeone/pages-blob": "^0.0.21",
+    "office-crypto": "^0.1.0",
     "xlsx": "^0.18.5",
     "xlsx-js-style": "^1.2.0"
   }

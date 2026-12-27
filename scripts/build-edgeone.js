@@ -181,6 +181,25 @@ function main() {
     fs.readFileSync(xlsxSource, "utf8"),
     "export default exports;\n"
   ].join("\n"), "utf8");
+  /* 加密 Excel（ECMA-376 Agile/Standard、XLS RC4/XOR）解密：office-crypto 无运行时依赖，
+     直接内联进云函数，Node 内建 crypto 统一改用 node:crypto 以便 EdgeOne 运行时解析 */
+  const officeCryptoSource = path.join(path.dirname(require.resolve("office-crypto")), "index.js");
+  const officeCryptoCode = fs.readFileSync(officeCryptoSource, "utf8")
+    .replace(/from\s+["']crypto["']/g, 'from "node:crypto"')
+    .replace(/__require\(["']crypto["']\)/g, '__require("node:crypto")');
+  fs.writeFileSync(path.join(CF_API, "_office-crypto.generated.js"), [
+    "/* 构建时自动生成，请勿手工修改 */",
+    officeCryptoCode,
+    "\n/* 解密 OLE2 加密工作簿；明文 OOXML 直接返回原字节 */",
+    "export function decryptWorkbookBuffer(buf, password) {",
+    "  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);",
+    "  if (b.length < 8 || b[0] !== 0xD0 || b[1] !== 0xCF || b[2] !== 0x11 || b[3] !== 0xE0)",
+    "    return b;",
+    "  const file = OfficeFile(b);",
+    "  file.loadKey({ password: password || '', verifyPassword: true });",
+    "  return Buffer.from(file.decrypt({ verifyIntegrity: true }));",
+    "}\n"
+  ].join("\n"), "utf8");
   copyDir(path.join(ROOT, "cloud-functions"), path.join(DIST, "cloud-functions"));
   /* 云函数以 ESM 运行，根目录 lib/zip.js 为 CommonJS（server.js 使用）；
      在 dist 中输出等价的 ESM 版本，确保 import("../../lib/zip.js") 在云端可用。 */
