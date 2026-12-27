@@ -96,6 +96,16 @@ const server = http.createServer(async (req, res) => {
       const wh = url.searchParams.get("warehouse") || "tongren";
       if (kind === "health") return json(res, { ok: true });
       if (kind === "session") return json(res, { ok: true, user: { username: "yjccg", role: "admin" } });
+      if (kind === "hub-summary") {
+        const [inv, sup] = await Promise.all([dataset(wh, "inventory-analysis"), dataset(wh, "supplier-stock")]);
+        const id = inv.data || {}, sd = sup.data || {};
+        return json(res, { ok: true, data: {
+          inventorySummary: id.summary || null,
+          inventoryUpdatedAt: id.updatedAt || null,
+          supplierRowCount: Array.isArray(sd.rows) ? sd.rows.length : null,
+          supplierUpdatedAt: sd.updatedAt || null
+        } });
+      }
       if (!["dashboard", "shortage", "inventory-analysis", "supplier-stock", "store-analysis"].includes(kind))
         return json(res, { ok: false, error: "Not Found" }, 404);
       const { data, meta } = await dataset(wh, kind);

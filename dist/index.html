@@ -5367,6 +5367,7 @@ async function dcUploadDirect(key, file, onProgress){
   const uploadId = `${beijingYmd(0).replace(/-/g,"")}_${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
   const encrypted = await dcIsEncryptedOffice(file);
   let text = "", sheetNames = [], rowCount = 0;
+  let rawUpload = encrypted;
   if(encrypted){
     /* 加密检验表：直接上传原文件字节，云端用密码解密并解析，避免浏览器解析出空工作表 */
     if(onProgress) onProgress(60, "检测到密码保护 Excel，直传原始文件由云端解密…");
@@ -5377,14 +5378,23 @@ async function dcUploadDirect(key, file, onProgress){
     const sheets = await dcParseExcelWorker(file, onProgress);
     sheetNames = Object.keys(sheets);
     rowCount = sheetNames.reduce((s,n)=>s+(Array.isArray(sheets[n])?sheets[n].length:0), 0);
-    text = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets, sheetNames, rowCount });
-    if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
-    await dcNextPaint();
+    if(!rowCount){
+      /* 浏览器解析出 0 行：多为「工作表 dimension 写成 A1」的巨表，浏览器端 SheetJS 读不出数据。
+         此时改为上传原始文件，由云端用流式解析兜底（内存占用与表体积无关）。 */
+      rawUpload = true;
+      sheetNames = [];
+      if(onProgress) onProgress(60, "浏览器未解析出数据，改为上传原文件由云端流式解析…");
+      await dcNextPaint();
+    }else{
+      text = JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: key, filename: file.name, sheets, sheetNames, rowCount });
+      if(onProgress) onProgress(78, `解析完成，正在压缩 ${(text.length/1048576).toFixed(1)} MB 数据…`);
+      await dcNextPaint();
+    }
   }
-  const gz = encrypted ? null : await gzipTextToBytes(text);
+  const gz = rawUpload ? null : await gzipTextToBytes(text);
   /* 无 CompressionStream 时退化为明文直传，必须把编码方式告诉云端，否则后台会按 gzip 解包导致「解压/解析失败」 */
-  const payloadEncoding = encrypted ? "raw-xlsx" : (gz ? "gzip" : "plain");
-  const bytes = encrypted ? new Uint8Array(await file.arrayBuffer()) : (gz || new TextEncoder().encode(text));
+  const payloadEncoding = rawUpload ? "raw-xlsx" : (gz ? "gzip" : "plain");
+  const bytes = rawUpload ? new Uint8Array(await file.arrayBuffer()) : (gz || new TextEncoder().encode(text));
   const blobMax = 20 * 1024 * 1024; /* EdgeOne Blob 单对象上限 25MB，按 20MB 预留 */
   const total = Math.ceil(bytes.length / blobMax);
   const blobKeys = [];

@@ -28,6 +28,9 @@ _*.js
 # 仓库数据读取模块为手写源文件，需随仓库提交
 !cloud-functions/api/_warehouse.js
 !dist/cloud-functions/api/_warehouse.js
+# 巨表流式解析模块为手写源文件，需随仓库提交
+!cloud-functions/api/_xlsx-stream.js
+!dist/cloud-functions/api/_xlsx-stream.js
 *.import.*.tmp.xlsx
 build-out.txt
 

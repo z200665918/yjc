@@ -952,26 +952,43 @@ async function saveStagingMeta(meta, extraFiles = []) {
     { path: stagingMetaPath(wh, key, uploadId), content: JSON.stringify(meta, null, 2) + "\n" }
   ], `[dashboard] 暂存区状态 ${MODULE_BY_KEY.get(key).name} ${uploadId} ${meta.status}`);
 }
-function parseWorkbookSheets(buf) {
+async function parseWorkbookSheets(buf) {
   const XLSX = XLSX_LIB;
-  const wb = XLSX.read(buf, { type: "buffer", cellDates: false, raw: true, password: XLSX_PASSWORD });
   const sheets = {};
-  for (const name of wb.SheetNames || []) {
-    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, blankrows: false });
-    const compact = [];
-    for (const r of rows) {
-      if (!Array.isArray(r)) continue;
-      let end = r.length;
-      while (end > 0 && (r[end - 1] === "" || r[end - 1] === null || r[end - 1] === undefined)) end--;
-      if (end > 0) compact.push(end === r.length ? r : r.slice(0, end));
+  try {
+    const wb = XLSX.read(buf, { type: "buffer", cellDates: false, raw: true, password: XLSX_PASSWORD });
+    for (const name of wb.SheetNames || []) {
+      const ws = wb.Sheets[name];
+      if (!ws) continue;
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, blankrows: false });
+      const compact = [];
+      for (const r of rows) {
+        if (!Array.isArray(r)) continue;
+        let end = r.length;
+        while (end > 0 && (r[end - 1] === "" || r[end - 1] === null || r[end - 1] === undefined)) end--;
+        if (end > 0) compact.push(end === r.length ? r : r.slice(0, end));
+      }
+      sheets[name] = compact;
     }
-    sheets[name] = compact;
+  } catch (e) { /* SheetJS 读取失败时交由流式解析兜底 */ }
+  const total = Object.keys(sheets).reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
+  if (!total) {
+    /* 部分 ERP 导出的 xlsx 工作表 dimension 写成 A1，SheetJS 会判为空表；
+       且这类文件 sheetN.xml 可达数百 MB，整表读成字符串会超限。
+       此时改用流式解析（内存占用与表体积无关）。 */
+    try {
+      const { parseWorkbookSheetsStreaming } = await import("./_xlsx-stream.js");
+      const streamed = await parseWorkbookSheetsStreaming(buf);
+      if (streamed && Object.keys(streamed).length) {
+        for (const k of Object.keys(streamed)) sheets[k] = streamed[k];
+      }
+    } catch (e) { /* 流式解析也失败时保持空表，由上层给出可读错误 */ }
   }
   return sheets;
 }
 async function workbookToSheets(buf) {
   await loadServerXlsx();
-  return parseWorkbookSheets(await decryptXlsxBuffer(buf));
+  return await parseWorkbookSheets(await decryptXlsxBuffer(buf));
 }
 /* 后台处理拆为两步，避免单次云函数超过 EdgeOne 120 秒上限：
    第一步：读暂存原文件 → 云端解析 Excel → 压缩为快照分片并保存 SHA
@@ -1159,15 +1176,34 @@ async function processBlobStaging(meta) {
     if (meta.encoding === "raw-xlsx") {
       await loadServerXlsx();
       const decrypted = await decryptXlsxBuffer(raw);
-      const sheets = parseWorkbookSheets(decrypted);
-      const sheetNames = Object.keys(sheets);
-      const rowCount = sheetNames.reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
-      if (!rowCount) throw new Error("加密 Excel 解密后未解析到有效工作表，请确认文件与密码");
-      snapshotJson = { warehouse: wh, module: key, filename: meta.filename, sheets, sheetNames, rowCount };
-      snapshotRaw = zlib.gzipSync(Buffer.from(JSON.stringify(snapshotJson), "utf8"));
-      meta.sheetNames = sheetNames;
-      meta.rowCount = rowCount;
-      meta.decrypted = true;
+      /* 「dimension 写成 A1」的巨表：SheetJS 整表读成字符串会直接 OOM，必须走流式解析 */
+      let streamed = null;
+      try {
+        const { workbookNeedsStreaming, buildWorkbookSnapshotGzip } = await import("./_xlsx-stream.js");
+        if (workbookNeedsStreaming(decrypted)) {
+          streamed = await buildWorkbookSnapshotGzip(decrypted, { warehouse: wh, module: key, filename: meta.filename });
+        }
+      } catch (e) {
+        streamed = null;
+      }
+      if (streamed) {
+        snapshotRaw = streamed.gz;
+        meta.sheetNames = streamed.sheetNames;
+        meta.rowCount = streamed.rowCount;
+        meta.decrypted = true;
+        meta.streamed = true;
+        if (!meta.rowCount) throw new Error("云端流式解析后未得到有效数据行，请确认文件内容完整");
+      } else {
+        const sheets = await parseWorkbookSheets(decrypted);
+        const sheetNames = Object.keys(sheets);
+        const rowCount = sheetNames.reduce((s, n) => s + (Array.isArray(sheets[n]) ? sheets[n].length : 0), 0);
+        if (!rowCount) throw new Error("Excel 解析后未得到有效工作表，请确认文件与密码");
+        snapshotJson = { warehouse: wh, module: key, filename: meta.filename, sheets, sheetNames, rowCount };
+        snapshotRaw = zlib.gzipSync(Buffer.from(JSON.stringify(snapshotJson), "utf8"));
+        meta.sheetNames = sheetNames;
+        meta.rowCount = rowCount;
+        meta.decrypted = true;
+      }
     } else {
     /* 落盘前校验：解码后必须是可解析的 JSON，且行数与浏览器解析结果一致，避免坏数据被当成当前版本。
        落盘统一写 gzip 字节（与 .p*.gz / _blobGzip 索引一致），明文直传场景需先重新压缩。 */
