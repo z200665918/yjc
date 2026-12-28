@@ -8,7 +8,9 @@ const MODULE_OF = {
   "store-analysis": ["abc-analysis", "region-stock", "store-goods", "supervisor-areas", "store-business-daily"],
   shortage: ["order-check", "guiyang-stock", "guiyang-audit", "wholesale-orders", "goods-summary", "ande-warning"],
   "inventory-analysis": ["order-check", "goods-summary"],
-  "supplier-stock": ["order-check"]
+  "supplier-stock": ["order-check"],
+  /* 当月新品 / 淘汰商品清单：同样取自核验表（《新品明细表》《淘汰明细表》），复用 order-check 快照不重复上传 */
+  "product-lifecycle": ["order-check"]
 };
 
 const text = v => (v === undefined || v === null ? "" : String(v).trim());
@@ -1305,9 +1307,115 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     return makeXlsx([head, ...rows], zipFiles);
   }
 
+  /* 当月新品 / 淘汰商品清单：数据源为核验表《新品明细表》《淘汰明细表》。
+     列定位全部按表头文字匹配（两表条码/代码列位不同），未知列才回退到源文件列位；
+     缺列时字段返回空串/0，不会整页报错。 */
+  function buildProductLifecycle(bundle) {
+    const snap = bundle && bundle.modules && bundle.modules["order-check"];
+    if (!snap) return null;
+    const src = (bundle.sources || {})["order-check"] || {};
+    const asOf = dateFromFilename(snap.filename || src.filename, snap.ts || src.ts)
+      || toYmd(src.dataDate) || "";
+    const pickSheet = (cands) => {
+      const rows = findSheet(snap, cands);
+      if (!Array.isArray(rows) || !rows.length) return null;
+      /* 表头不固定在第 0 行（当前为第 2 行，上方有标题行），按“商品代码/商品名称”探测 */
+      let h = -1;
+      for (let i = 0; i < Math.min(8, rows.length); i++) {
+        const line = (rows[i] || []).map(text);
+        if (line.includes("商品代码") || line.includes("商品名称")) { h = i; break; }
+      }
+      if (h < 0) return null;
+      return { header: (rows[h] || []).map(text), data: rows.slice(h + 1) };
+    };
+    const newSh = pickSheet(["新品明细表", /新品明细/]);
+    const elimSh = pickSheet(["淘汰明细表", /淘汰明细/]);
+    const build = (sh, spec) => {
+      if (!sh) return { list: [], fields: {}, missing: spec.map(s => s.key) };
+      const C = {};
+      const fields = {};
+      for (const item of spec) {
+        C[item.key] = col(sh.header, item.labels, item.fallback);
+        fields[item.key] = C[item.key] >= 0 ? sh.header[C[item.key]] || item.labels[0] : "";
+      }
+      const list = [];
+      for (const r of sh.data) {
+        if (!r || !r.length) continue;
+        const code = normCode(r[C.code]), name = text(r[C.name]);
+        if (!code && !name) continue;
+        const o = {
+          seq: list.length + 1,
+          topCat: text(r[C.topCat]), subCat: text(r[C.subCat]),
+          code, barcode: text(r[C.barcode]), name, spec: text(r[C.spec]),
+          unit: text(r[C.unit])
+        };
+        if (spec.some(s => s.key === "shelfLife")) o.shelfLife = num(r[C.shelfLife]);
+        if (spec.some(s => s.key === "deliveryPrice")) o.deliveryPrice = r2(num(r[C.deliveryPrice]));
+        if (spec.some(s => s.key === "retailPrice")) o.retailPrice = r2(num(r[C.retailPrice]));
+        if (spec.some(s => s.key === "grossRate")) {
+          const g = num(r[C.grossRate]);
+          /* 源表为小数（0.232），统一换算成百分比；已是百分数（>1）则原样保留 */
+          o.grossRate = r1(g > 0 && g <= 1 ? g * 100 : g);
+        }
+        if (spec.some(s => s.key === "qty")) o.qty = r2(num(r[C.qty]));
+        if (spec.some(s => s.key === "amount")) o.amount = r2(num(r[C.amount]));
+        if (spec.some(s => s.key === "delivery45")) o.delivery45 = r2(num(r[C.delivery45]));
+        list.push(o);
+      }
+      const missing = spec.filter(s => C[s.key] < 0).map(s => s.key);
+      return { list, fields, missing };
+    };
+    const NEW_SPEC = [
+      { key: "topCat", labels: ["部门", "商品大类", "大类"], fallback: 1 },
+      { key: "subCat", labels: ["品类", "商品类别", "中类"], fallback: 2 },
+      { key: "barcode", labels: ["商品条码", "条码"], fallback: 4 },
+      { key: "name", labels: ["商品名称"], fallback: 5 },
+      { key: "spec", labels: ["箱规格", "商品规格", "规格"], fallback: 10 },
+      { key: "shelfLife", labels: ["保质期", "保质期天数"], fallback: 12 },
+      { key: "deliveryPrice", labels: ["配送价"], fallback: 6 },
+      { key: "retailPrice", labels: ["零售价"], fallback: 7 },
+      { key: "grossRate", labels: ["零售毛利率", "毛利率"], fallback: 14 },
+      { key: "code", labels: ["商品代码"], fallback: 15 },
+      { key: "qty", labels: ["当前库存数量", "当前库存量", "当前库存"], fallback: 16 },
+      { key: "amount", labels: ["库存金额", "当前库存金额"], fallback: 17 },
+      { key: "unit", labels: ["库存单位"], fallback: 18 }
+    ];
+    const ELIM_SPEC = [
+      { key: "topCat", labels: ["部门", "商品大类", "大类"], fallback: 1 },
+      { key: "subCat", labels: ["品类", "商品类别", "中类"], fallback: 2 },
+      { key: "barcode", labels: ["商品条码", "条码"], fallback: 3 },
+      { key: "code", labels: ["商品代码"], fallback: 4 },
+      { key: "name", labels: ["商品名称"], fallback: 5 },
+      { key: "spec", labels: ["箱规", "箱规格", "商品规格", "规格"], fallback: 9 },
+      { key: "qty", labels: ["实时库存", "当前库存", "当前库存量"], fallback: 7 },
+      { key: "amount", labels: ["库存金额"], fallback: 8 },
+      { key: "unit", labels: ["库存单位"], fallback: 10 },
+      { key: "delivery45", labels: ["前45天配送量", "前45天配送数量"], fallback: 11 }
+    ];
+    const np = build(newSh, NEW_SPEC);
+    const el = build(elimSh, ELIM_SPEC);
+    const catOf = rows => {
+      const top = new Map();
+      for (const r of rows) {
+        if (!r.topCat) continue;
+        if (!top.has(r.topCat)) top.set(r.topCat, new Set());
+        if (r.subCat) top.get(r.topCat).add(r.subCat);
+      }
+      return [...top.entries()].map(([name, subs]) => ({ name, subs: [...subs].sort() }))
+        .sort((a, b) => a.name.localeCompare(b.name, "zh"));
+    };
+    return {
+      updatedAt: stamp(), asOf,
+      sourceFile: snap.filename || src.filename || "",
+      newProducts: { rows: np.list, fields: np.fields, missing: np.missing, categories: catOf(np.list) },
+      eliminated: { rows: el.list, fields: el.fields, missing: el.missing, categories: catOf(el.list) },
+      warnings: [newSh ? "" : "核验表缺少《新品明细表》", elimSh ? "" : "核验表缺少《淘汰明细表》"].filter(Boolean)
+    };
+  }
+
   return {
     MODULE_OF, loadBundle, info, makeXlsx,
-    buildSupplierStock, buildDashboard, buildInventory, buildStoreAnalysis, buildShortage,
+    buildSupplierStock, buildDashboard, buildInventory, buildStoreAnalysis, buildShortage, buildProductLifecycle,
     warehouseSupplierExport, warehouseWarningExport
   };
 }

@@ -2119,6 +2119,20 @@ body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!i
   font-variant-numeric:tabular-nums}
 /* 区域排名进度条：改实心色，避免渐变在浅底上显得发虚 */
 .rk .bar i{background:var(--brand)!important;box-shadow:0 0 10px rgba(180,138,30,.35)!important}
+/* 新品/淘汰清单：筛选条 + 宽表横滑 + 表头吸顶 */
+.plFilters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+.plFilters select,.plFilters input{padding:7px 10px;border-radius:8px;border:1px solid var(--line);
+  background:var(--surface);color:var(--txt);font-family:inherit;font-size:12px;outline:none}
+.plFilters input{min-width:220px}
+.plFilters select:focus,.plFilters input:focus{border-color:var(--brand);box-shadow:0 0 0 2px rgba(163,116,20,.12)}
+.plFilters .hint{font-size:11.5px;color:var(--txt3)}
+.plTableWrap{max-height:620px;overflow:auto}
+.plTableWrap table{min-width:1180px}
+.plTableWrap thead th{position:sticky;top:0;z-index:2;background:var(--headBg)}
+@media(max-width:700px){
+  .plFilters select,.plFilters input{flex:1 1 46%;min-width:0}
+  .plTableWrap{max-height:70vh}
+}
 </style>
 </head>
 <body class="hub-mode">
@@ -2192,6 +2206,7 @@ body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!i
   <button type="button" class="tabBtn" data-panel="awshortage">还原后缺货率</button>
   <button type="button" class="tabBtn" data-panel="inventory">库存结构分析</button>
   <button type="button" class="tabBtn" data-panel="supplier">供应商备货计划</button>
+  <button type="button" class="tabBtn" data-panel="productLifecycle">新品/淘汰</button>
 </div>
 
 <div class="tabPanel on" id="panelDelivery">
@@ -2757,6 +2772,48 @@ body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!i
   </table></div>
 </div>
 
+<div class="tabPanel" id="panelProductLifecycle">
+  <div class="card shortCard" id="plTopAnchor" style="margin-bottom:16px">
+    <h3><i></i>当月新品 &amp; 淘汰商品清单<small id="plSub">--</small></h3>
+    <div class="dcWhBar" style="margin-top:10px">
+      <span>数据日期 <b id="plAsOf">--</b></span>
+      <span>来源 <b id="plSource">--</b></span>
+      <span>新品 <b id="plNewCount">--</b> 个</span>
+      <span>淘汰 <b id="plElimCount">--</b> 个</span>
+    </div>
+    <div class="plFilters">
+      <select id="plTopCat" aria-label="商品大类筛选"><option value="">商品大类（全部）</option></select>
+      <select id="plSubCat" aria-label="商品类别筛选"><option value="">商品类别（全部）</option></select>
+      <input type="search" id="plKeyword" placeholder="商品名称 / 商品代码 / 商品条码" aria-label="商品关键词筛选">
+      <button type="button" class="ghost" id="plReset">重置筛选</button>
+      <span class="hint" id="plStatus">加载中…</span>
+    </div>
+  </div>
+
+  <section class="card" id="plNewAnchor" style="margin-bottom:16px">
+    <h3><i></i>新品清单<small id="plNewSub">--</small></h3>
+    <div class="tbWrap plTableWrap"><table>
+      <thead><tr>
+        <th>#</th><th>商品大类</th><th>商品类别</th><th>商品代码</th><th>商品条码</th><th>商品名称</th>
+        <th>商品规格</th><th>保质期(天)</th><th>配送价</th><th>零售价</th><th>零售毛利率</th>
+        <th>当前库存量</th><th>当前库存金额</th><th>库存单位</th>
+      </tr></thead>
+      <tbody id="plNewBody"></tbody>
+    </table></div>
+  </section>
+
+  <section class="card" id="plElimAnchor">
+    <h3><i></i>淘汰清单<small id="plElimSub">--</small></h3>
+    <div class="tbWrap plTableWrap"><table>
+      <thead><tr>
+        <th>#</th><th>商品大类</th><th>商品类别</th><th>商品代码</th><th>商品条码</th><th>商品名称</th>
+        <th>商品规格</th><th>当前库存</th><th>库存金额</th><th>库存单位</th><th>前45天配送量</th>
+      </tr></thead>
+      <tbody id="plElimBody"></tbody>
+    </table></div>
+  </section>
+</div>
+
 
 
 
@@ -3294,6 +3351,118 @@ async function loadDeliveryMargin(){
 async function loadHubSummary(){
   return await fetchDataset(`/api/hub-summary?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "");
 }
+
+/* ---------- 当月新品 & 淘汰商品清单（源：核验表《新品明细表》《淘汰明细表》） ---------- */
+let PL_DATA = null;
+const PL_FILTER = { topCat: "", subCat: "", kw: "" };
+async function loadProductLifecycle(){
+  return await fetchDataset(`/api/product-lifecycle?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "") || null;
+}
+const PL_COLS = {
+  new: [["topCat","商品大类","text"],["subCat","商品类别","text"],["code","商品代码","text"],
+    ["barcode","商品条码","text"],["name","商品名称","text"],["spec","商品规格","text"],
+    ["shelfLife","保质期(天)","int"],["deliveryPrice","配送价","money"],["retailPrice","零售价","money"],
+    ["grossRate","零售毛利率","pct"],["qty","当前库存量","num"],["amount","当前库存金额","money"],["unit","库存单位","text"]],
+  elim: [["topCat","商品大类","text"],["subCat","商品类别","text"],["code","商品代码","text"],
+    ["barcode","商品条码","text"],["name","商品名称","text"],["spec","商品规格","text"],
+    ["qty","当前库存","num"],["amount","库存金额","money"],["unit","库存单位","text"],["delivery45","前45天配送量","num"]]
+};
+function plCell(v, type, missing){
+  if(missing) return "—";
+  if(type === "text") return v ? esc(v) : "—";
+  const n = Number(v);
+  if(!Number.isFinite(n)) return "—";
+  if(type === "pct") return `${n.toFixed(1)}%`;
+  if(type === "money") return n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if(type === "int") return String(Math.round(n));
+  return n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+}
+function plFilterRows(rows){
+  const kw = PL_FILTER.kw.trim().toLowerCase();
+  return rows.filter(r=>{
+    if(PL_FILTER.topCat && r.topCat !== PL_FILTER.topCat) return false;
+    if(PL_FILTER.subCat && r.subCat !== PL_FILTER.subCat) return false;
+    if(kw){
+      const hay = `${r.name||""} ${r.code||""} ${r.barcode||""}`.toLowerCase();
+      if(!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+}
+function plRenderOptions(){
+  const top = new Map();
+  for(const kind of ["new","elim"]){
+    const rows = (PL_DATA && PL_DATA[kind === "new" ? "newProducts" : "eliminated"]?.rows) || [];
+    for(const r of rows){
+      if(!r.topCat) continue;
+      if(!top.has(r.topCat)) top.set(r.topCat, new Set());
+      if(r.subCat) top.get(r.topCat).add(r.subCat);
+    }
+  }
+  const topSel = $("#plTopCat"), subSel = $("#plSubCat");
+  if(!topSel || !subSel) return;
+  const names = [...top.keys()].sort((a,b)=>a.localeCompare(b,"zh"));
+  topSel.innerHTML = `<option value="">商品大类（全部）</option>` +
+    names.map(n=>`<option value="${esc(n)}"${PL_FILTER.topCat===n?" selected":""}>${esc(n)}</option>`).join("");
+  if(PL_FILTER.topCat && !top.has(PL_FILTER.topCat)) PL_FILTER.topCat = "";
+  const subs = PL_FILTER.topCat ? [...(top.get(PL_FILTER.topCat)||[])] : [...new Set([...top.values()].flatMap(s=>[...s]))];
+  subs.sort((a,b)=>a.localeCompare(b,"zh"));
+  if(PL_FILTER.subCat && !subs.includes(PL_FILTER.subCat)) PL_FILTER.subCat = "";
+  subSel.innerHTML = `<option value="">商品类别（全部）</option>` +
+    subs.map(n=>`<option value="${esc(n)}"${PL_FILTER.subCat===n?" selected":""}>${esc(n)}</option>`).join("");
+}
+function plRenderTable(tbodyId, subId, kind){
+  const body = $(tbodyId), sub = $(subId);
+  const pack = PL_DATA ? (kind === "new" ? PL_DATA.newProducts : PL_DATA.eliminated) : null;
+  const all = (pack && pack.rows) || [];
+  const missing = new Set((pack && pack.missing) || []);
+  if(!pack){
+    body.innerHTML = `<tr><td colspan="${PL_COLS[kind].length+1}" style="text-align:center;color:var(--txt3);padding:22px">暂无数据：请先在「数据上传与历史」上传当日核验表</td></tr>`;
+    if(sub) sub.textContent = "--";
+    return;
+  }
+  const rows = plFilterRows(all);
+  body.innerHTML = rows.length ? rows.map((r,i)=>`<tr><td class="mono">${i+1}</td>${PL_COLS[kind].map(([key,,type])=>
+    `<td${type==="text"?"":' class="mono"'}>${plCell(r[key], type, missing.has(key))}</td>`).join("")}</tr>`).join("")
+    : `<tr><td colspan="${PL_COLS[kind].length+1}" style="text-align:center;color:var(--txt3);padding:22px">当前筛选条件下无记录</td></tr>`;
+  if(sub) sub.textContent = `显示 ${rows.length} / ${all.length} 行`;
+}
+function plRender(){
+  const packNew = PL_DATA && PL_DATA.newProducts, packElim = PL_DATA && PL_DATA.eliminated;
+  $("#plNewCount").textContent = packNew ? packNew.rows.length : "--";
+  $("#plElimCount").textContent = packElim ? packElim.rows.length : "--";
+  $("#plAsOf").textContent = (PL_DATA && PL_DATA.asOf) || "--";
+  $("#plSource").textContent = (PL_DATA && PL_DATA.sourceFile) || "--";
+  const warn = (PL_DATA && PL_DATA.warnings) || [];
+  $("#plStatus").textContent = PL_DATA
+    ? (warn.length ? warn.join("；") : "筛选可组合：大类 + 中类 + 关键词")
+    : "未读取到核验表《新品明细表》《淘汰明细表》";
+  $("#plSub").textContent = PL_DATA
+    ? `数据日期 ${PL_DATA.asOf || "--"} · 新品 ${packNew?packNew.rows.length:0} · 淘汰 ${packElim?packElim.rows.length:0}`
+    : "--";
+  const missingWarn = [];
+  for(const [label, pack] of [["新品", packNew],["淘汰", packElim]]){
+    if(pack && pack.missing && pack.missing.length) missingWarn.push(`${label}缺列：${pack.missing.join("、")}`);
+  }
+  if(missingWarn.length) $("#plSub").textContent += ` · ${missingWarn.join("；")}`;
+  plRenderOptions();
+  plRenderTable("#plNewBody", "#plNewSub", "new");
+  plRenderTable("#plElimBody", "#plElimSub", "elim");
+}
+document.addEventListener("change", e=>{
+  if(e.target && e.target.id === "plTopCat"){ PL_FILTER.topCat = e.target.value; PL_FILTER.subCat = ""; plRenderOptions(); plRenderTable("#plNewBody","#plNewSub","new"); plRenderTable("#plElimBody","#plElimSub","elim"); }
+  else if(e.target && e.target.id === "plSubCat"){ PL_FILTER.subCat = e.target.value; plRenderTable("#plNewBody","#plNewSub","new"); plRenderTable("#plElimBody","#plElimSub","elim"); }
+});
+document.addEventListener("input", e=>{
+  if(e.target && e.target.id === "plKeyword"){ PL_FILTER.kw = e.target.value; plRenderTable("#plNewBody","#plNewSub","new"); plRenderTable("#plElimBody","#plElimSub","elim"); }
+});
+document.addEventListener("click", e=>{
+  if(e.target && e.target.id === "plReset"){
+    PL_FILTER.topCat = ""; PL_FILTER.subCat = ""; PL_FILTER.kw = "";
+    const kw = $("#plKeyword"); if(kw) kw.value = "";
+    plRenderOptions(); plRenderTable("#plNewBody","#plNewSub","new"); plRenderTable("#plElimBody","#plElimSub","elim");
+  }
+});
 function shPie(el, items, total, label){
   const rows = (items||[]).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
   const sum = rows.reduce((a,x)=>a+x.value,0) || 1;
@@ -3945,6 +4114,7 @@ function renderActivePanel(){
   else if(active === "awshortage") awRender();
   else if(active === "inventory") invRender();
   else if(active === "supplier") renderSupplierStock();
+  else if(active === "productLifecycle") plRender();
   else renderMargin();
   if(typeof hubRender === "function") hubRender();
 }
@@ -3955,6 +4125,7 @@ function ensureHeavy(key, loader){
       if(key==="inventory") INVENTORY = d;
       if(key==="margin") DELIVERY_MARGIN = d;
       if(key==="supplier") SUPPLIER_STOCK = d;
+      if(key==="lifecycle") PL_DATA = d;
     }
     updateShortageTabLabel();
     renderActivePanel();
@@ -3974,6 +4145,7 @@ function loadAllHeavy(){
 async function reload(){
   /* 切换仓库或重试时清空大数据缓存，避免仍使用上一个仓库的数据 */
   for(const k of Object.keys(heavyPromises)) delete heavyPromises[k];
+  PL_DATA = null;
   try{
     /* 首屏仅并行拉取配送计划 + 门店经营分析两个小数据源（约 200KB），尽快渲染 */
     const [dash, storeA, hubSum] = await Promise.all([
@@ -4000,6 +4172,8 @@ async function reload(){
   render();
   updateShortageTabLabel();
   renderDataHealth();
+  /* 当前停留在「新品/淘汰」页签时，切仓后立即按新仓库重新拉取 */
+  if($("#mainTabs .tabBtn.on")?.dataset.panel === "productLifecycle") ensureHeavy("lifecycle", loadProductLifecycle);
   /* 首屏渲染完成后再后台加载大数据，加载完成后补弹当日更新提示（内容更完整） */
   loadAllHeavy().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
 }
@@ -5225,7 +5399,8 @@ const SUBNAV = {
   panelAwshortage: [["总览","awTopAnchor"],["品类统计","awCatAnchor"],["缺货清单","awListAnchor"]],
   panelInventory: [["概览","invKpis"],["ABC/库龄","invAbcAnchor"],["周转健康","invHealthAnchor"],
     ["品类拆解","invCatAnchor"],["产品结构","invPsAnchor"],["四象限","invQuadAnchor"],["TOP20","invTop20Anchor"]],
-  panelSupplier: [["备货汇总","supKpis"],["备货明细","supTblWrap"]]
+  panelSupplier: [["备货汇总","supKpis"],["备货明细","supTblWrap"]],
+  panelProductLifecycle: [["筛选与概览","plTopAnchor"],["新品清单","plNewAnchor"],["淘汰清单","plElimAnchor"]]
 };
 /* 定位到二级锚点：隐藏占位锚（span[hidden]）无盒模型，改定位其后的可见区块，
    并按吸顶页签高度预留偏移，避免板块标题被顶部导航遮挡 */
@@ -5311,18 +5486,21 @@ $("#mainTabs").addEventListener("click", async e=>{
   document.querySelectorAll("#mainTabs .tabBtn").forEach(x=>x.classList.toggle("on", x===b));
   document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", p.id === `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`));
   const need = (panel === "shortage" || panel === "shortagelist" || panel === "awshortage") ? "shortage"
-    : panel === "inventory" ? "inventory" : panel === "supplier" ? "supplier" : "";
+    : panel === "inventory" ? "inventory" : panel === "supplier" ? "supplier"
+    : panel === "productLifecycle" ? "lifecycle" : "";
   if(need && !heavyPromises[need]) b.classList.add("loading");
   try{
     if(need === "shortage") await ensureHeavy("shortage", loadShortage);
     else if(need === "inventory") await ensureHeavy("inventory", loadInventory);
     else if(need === "supplier") await ensureHeavy("supplier", loadSupplierStock);
+    else if(need === "lifecycle") await ensureHeavy("lifecycle", loadProductLifecycle);
   }finally{ b.classList.remove("loading"); }
   if(panel === "shortage") shRender();
   if(panel === "shortagelist") renderShortageList();
   if(panel === "awshortage") awRender();
   if(panel === "inventory") invRender();
   if(panel === "supplier") renderSupplierStock();
+  if(panel === "productLifecycle") plRender();
   scheduleFootRefresh();
 });
 $("#supSearch").addEventListener("input", renderSupplierStock);

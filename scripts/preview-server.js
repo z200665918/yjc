@@ -70,6 +70,7 @@ async function dataset(wh, kind) {
     else if (kind === "supplier-stock") derived = wd.buildSupplierStock(bundle, base);
     else if (kind === "inventory-analysis") derived = wd.buildInventory(bundle, base);
     else if (kind === "shortage") derived = wd.buildShortage(bundle, base);
+    else if (kind === "product-lifecycle") derived = wd.buildProductLifecycle(bundle);
     else if (kind === "store-analysis") {
       const dash = wd.buildDashboard(bundle, seed) || seed;
       const inv = wd.buildInventory(bundle, invBase) || invBase;
@@ -113,7 +114,7 @@ const server = http.createServer(async (req, res) => {
           supplierDataDate: (sup.meta && sup.meta.dataDate) || ""
         } });
       }
-      if (!["dashboard", "shortage", "inventory-analysis", "supplier-stock", "store-analysis"].includes(kind))
+      if (!["dashboard", "shortage", "inventory-analysis", "supplier-stock", "store-analysis", "product-lifecycle"].includes(kind))
         return json(res, { ok: false, error: "Not Found" }, 404);
       const { data, meta } = await dataset(wh, kind);
       return json(res, { ok: true, data, ...meta });

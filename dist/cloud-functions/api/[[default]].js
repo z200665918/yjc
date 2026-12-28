@@ -500,6 +500,7 @@ async function warehouseDataset(wh, kind, base) {
     else if (kind === "supplier-stock") derived = warehouseData.buildSupplierStock(bundle, base);
     else if (kind === "inventory-analysis") derived = warehouseData.buildInventory(bundle, base);
     else if (kind === "shortage") derived = warehouseData.buildShortage(bundle, base);
+    else if (kind === "product-lifecycle") derived = warehouseData.buildProductLifecycle(bundle);
     else if (kind === "store-analysis") {
       const { inventoryData } = await import("./_inventory.generated.js");
       const dash = warehouseData.buildDashboard(bundle, seedData) || seedData;
@@ -1525,6 +1526,11 @@ export default async function onRequest(context) {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { supplierStockData } = await import("./_supplier.generated.js");
       const { data, meta } = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"));
+      return json({ ok: true, data, ...meta }, 200, request);
+    }
+    if (pathname === "/api/product-lifecycle") {
+      const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      const { data, meta } = await warehouseDataset(wh, "product-lifecycle", null);
       return json({ ok: true, data, ...meta }, 200, request);
     }
     if (pathname === "/api/export-supplier-stock") return await handleSupplierExport(url, request);
