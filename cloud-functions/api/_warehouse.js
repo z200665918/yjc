@@ -457,9 +457,13 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     for (const [date, sum] of dayAct) daily[date] = [r1(daily[date]?.[0] || 0), r1(sum / 10000)];
 
     if (deptSnap) {
-      const sh = sheetWithHeader(deptSnap, 3, [/工作表0|部门汇总/]);
+      /* 部门汇总表头在第 3 行（0 基索引 2）：第 2 行是“开始/结束日期”说明，第 3 行才是列名。
+         之前用 3 会把首行“酒水”当成表头吃掉，导致酒水实际额永远停留在基础数据旧值。 */
+      const sh = sheetWithHeader(deptSnap, 2, [/工作表0|部门汇总/]);
       if (sh) {
-        const C = { dept: col(sh.header, ["部门", "大类", "品类"], 4), amount: col(sh.header, ["实际额", "销售金额", "金额"], 13) };
+        /* 实际额取“配送金额合计”：原用模糊“金额”会先命中“调出金额”，与实际配送额口径不一致 */
+        const C = { dept: col(sh.header, ["部门", "大类", "品类"], 4),
+          amount: col(sh.header, ["配送金额合计", "配送金额", "实际额", "销售金额"], 13) };
         for (const r of sh.data) {
           const dept = text(r[C.dept]);
           if (dept && dept !== "整体") catAct.set(dept, (catAct.get(dept) || 0) + num(r[C.amount]) / 10000);
@@ -472,10 +476,19 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     if (catAct.size) {
       const byName = new Map(categories.map((c, i) => [c.name, i]));
       for (const [name, amount] of catAct) {
-        if (byName.has(name)) categories[byName.get(name)].act = r2(amount);
-        else { byName.set(name, categories.length); categories.push({ date: latest, name, plan: 0, act: r2(amount) }); }
+        if (byName.has(name)) {
+          const c = categories[byName.get(name)];
+          c.act = r2(amount);
+          if (latest) c.date = latest;
+        } else {
+          byName.set(name, categories.length);
+          categories.push({ date: latest, name, plan: 0, act: r2(amount) });
+        }
       }
-      categories = categories.filter(c => !latest || !c.date || c.date === latest);
+      /* 不能再按 dataDate 过滤：部门汇总只给实际额，基础数据里的各品类带有周期计划，
+         过滤会把所有有计划的历史品类丢掉，只剩源表新增的 1-2 个部门（曾导致品类累计只显示 2 个类别）。
+         这里保留全部品类，计划沿用基础数据，实际按本次部门汇总更新。 */
+      categories.sort((a, b) => (num(b.plan) || 0) - (num(a.plan) || 0) || (num(b.act) || 0) - (num(a.act) || 0));
     }
     const regionMap = new Map((base.regions || []).map(r => [r.name, { plan: num(r.plan), act: 0 }]));
     for (const s of stores) {
@@ -800,7 +813,10 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const I = { store: col(shInv.header, ["门店名称"], 2), code: col(shInv.header, ["门店编号"], 1),
       prodCode: col(shInv.header, ["商品代码"], 8), prodName: col(shInv.header, ["商品名称"], 9),
       dept: col(shInv.header, ["商品类别"], 12), qty: col(shInv.header, ["库存数量"], 15) };
-    const D = { store: col(shDel.header, ["调往门店名称", "门店名称"], 6), code: col(shDel.header, ["门店编号"], 5),
+    /* 门店商品汇总需用「调往门店编号」与门店库存/销售对齐；
+       此前 loose 匹配先命中了第 1 列“配送门店编号”(666)，导致违规自采门店键全部对不上、清单恒为空 */
+    const D = { store: col(shDel.header, ["调往门店名称", "门店名称"], 6),
+      code: col(shDel.header, ["调往门店编号", "调往门店编码", "门店编号"], 4),
       prodCode: col(shDel.header, ["商品代码"], 10), prodName: col(shDel.header, ["商品名称"], 11),
       qty: col(shDel.header, ["配送数量"], 23), amt: col(shDel.header, ["配送金额"], 26) };
     const S = { store: col(shSales.header, ["门店名称"], 3), code: col(shSales.header, ["门店编号"], 2),
@@ -1038,12 +1054,98 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const gyTotalSku = gyCatMap.size ? [...gyCatMap.values()].reduce((s, c) => s + c.totalSku, 0) : gyItems.length;
     const gyATotalSku = [...gyCatMap.values()].reduce((s, c) => s + c.aTotalSku, 0);
 
+    /* 缺货清单的「在途库存 / 贵阳库存 / 缺货原因 / 到货时间」：
+       原口径（lib/shortage-analysis.js）为 在途＝理论大仓库存−当前库存，贵阳库存取贵阳可用库存；
+       到货时间优先级：日期审核淘汰 > 批发订单（36小时到货）> 在途（24小时内到货）> 贵阳缺货 > 其他。
+       在线合成时这四列曾硬编码为空，导致两列长期空白。 */
+    const auditCodes = new Set();
+    const auditSh = sheetWithHeader(bundle.modules["guiyang-audit"], 0, [/日期审核淘汰/, /工作表|Sheet/]);
+    if (auditSh) {
+      const ci = col(auditSh.header, "商品代码", 1);
+      if (ci >= 0) for (const r of auditSh.data) { const c = normCode(r[ci]); if (c) auditCodes.add(c); }
+    }
+    const batchCodes = new Set();
+    const batchSh = sheetWithHeader(bundle.modules["wholesale-orders"], 2, [/批发订单明细/, /工作表/]);
+    if (batchSh) {
+      const ci = col(batchSh.header, "商品代码", 1);
+      if (ci >= 0) for (const r of batchSh.data) { const c = normCode(r[ci]); if (c) batchCodes.add(c); }
+    }
+    const gyStockByCode = new Map();
+    for (const x of gyItems) if (!gyStockByCode.has(x.code)) gyStockByCode.set(x.code, x.available);
+    const rowByCode = new Map(rows.map(r => [r.code, r]));
+    const arrivalOf = (available, transit, gyStock) => available > 0 ? "不缺货"
+      : transit > 0 ? "24小时内到货" : gyStock === 0 ? "贵阳缺货" : "其他缺货";
+    for (const r of shortageList) {
+      const src = rowByCode.get(r.code);
+      const awQty = src && src.aw !== null && src.aw !== undefined ? src.aw : 0;
+      r.transit = Math.max(0, r1(awQty - r.available));
+      r.gyStock = gyStockByCode.has(r.code) ? gyStockByCode.get(r.code) : 0;
+      if (auditCodes.has(r.code)) { r.reason = "日期超过允收期"; r.arrival = "日期审核淘汰"; }
+      else if (batchCodes.has(r.code)) { r.arrival = "36小时到货"; }
+      else r.arrival = arrivalOf(r.available, r.transit, r.gyStock);
+    }
+
     /* 临期 / 滞销 / 促销 / AW 清单：优先从核验表同名 Sheet 读取（列按表头匹配，兜底源表固定列位） */
     const warnRows = (cands, headerRow, mapper) => {
       const sh = sheetWithHeader(bundle.modules["order-check"], headerRow, cands);
       return sh ? sh.data.map((r, i) => mapper(r, sh.header, i)).filter(Boolean) : [];
     };
-    const expiryList = warnRows([/临期商品预警/], 0, (r, h) => {
+    /* 上传的核验表本身不含《临期商品预警》《滞销商品预警》Sheet（它们由源数据派生生成），
+       因此这两个清单曾恒为空。这里按原模板脚本（build-shortage-template.js）的同一口径，
+       从当日库存表 + 日均配送量实时计算，作为同名 Sheet 缺失时的兜底。 */
+    const computeWarnings = () => {
+      const invSh = sheetWithHeader(bundle.modules["order-check"], 0,
+        ["基础数据-当日库存表-日更新", /当日库存表/]);
+      if (!invSh) return null;
+      const delSh = sheetWithHeader(bundle.modules["order-check"], 0,
+        ["基础数据-日均配送量-日更新", /日均配送量/]);
+      const IC = { code: col(invSh.header, "商品代码", 8), barcode: col(invSh.header, "商品条码", 10),
+        name: col(invSh.header, "商品名称", 9), topCat: col(invSh.header, "顶级大类", 6),
+        subCat: col(invSh.header, "商品类别", 12), unit: col(invSh.header, "库存单位", 14),
+        qty: col(invSh.header, "库存数量", 15), amount: col(invSh.header, "含税库存金额", 34),
+        prod: col(invSh.header, "生产日期", 19), exp: col(invSh.header, "过期日期", 20),
+        lastIn: col(invSh.header, "最近收货日期", 37) };
+      const delByCode = new Map(), delByBar = new Map();
+      if (delSh) {
+        const DC = { code: col(delSh.header, "商品代码", 7), barcode: col(delSh.header, "商品条码", 8),
+          qty: col(delSh.header, "基本数量", 36) };
+        for (const r of delSh.data) {
+          const q = num(r[DC.qty]) / 3; /* 源表 90 天配送量折月均 */
+          const c = normCode(r[DC.code]), b = normCode(r[DC.barcode]);
+          if (c) delByCode.set(c, (delByCode.get(c) || 0) + q);
+          if (b) delByBar.set(b, (delByBar.get(b) || 0) + q);
+        }
+      }
+      const expiry = [], slow = [];
+      for (const r of invSh.data) {
+        const qty = num(r[IC.qty]);
+        if (qty <= 0) continue;
+        const code = normCode(r[IC.code]), barcode = text(r[IC.barcode]), name = text(r[IC.name]);
+        if (!code && !barcode) continue;
+        const category = normalizeCategory(r[IC.topCat]), subCategory = text(r[IC.subCat]);
+        const unit = text(r[IC.unit]), amount = num(r[IC.amount]);
+        const prod = toYmd(r[IC.prod]), exp = toYmd(r[IC.exp]);
+        if (prod && exp) {
+          const shelf = dayDiff(prod, exp), remain = dayDiff(rowStatDate, exp);
+          let type = "";
+          if (shelf > 180 && remain <= 60) type = "长保临期";
+          else if (shelf > 0 && shelf < 180 && remain <= 45) type = "短保临期";
+          if (type) expiry.push({ andeWarning: "", seq: 0, type, category, subCategory, code, barcode, name,
+            unit, qty, amount, producedAt: prod, expiredAt: exp, shelfDays: shelf, remainDays: remain });
+        }
+        const lastIn = toYmd(r[IC.lastIn]);
+        if (code && lastIn) {
+          const inDays = dayDiff(lastIn, rowStatDate);
+          const delivered = Math.round((delByCode.get(code) || delByBar.get(barcode) || 0) * 10000) / 10000;
+          if (inDays >= 30 && delivered <= 0) slow.push({ seq: 0, category, subCategory, code, barcode, name,
+            unit, qty, amount, lastInbound: lastIn, inDays, delivery30: delivered });
+        }
+      }
+      expiry.sort((a, b) => a.remainDays - b.remainDays || b.amount - a.amount).forEach((r, i) => { r.seq = i + 1; });
+      slow.sort((a, b) => b.inDays - a.inDays || b.amount - a.amount).forEach((r, i) => { r.seq = i + 1; });
+      return { expiry, slow };
+    };
+    let expiryList = warnRows([/临期商品预警/], 0, (r, h) => {
       const C = { warn: col(h, "安得是否预警", 0), seq: col(h, "序号", 1), type: col(h, "类型", 2),
         category: col(h, "品类", 3), subCategory: col(h, "商品类别", 4), code: col(h, "商品代码", 5),
         barcode: col(h, "商品条码", 6), name: col(h, "商品名称", 7), unit: col(h, "单位", 8),
@@ -1064,7 +1166,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       r.andeWarning = andeSet.has(normCode(r.barcode)) ? "是" : "否";
       r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode));
     });
-    const slowList = warnRows([/滞销商品预警/], 0, (r, h) => {
+    let slowList = warnRows([/滞销商品预警/], 0, (r, h) => {
       const C = { seq: col(h, "序号", 0), category: col(h, "品类", 1), subCategory: col(h, "商品类别", 2),
         code: col(h, "商品代码", 3), barcode: col(h, "商品条码", 4), name: col(h, "商品名称", 5),
         unit: col(h, "单位", 6), qty: col(h, "数量", 7), amount: col(h, "金额", 8),
@@ -1075,6 +1177,20 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         qty: num(r[C.qty]), amount: num(r[C.amount]),         lastInbound: text(r[C.lastInbound]),
         inDays: num(r[C.inDays]), delivery30: num(r[C.delivery30]) };
     });
+    /* 同名预警 Sheet 缺失时改用当日库存表实时计算补位 */
+    if (!expiryList.length || !slowList.length) {
+      const w = computeWarnings();
+      if (w) {
+        if (!expiryList.length) {
+          expiryList = w.expiry;
+          expiryList.forEach(r => {
+            r.andeWarning = andeSet.has(normCode(r.barcode)) ? "是" : "否";
+            r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode));
+          });
+        }
+        if (!slowList.length) slowList = w.slow;
+      }
+    }
     slowList.forEach(r => { r.category = refineCategory(r.category, yStatusOf(yMap, r.code, r.barcode)); });
     /* 促销进度跟进表对应《滞销促销情况-根据促销更新》全部商品（均为需促销处理商品），
        优先按源表与原判定规则实时合成；源表缺失时回退读取同名“促销进度跟进”Sheet */
