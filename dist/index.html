@@ -4183,7 +4183,6 @@ function render(){
   const C = 289, gv = clamp(cumRate,0,1.2)/1.2;
   /* 达成仪表改为实心色带（按状态取色），比渐变更容易一眼看出达成水平 */
   $("#gArc").setAttribute("stroke", gs.c);
-  $("#gArc").style.filter = `drop-shadow(0 0 8px ${gs.c}66)`;
   $("#gArc").style.strokeDashoffset = C*(1-clamp(cumRate,0,1));
   $("#gTime").style.strokeDashoffset = C*(1-clamp(timeP,0,1));
   $("#gNum").textContent = (cumRate*100).toFixed(1)+"%";
