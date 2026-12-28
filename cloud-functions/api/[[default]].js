@@ -1488,26 +1488,42 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/hub-summary") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-      /* 大厅摘要要同时算库存与备货两个派生数据集，各自都要反序列化核验表快照；
-         并发加载会让冷启动内存峰值翻倍（线上偶发 502），改为串行 + 30 秒进程内缓存。 */
+      /* 大厅摘要要同时算库存与备货两个派生数据集；原先各自调用 warehouseDataset，
+         同一份核验表快照被反序列化两次，冷启动内存峰值翻倍，线上偶发 502。
+         这里只加载一份共用 bundle，再分别派生，并加 30 秒进程内缓存（上传/恢复时失效）。 */
       const cached = HUB_SUMMARY_CACHE.get(wh);
       if (cached && Date.now() - cached.t < 30000) return json({ ok: true, data: cached.data }, 200, request);
       const [{ inventoryData }, { supplierStockData }] = await Promise.all([
         import("./_inventory.generated.js"),
         import("./_supplier.generated.js")
       ]);
-      const inv = await warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json"));
-      const sup = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"));
-      /* dataDate / sourceFiles 在 warehouseDataset 的 meta 里，取 inv.data / sup.data 同层取不到，
-         之前直接读 inv.dataDate 永远是 undefined，导致大厅卡片日期与来源文件为空 */
-      const invMeta = inv.meta || {}, supMeta = sup.meta || {};
+      let mf;
+      try { mf = await loadManifest(wh); } catch (_) { mf = blankManifest(wh); }
+      const keys = [...new Set([
+        ...(warehouseData.MODULE_OF["inventory-analysis"] || []),
+        ...(warehouseData.MODULE_OF["supplier-stock"] || [])
+      ])];
+      let bundle = null;
+      try { bundle = await warehouseData.loadBundle(wh, keys, mf); } catch (_) { bundle = null; }
+      let invData = inventoryData, supData = supplierStockData;
+      let invMeta = {}, supMeta = {};
+      if (bundle) {
+        invMeta = warehouseData.info(bundle, "inventory-analysis");
+        supMeta = warehouseData.info(bundle, "supplier-stock");
+        if (bundle.hasUploads) {
+          try { invData = warehouseData.buildInventory(bundle, inventoryData) || inventoryData; }
+          catch (e) { invMeta.error = String(e.message || e).slice(0, 160); }
+          try { supData = warehouseData.buildSupplierStock(bundle, supplierStockData) || supplierStockData; }
+          catch (e) { supMeta.error = String(e.message || e).slice(0, 160); }
+        }
+      }
       const data = {
-        inventorySummary: inv.data && inv.data.summary ? inv.data.summary : null,
-        inventoryUpdatedAt: inv.data && inv.data.updatedAt ? inv.data.updatedAt : null,
+        inventorySummary: invData && invData.summary ? invData.summary : null,
+        inventoryUpdatedAt: invData && invData.updatedAt ? invData.updatedAt : null,
         inventorySourceFiles: Array.isArray(invMeta.sourceFiles) ? invMeta.sourceFiles : [],
         inventoryDataDate: invMeta.dataDate || "",
-        supplierRowCount: sup.data && Array.isArray(sup.data.rows) ? sup.data.rows.length : null,
-        supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null,
+        supplierRowCount: supData && Array.isArray(supData.rows) ? supData.rows.length : null,
+        supplierUpdatedAt: supData && supData.updatedAt ? supData.updatedAt : null,
         supplierSourceFiles: Array.isArray(supMeta.sourceFiles) ? supMeta.sourceFiles : [],
         supplierDataDate: supMeta.dataDate || ""
       };
