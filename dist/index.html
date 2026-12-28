@@ -2088,6 +2088,37 @@ body.full-mode .foot{padding-bottom:64px !important}
   .card,.shortCard{padding:11px!important}
 }
 
+/* ==== 统一一级/二级导航 ==== */
+.subNav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 9px;margin:0 0 12px;
+  border-bottom:1px solid var(--line)}
+.subNav::-webkit-scrollbar{display:none}
+.subNav button{flex:0 0 auto;border:1px solid var(--line);background:var(--sheet);color:var(--txt2);
+  font-family:inherit;font-size:12px;padding:6px 11px;border-radius:99px;cursor:pointer;white-space:nowrap;transition:.15s}
+.subNav button:hover{color:var(--brand);border-color:rgba(163,116,20,.45)}
+.subNav button.on{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
+/* 二级导航定位时避开吸顶的页签/返回栏，避免标题被遮挡 */
+.tabPanel [id],.tabPanel section,.tabPanel .card{scroll-margin-top:88px}
+@media(max-width:900px){.tabPanel [id],.tabPanel section,.tabPanel .card{scroll-margin-top:76px}}
+/* 进入板块明细后不再让巨大的站点头部常驻吸顶，否则会压住板块标题；
+   导航交给吸顶的页签（手机端）与返回栏 */
+body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!important}
+
+/* ==== 大厅骨架占位（首屏预加载） ==== */
+.hubLoading{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--txt3);margin:0 0 12px}
+.hubLoading .dot{width:7px;height:7px;border-radius:50%;background:var(--brand2);animation:hubPulse 1s ease-in-out infinite}
+@keyframes hubPulse{0%,100%{opacity:.3}50%{opacity:1}}
+.hubSkel{color:transparent!important;border-radius:7px;
+  background:linear-gradient(90deg,rgba(74,54,10,.09) 25%,rgba(74,54,10,.03) 37%,rgba(74,54,10,.09) 63%);
+  background-size:400% 100%;animation:hubShimmer 1.4s ease infinite}
+.hubSkel.line{height:12px;margin:6px 0}
+@keyframes hubShimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+/* 库龄条：加高并在条中间显示占比 */
+.barChart.ageBars .barTrack{height:18px!important;position:relative}
+.barChart.ageBars .barTrack .barPctIn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  font-size:10.5px;font-weight:700;color:var(--ink);white-space:nowrap;pointer-events:none;
+  font-variant-numeric:tabular-nums}
+/* 区域排名进度条：改实心色，避免渐变在浅底上显得发虚 */
+.rk .bar i{background:var(--brand)!important;box-shadow:0 0 10px rgba(180,138,30,.35)!important}
 </style>
 </head>
 <body class="hub-mode">
@@ -2197,7 +2228,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </div>
 
-  <div class="card">
+  <div class="card" id="gaugeCard">
     <h3><i></i>达成率仪表<small id="gapSub">--</small></h3>
     <div class="gaugeBox">
       <div class="gauge">
@@ -2244,7 +2275,7 @@ body.full-mode .foot{padding-bottom:64px !important}
 </section>
 
 <!-- 近14天趋势 -->
-<section class="grid g-sub">
+<section class="grid g-sub" id="trendAnchor">
   <div class="card" style="grid-column:1/-1">
     <h3><i></i>近 14 天　实际达成率 与 时间追赶差<small>柱=当日达成率（100% 线以上为达标）　折线=累计达成率 − 时间进度（百分点）</small></h3>
     <svg class="chart" id="chartTrend" viewBox="0 0 1320 250" preserveAspectRatio="none"></svg>
@@ -2267,7 +2298,7 @@ body.full-mode .foot{padding-bottom:64px !important}
 </section>
 
 <!-- 门店 / 品类 -->
-<section class="grid g-sub">
+<section class="grid g-sub" id="bdAnchor">
   <div class="card">
     <h3><i></i>门店累计计划及达成<small id="storeSub">--</small></h3>
     <div class="regionLinks" id="regionLinks"></div>
@@ -2296,13 +2327,13 @@ body.full-mode .foot{padding-bottom:64px !important}
 </section>
 
 <!-- 动态汇总 -->
-<section class="card">
+<section class="card" id="sumAnchor">
   <h3><i></i>动态汇总<small id="sumSub">--</small></h3>
   <div class="sumGrid" id="sumGrid"></div>
 </section>
 
 <div class="sectionBreak"><span>门店配送经营数据分析</span></div>
-<section class="card analysis">
+<section class="card analysis" id="anaAnchor">
   <h3><i></i>门店经营分析<small id="saSub">--</small></h3>
   <div class="anaDesc">配送经营模型：配送规模 × 库存健康。TOP20 按门店配送额排序；违规自采按门店+商品判定：配送数量 &gt; 50、库存数量为负。自采金额取该商品配送金额，自采金额占比=违规自采金额÷该门店该部门(类别)销售总额（该部门销售额为0显示“—”）。大仓库存指标与品类结构直接取库存结构分析同源含税口径；门店配送额取门店日数据实际额，配送量、门店库存与门店销售取 12-25 门店商品汇总 / 全区库存查询 / ABC分析。</div>
   <div class="sumGrid" id="anaKpis"></div>
@@ -2468,7 +2499,7 @@ body.full-mode .foot{padding-bottom:64px !important}
   </div>
 </div>
 <div class="tabPanel" id="panelShortage">
-  <div class="card shortCard" style="margin-bottom:16px">
+  <div class="card shortCard" id="shTopAnchor" style="margin-bottom:16px">
     <div class="listHead" style="justify-content:space-between">
       <div><h3 style="margin:0"><i></i><span id="whShortageTitle">铜仁云聚仓缺货情况</span></h3><div class="sub" id="whShortageSub">主仓品类缺货与贵阳品类缺货左右对比 · A 类缺货商品清单</div></div>
       <span class="hint" id="shortImportHint" style="font-size:11.5px">数据更新请在页面右上角使用「数据上传与历史」按 13 个源文件独立上传</span>
@@ -2477,7 +2508,7 @@ body.full-mode .foot{padding-bottom:64px !important}
   <div class="shDayStatus" id="shDayStatus">当前显示：--</div>
   <div class="histCats" id="shOverallRate" style="margin-bottom:14px"></div>
 
-  <section class="shortGrid">
+  <section class="shortGrid" id="shRegionAnchor">
     <div class="card shortCard">
       <h3><i></i><span id="whRegionTitle">铜仁区域品类缺货情况</span></h3>
       <h4>总计缺货（SKU）</h4>
@@ -2499,7 +2530,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="shortGrid">
+  <section class="shortGrid" id="shAListAnchor">
     <div class="card shortCard">
       <h3><i></i><span id="whAListTitle">铜仁缺货 A 类产品清单</span></h3>
       <div class="listHead"><input type="search" id="shTrSearch" placeholder="搜索商品名称 / 品类"><select id="shTrCategory"><option value="">全部品类</option></select><select id="shTrSort"><option value="supplier">按供应商</option><option value="name">按商品名称</option><option value="available">按可用数量</option></select></div>
@@ -2512,7 +2543,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="shortGrid" style="grid-template-columns:1fr">
+  <section class="shortGrid" id="shMinAnchor" style="grid-template-columns:1fr">
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>达不到最小配送量的商品清单</h3><div class="sub" id="shMinDeliverySub">统计日期为当日 · 核验表底表 AL列当前库存 &gt; 0 且 &lt; BY列配送系数</div></div>
@@ -2530,7 +2561,7 @@ body.full-mode .foot{padding-bottom:64px !important}
       <div class="histCats" id="shExpirySummary"></div>
       <div class="tbWrap"><table><thead><tr><th>安得是否预警</th><th>序号</th><th>类型</th><th>品类</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>单位</th><th>数量</th><th>金额</th><th>生产日期</th><th>过期日期</th><th>保质期</th><th>剩余天数</th></tr></thead><tbody id="shExpiryList"></tbody></table></div>
     </div>
-    <div class="card shortCard">
+    <div class="card shortCard" id="shSlowAnchor">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>滞销商品预警</h3><div class="sub" id="shSlowSub">入库满30天且月均配送数量为0（90天÷3）</div></div>
         <button class="ghost exportOnly" id="shSlowExport" style="padding:6px 11px">导出 Excel</button>
@@ -2540,7 +2571,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="shortGrid" style="grid-template-columns:1fr">
+  <section class="shortGrid" id="shPromoAnchor" style="grid-template-columns:1fr">
     <div class="card shortCard">
       <div class="listHead" style="justify-content:space-between">
         <div><h3 style="margin:0"><i></i>促销进度跟进表</h3><div class="sub" id="shPromotionSub">清单：滞销促销情况-根据促销更新（表内商品均需促销处理） · N列上限 · AK列已配送（90天÷3）</div></div>
@@ -2549,7 +2580,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <div class="card shortCard" style="margin-bottom:16px">
+  <div class="card shortCard" id="shHistAnchor" style="margin-bottom:16px">
     <h3><i></i>历史日期概览（折叠）</h3>
     <div id="shHistory"></div>
   </div>
@@ -2560,7 +2591,7 @@ body.full-mode .foot{padding-bottom:64px !important}
 <div class="tabPanel" id="panelShortagelist">
   <div class="ctrl"><div class="hint"><span class="dot"></span><span id="shListStatus">缺货清单加载中…</span></div>
     <button class="ghost exportOnly" data-export-panel="panelShortagelist" style="margin-left:auto;color:var(--green);border-color:rgba(188,156,70,.5)">导出当前清单 Excel</button></div>
-  <section class="card">
+  <section class="card" id="shListAnchor">
     <h3><i></i><span id="shListTitle">缺货清单</span><small id="shListSub">--</small></h3>
     <div class="psFilters" id="shListFilters"></div>
     <div class="tbWrap"><table id="shListTable">
@@ -2572,12 +2603,12 @@ body.full-mode .foot{padding-bottom:64px !important}
       <thead><tr><th>序号</th><th>统计日期</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>A类品</th><th>商品部门</th><th>商品类别</th><th>商品规格</th><th>当前可用库存</th><th>当前在途库存</th><th>贵阳库存</th><th>供应商</th><th>缺货原因</th><th>到货时间</th></tr></thead>
       <tbody id="shListTbl"></tbody>
     </table></div>
-    <div class="foot" id="shListFoot">口径（12-21起）：缺货商品取核验表《1、自动订货表-底表》AL列“当前库存”&lt;BY列“配送系数”；商品代码/条码/名称/部门(S列大类)/类别(T列商品类别)/规格(E列规格型号)均取该底表；当前可用库存=AL列，当前在途库存=AV列“理论大仓库存数量”−AL列，贵阳库存取当日贵阳可用库存 K列。供应商取底表“供应商”列（底表未收录时以贵阳可用库存供应商兜底）。到货时间优先级：可用库存 &gt; 在途库存 &gt; 贵阳库存。主仓 A/B/C 以核验表底表 W列“贵铜配ABC”为准，底表未收录或未标记一律非A（不用商品档案兜底）；贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；缺货原因仅随源文件上传更新。</div>
+    <div class="foot" id="shListFootAnchor">口径（12-21起）：缺货商品取核验表《1、自动订货表-底表》AL列“当前库存”&lt;BY列“配送系数”；商品代码/条码/名称/部门(S列大类)/类别(T列商品类别)/规格(E列规格型号)均取该底表；当前可用库存=AL列，当前在途库存=AV列“理论大仓库存数量”−AL列，贵阳库存取当日贵阳可用库存 K列。供应商取底表“供应商”列（底表未收录时以贵阳可用库存供应商兜底）。到货时间优先级：可用库存 &gt; 在途库存 &gt; 贵阳库存。主仓 A/B/C 以核验表底表 W列“贵铜配ABC”为准，底表未收录或未标记一律非A（不用商品档案兜底）；贵阳 A 类以商品档案 M列“总部畅销商品”=A类商品 为准；缺货原因仅随源文件上传更新。</div>
   </section>
 </div>
 
 <div class="tabPanel" id="panelAwshortage">
-  <div class="card shortCard" style="margin-bottom:16px">
+  <div class="card shortCard" id="awTopAnchor" style="margin-bottom:16px">
     <div class="listHead" style="justify-content:space-between">
       <div><h3 style="margin:0"><i></i>还原后缺货率看板（AW列）</h3><div class="sub">以核验表底表全部商品为清单 · AW「理论大仓库存数量」≤ 0 判定缺货</div></div>
       <button class="ghost exportOnly" data-export-panel="panelAwshortage" style="padding:6px 11px;color:var(--green);border-color:rgba(188,156,70,.5)">导出当前清单 Excel</button>
@@ -2585,7 +2616,7 @@ body.full-mode .foot{padding-bottom:64px !important}
   </div>
   <div class="shDayStatus" id="awDayStatus">当前显示：--</div>
 
-  <section class="shortGrid">
+  <section class="shortGrid" id="awCatAnchor">
     <div class="card shortCard">
       <h3><i></i><span id="whAwTitle">铜仁还原后缺货率品类分布</span></h3>
       <div class="histCats" id="awSummary"></div>
@@ -2602,7 +2633,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="shortGrid">
+  <section class="shortGrid" id="awListAnchor">
     <div class="card shortCard">
       <div class="listHead"><h3><i></i>A 类缺货商品清单</h3><input type="search" id="awSearch" placeholder="搜索商品名称 / 品类"><select id="awCategoryFilter"><option value="">全部品类</option></select></div>
       <div class="tbWrap"><table><thead><tr><th>#</th><th>品类</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>理论大仓库存</th><th>供应商</th></tr></thead><tbody id="awList"></tbody></table></div>
@@ -2618,7 +2649,7 @@ body.full-mode .foot{padding-bottom:64px !important}
   <div style="background:rgba(253,249,236,.92);border:1px solid rgba(170,142,70,.28);color:var(--txt2);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12px;line-height:1.6"><b style="color:var(--green)">金额口径：含税</b>　全区库存金额、库存金额占比、周转天数中的库存均以本页库存结构分析为准，取核验表《基础数据-当日库存表-日更新》“含税库存金额”列（按各商品品类适用税率由不含税金额还原，主要为13%/9%/1%/免税）；全看板配送/出库数据统一拉取配送计划下的配送数据（当月实际，与配送计划累计实际额一致）。</div>
   <section class="kpis" id="invKpis"></section>
 
-  <section class="grid g-sub">
+  <section class="grid g-sub" id="invAbcAnchor">
     <div class="card">
       <h3><i></i>ABC 分析<small id="invAbcSub">--</small></h3>
       <div class="pieBlock"><div class="pie" id="invAbcPie"></div><div class="legend" id="invAbcLegend"></div></div>
@@ -2631,7 +2662,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="grid g-sub">
+  <section class="grid g-sub" id="invHealthAnchor">
     <div class="card">
       <h3><i></i>周转与健康度<small id="invHealthSub">--</small></h3>
       <div class="abcTagBar" id="invHealthAbcTags" aria-label="按 ABC 分类查看库存健康度"></div>
@@ -2657,7 +2688,7 @@ body.full-mode .foot{padding-bottom:64px !important}
         <div class="tbWrap"><table><thead><tr><th>#</th><th>商品代码</th><th>商品名称</th><th>品类</th><th>子品类</th><th>ABC</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th><th>库龄(天)</th></tr></thead><tbody id="invHealthDrillTbl"></tbody></table></div>
       </div>
     </div>
-    <div class="card">
+    <div class="card" id="invCatAnchor">
       <h3><i></i>品类结构拆解<small id="invCatSub">--</small></h3>
       <div class="tbWrap"><table><thead><tr><th>品类</th><th>SKU</th><th>含税库存(万)</th><th>库存占比</th><th>出库(万)</th><th>周转天数</th></tr></thead><tbody id="invCatTbl"></tbody></table></div>
       <div style="margin-top:10px;min-height:20px" id="invSubTblHdr"></div>
@@ -2665,7 +2696,7 @@ body.full-mode .foot{padding-bottom:64px !important}
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="invPsAnchor">
     <h3><i></i>产品结构分析表（品类-子品类）<small id="invPsSub">--</small></h3>
     <div class="hint" id="invPsBasis" style="margin-bottom:8px"></div>
     <div class="psFilters">
@@ -2680,19 +2711,23 @@ body.full-mode .foot{padding-bottom:64px !important}
         <option value="维持并观察">维持并观察</option>
       </select>
       <label class="psCheck"><input type="checkbox" id="invPsHideCat"> 隐藏小计</label>
+      <select id="invPsLevel" aria-label="展示层级">
+        <option value="cat" selected>仅显示大类</option>
+        <option value="all">显示全部类别</option>
+      </select>
       <span class="psCount" id="invPsCount"></span>
     </div>
     <div class="tbWrap"><table><thead><tr><th>品类</th><th>子品类</th><th>销售SKU</th><th>库存SKU</th><th>销售SKU占比</th><th>库存SKU占比</th><th>SKU占比差</th><th>销售金额(万)</th><th>销售占比</th><th>含税库存金额(万)</th><th>库存占比</th><th>金额占比差</th><th>周转天数</th><th>结构判断</th><th>建议</th></tr></thead><tbody id="invPsTbl"></tbody></table></div>
   </section>
 
-  <section class="card">
+  <section class="card" id="invQuadAnchor">
     <h3><i></i>四象限矩阵分析<small id="invQuadSub">--</small></h3>
     <div class="quadGrid" id="invQuadGrid"></div>
     <svg class="chart" id="invQuadChart" viewBox="0 0 660 300" preserveAspectRatio="none"></svg>
     <div class="tbWrap"><table><thead><tr><th>象限</th><th>SKU</th><th>含税库存(万)</th><th>出库(万)</th><th>库存占比</th><th>代表商品</th></tr></thead><tbody id="invQuadTbl"></tbody></table></div>
   </section>
 
-  <section class="grid g-sub">
+  <section class="grid g-sub" id="invTop20Anchor">
     <div class="card">
       <h3><i></i>含税库存金额 TOP20<small>按含税库存金额降序</small></h3>
       <div class="tbWrap"><table><thead><tr><th>#</th><th>商品</th><th>品类</th><th>含税库存(万)</th><th>出库(万)</th><th>周转天数</th><th>健康度</th></tr></thead><tbody id="invTopStock"></tbody></table></div>
@@ -2715,7 +2750,7 @@ body.full-mode .foot{padding-bottom:64px !important}
   </div>
   <div class="hint" id="supBasis" style="margin-bottom:10px"></div>
   <div class="sumGrid" id="supKpis"></div>
-  <div class="tbWrap" style="margin-top:12px"><table id="supTbl">
+  <div class="tbWrap" id="supTblWrap" style="margin-top:12px"><table id="supTbl">
     <thead><tr><th>#</th><th>商品代码</th><th>商品条码</th><th>商品名称</th><th>商品规格</th><th>采购单位</th><th>大类</th><th>月均配送量</th><th>批发端月配送量</th><th>采购系数</th><th>月计划需求量</th><th>供应商</th></tr></thead>
     <tbody id="supTbody"></tbody>
     <tfoot><tr id="supFoot"></tr></tfoot>
@@ -3031,6 +3066,7 @@ function enterWarehouse(){
   $("#warehouseOverlay").style.display = "none";
   applyWarehouseUI();
   applyAuthUI();
+  if(typeof hubSkeleton === "function") hubSkeleton(true);
   reload();
 }
 function showConfirm(title, msg, onOk){
@@ -3267,12 +3303,16 @@ function shPie(el, items, total, label){
   el.innerHTML = `<div class="pieCenter"><b class="mono">${fmt(total||0)}</b><span>${label}</span></div>`;
   el.nextElementSibling.innerHTML = rows.map(x=>`<div class="legendRow"><div class="legendName"><i class="dot" style="background:${shColor(x.name)}"></i><span>${x.name}</span></div><div class="legendVal">${fmt(x.value)} · ${shPct(x.value,sum)}%</div></div>`).join("") || `<div class="legendRow">暂无缺货数据</div>`;
 }
-function shBar(el, items){
+function shBar(el, items, opts){
+  opts = opts || {};
+  if(opts.cls) el.classList.add(opts.cls);
   const rows = (items||[]).slice().sort((a,b)=>b.value-a.value);
   const max = Math.max(1, ...rows.map(x=>x.value));
   /* 横向条：与 .barCol 的「标签 / 条 / 数值」三列网格一致（此前按纵向条写 height，
      被主题层的横向轨道覆盖后只剩几像素高，图表看起来是空白） */
-  el.innerHTML = rows.map(x=>{ const color = shColor(x.category); return `<div class="barCol"><div class="barTrack"><i style="width:${Math.max(3,x.value/max*100).toFixed(1)}%;background:linear-gradient(90deg,${color},${color}88)"></i></div><div class="barValue">${fmt(x.value)}</div><div class="barLabel">${x.category}</div></div>`; }).join("");
+  el.innerHTML = rows.map(x=>{ const color = shColor(x.category);
+    const pct = opts.pct ? `<span class="barPctIn">${opts.pct(x)}</span>` : "";
+    return `<div class="barCol"><div class="barTrack" style="position:relative"><i style="width:${Math.max(3,x.value/max*100).toFixed(1)}%;background:linear-gradient(90deg,${color},${color}88)"></i>${pct}</div><div class="barValue">${fmt(x.value)}</div><div class="barLabel">${x.category}</div></div>`; }).join("");
 }
 function shFillSelect(sel, items){
   const v = sel.value;
@@ -3768,8 +3808,11 @@ function invRenderPs(){
   const kw = ($("#invPsSearch").value || "").trim().toLowerCase();
   const cat = catSel.value, sug = $("#invPsSuggestion").value;
   const hideCat = $("#invPsHideCat").checked;
+  const levelSel = $("#invPsLevel");
+  const level = levelSel ? levelSel.value : "all";
   const rows = allRows.filter(r=>{
-    if(hideCat && r.level === "category") return false;
+    if(level === "cat" && r.level !== "category") return false;
+    if(level === "all" && hideCat && r.level === "category") return false;
     if(cat && r.category !== cat) return false;
     if(sug && r.suggestion !== sug) return false;
     if(kw && !`${r.category} ${r.subCategory} ${r.judgement} ${r.suggestion}`.toLowerCase().includes(kw)) return false;
@@ -3822,7 +3865,8 @@ function invRender(){
 
   const age = (d.aging && d.aging.rows) || [];
   $("#invAgeSub").textContent = (d.aging && d.aging.basis) || "--";
-  shBar($("#invAgeBar"), age.map(x=>({category:x.label,value:x.amount})));
+  shBar($("#invAgeBar"), age.map(x=>({category:x.label,value:x.amount,share:x.amountShare})),
+    { cls:"ageBars", pct:x=>`${x.share}%` });
   $("#invAgeTbl").innerHTML = age.map(x=>`<tr><td>${x.label}</td><td class="mono">${fmt0(x.sku)}</td><td class="mono">${fmt2(x.amount)}</td><td class="mono">${x.amountShare}%</td><td class="mono">${fmt2(x.deliveryAmount)}</td></tr>`).join("") || `<tr><td colspan="5" style="text-align:center;color:var(--txt3);padding:18px">暂无数据</td></tr>`;
 
   const health = invHealthRowsForAbc();
@@ -4137,6 +4181,9 @@ function render(){
 
   /* ---- 仪表盘 ---- */
   const C = 289, gv = clamp(cumRate,0,1.2)/1.2;
+  /* 达成仪表改为实心色带（按状态取色），比渐变更容易一眼看出达成水平 */
+  $("#gArc").setAttribute("stroke", gs.c);
+  $("#gArc").style.filter = `drop-shadow(0 0 8px ${gs.c}66)`;
   $("#gArc").style.strokeDashoffset = C*(1-clamp(cumRate,0,1));
   $("#gTime").style.strokeDashoffset = C*(1-clamp(timeP,0,1));
   $("#gNum").textContent = (cumRate*100).toFixed(1)+"%";
@@ -4172,7 +4219,7 @@ function render(){
       <div class="no">${i+1}</div>
       <div class="nm">${r.name}</div>
       <div class="barWrap">
-        <div class="bar"><i data-w="${(r.rate/mx*100).toFixed(1)}" style="background:linear-gradient(90deg,#c8a33c,#dfae4f);box-shadow:0 0 14px rgba(224,181,81,.45)"></i>
+        <div class="bar"><i data-w="${(r.rate/mx*100).toFixed(1)}" style="background:#C6A23C;box-shadow:0 0 12px rgba(198,162,60,.45)"></i>
           <u style="left:${(timeP/mx*100).toFixed(1)}%"></u></div>
         <span class="barPct" data-pct="${(r.rate*100).toFixed(1)}" style="color:${s.c}">0.0%</span>
       </div>
@@ -5042,6 +5089,7 @@ function hubSourceOf(cardId){
 }
 function hubRender(){
   const host = $("#hubView"); if(!host) return;
+  host.dataset.ready = "1";
   const m = hubMetrics();
   host.innerHTML = HUB_GROUPS.map(g => `
     <div class="hubGroup">
@@ -5138,7 +5186,10 @@ function hubOpenTab(panel, anchor, card){
     hubSetMode("full");
     const b = document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`);
     if(b) b.click();
-    if(anchor) setTimeout(()=>{ const el = document.getElementById(anchor); if(el) el.scrollIntoView({behavior:"smooth",block:"start"}); }, 140);
+    if(anchor){
+      setSubNavActive("panel" + panel.charAt(0).toUpperCase() + panel.slice(1), anchor);
+      setTimeout(()=>scrollToAnchor(anchor), 160);
+    }
     else window.scrollTo(0,0);
   };
   if(card) hubFlip(card, false, go); else go();
@@ -5162,6 +5213,89 @@ $("#hdDrawerBody").addEventListener("click", e=>{
   const [panel, anchor] = b.dataset.hubTarget.split(":");
   hubOpenTab(panel, anchor || "");
 });
+
+/* ================= 一级/二级统一导航 + 大厅骨架 ================= */
+const SUBNAV = {
+  panelDelivery: [["概览","kpis"],["时间轴","axisAnchor"],["达成仪表","gaugeCard"],["区域排名","rank"],
+    ["每日趋势","dailyAnchor"],["周期明细","tbl"],["门店/品类","bdAnchor"],["动态汇总","sumAnchor"],
+    ["门店经营","anaAnchor"],["违规自采","saViolation"],["大仓结构","saCat"]],
+  panelShortage: [["总览","shTopAnchor"],["品类分布","shRegionAnchor"],["A类清单","shAListAnchor"],
+    ["最小配送量","shMinAnchor"],["临期预警","shExpiryAnchor"],["滞销预警","shSlowAnchor"],
+    ["促销跟进","shPromoAnchor"],["历史日期","shHistAnchor"]],
+  panelShortagelist: [["缺货清单","shListAnchor"],["口径说明","shListFootAnchor"]],
+  panelAwshortage: [["总览","awTopAnchor"],["品类统计","awCatAnchor"],["缺货清单","awListAnchor"]],
+  panelInventory: [["概览","invKpis"],["ABC/库龄","invAbcAnchor"],["周转健康","invHealthAnchor"],
+    ["品类拆解","invCatAnchor"],["产品结构","invPsAnchor"],["四象限","invQuadAnchor"],["TOP20","invTop20Anchor"]],
+  panelSupplier: [["备货汇总","supKpis"],["备货明细","supTblWrap"]]
+};
+/* 定位到二级锚点：隐藏占位锚（span[hidden]）无盒模型，改定位其后的可见区块，
+   并按吸顶页签高度预留偏移，避免板块标题被顶部导航遮挡 */
+function scrollToAnchor(id){
+  const el = document.getElementById(id);
+  if(!el){ window.scrollTo({ top:0, behavior:"smooth" }); return; }
+  let target = el;
+  if(el.hidden || !el.getClientRects().length){
+    target = el.nextElementSibling || el.parentElement || el;
+  }
+  if(!target.getClientRects().length) target = el.parentElement || el;
+  /* 动态量取吸顶区域（站点头部 / 页签 / 返回栏）的底部位置，滚动时预留出这部分高度，
+     避免板块标题被顶部导航遮住（不同视口高度差异较大，固定 scroll-margin 不够用） */
+  let offset = 0;
+  document.querySelectorAll(".top,.mainTabs,.hdBar").forEach(node=>{
+    const cs = getComputedStyle(node);
+    if(cs.position !== "sticky" && cs.position !== "fixed") return;
+    const r = node.getBoundingClientRect();
+    if(r.height > 0 && r.top <= 8) offset = Math.max(offset, r.bottom + 10);
+  });
+  const y = window.scrollY + target.getBoundingClientRect().top - offset;
+  window.scrollTo({ top: Math.max(0, y), behavior:"smooth" });
+}
+function setSubNavActive(panelId, anchor){
+  const nav = document.querySelector(`.subNav[data-subnav="${panelId}"]`);
+  if(!nav) return;
+  const hit = [...nav.querySelectorAll("button[data-sub]")].find(b=>b.dataset.sub === anchor);
+  if(hit) nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===hit));
+}
+function buildSubNav(){
+  for(const [panelId, items] of Object.entries(SUBNAV)){
+    const panel = document.getElementById(panelId);
+    if(!panel || panel.querySelector(":scope > .subNav")) continue;
+    const nav = document.createElement("nav");
+    nav.className = "subNav";
+    nav.dataset.subnav = panelId;
+    nav.setAttribute("aria-label", "板块二级导航");
+    nav.innerHTML = items.map(([label, id], i)=>
+      `<button type="button" data-sub="${id}" class="${i===0?"on":""}">${label}</button>`).join("");
+    nav.addEventListener("click", e=>{
+      const b = e.target.closest("button[data-sub]"); if(!b) return;
+      nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
+      scrollToAnchor(b.dataset.sub);
+    });
+    panel.insertBefore(nav, panel.firstChild);
+  }
+}
+/* 首屏/切仓时的占位骨架：先出卡位，数据到达后由 hubRender 覆盖 */
+const HUB_CARD_CAP = {
+  delivery:"本月累计达成", store:"门店覆盖", category:"含税库存金额", shortage:"铜仁缺货 SKU",
+  expiry:"临期商品预警", violation:"违规自采记录", inventory:"库存健康占比",
+  awshortage:"还原后缺货", supplier:"备货计划条目"
+};
+function hubSkeleton(force){
+  const host = $("#hubView"); if(!host) return;
+  if(!force && host.dataset.ready === "1") return;
+  host.dataset.ready = "0";
+  host.innerHTML = `<div class="hubLoading"><span class="dot"></span><span>正在加载各板块数据…</span></div>` +
+    HUB_GROUPS.map(g => `
+      <div class="hubGroup">
+        <div class="hubGroupTitle">${g.name}</div>
+        <div class="bento">${g.cards.map(c => `
+          <div class="bentoCard${c.primary?" primary":""}" style="--span:${c.span}" aria-busy="true">
+            <div class="bcTop"><span class="bcName">${c.name}</span><span class="bcStatus s-ok"><i></i>加载中</span></div>
+            <div class="bcVal mono hubSkel">00.0</div>
+            <div class="bcFoot"><span>${HUB_CARD_CAP[c.id]||""}</span><time>--</time></div>
+          </div>`).join("")}</div>
+      </div>`).join("");
+}
 
 /* ================= 交互 ================= */
 $("#mainTabs").addEventListener("click", async e=>{
@@ -5232,7 +5366,7 @@ $("#shListTbl").addEventListener("focusin", e=>{
 });
 ["#shTrSearch","#shTrCategory","#shTrSort","#shGySearch","#shGyCategory"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) shRender(); }));
 ["#awSearch","#awCategoryFilter"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) awRender(); }));
-["#invPsSearch","#invPsCategory","#invPsSuggestion","#invPsHideCat"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderPs(); }));
+["#invPsSearch","#invPsCategory","#invPsSuggestion","#invPsHideCat","#invPsLevel"].forEach(s=>document.addEventListener("input", e=>{ if(e.target.matches(s)) invRenderPs(); }));
 /* 周转与健康度：ABC 标签切换对应分类的库存健康度 */
 $("#invHealthAbcTags").addEventListener("click", e=>{
   const b = e.target.closest("button[data-abc]"); if(!b) return;
@@ -6009,6 +6143,8 @@ function tick(){
   $("#wxGuideOk")?.addEventListener("click", ()=>{ box.style.display = "none"; });
 })();
 $("#asOf").value = asOf;
+buildSubNav();
+hubSkeleton();
 tick(); setInterval(tick, 1000);
 initTableExportButtons();
 boot();
