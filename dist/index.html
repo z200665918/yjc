@@ -3349,7 +3349,13 @@ async function loadDeliveryMargin(){
   return await fetchDataset("/api/delivery-margin", "/data/delivery-margin.json") || window.DELIVERY_MARGIN_DATA || null;
 }
 async function loadHubSummary(){
-  return await fetchDataset(`/api/hub-summary?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "");
+  /* 云端首次计算摘要需要解析大快照，偶发 5xx；重试一次即可命中已写回的轻量缓存 */
+  for(let i=0;i<2;i++){
+    const d = await fetchDataset(`/api/hub-summary?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "");
+    if(d) return d;
+    if(i === 0) await new Promise(r=>setTimeout(r, 700));
+  }
+  return null;
 }
 
 /* ---------- 当月新品 & 淘汰商品清单（源：核验表《新品明细表》《淘汰明细表》） ---------- */

@@ -485,6 +485,14 @@ const warehouseData = createWarehouseData({ ghGetFile, zipFiles });
 /* 大厅摘要进程内缓存（30 秒）：避免每次首屏都重算两个大派生数据集；
    上传/恢复时立即失效，保证卡片数据不滞后。 */
 const HUB_SUMMARY_CACHE = new Map();
+const hubSummaryPath = wh => `data/store/${wh}/hub-summary.json`;
+/* 摘要缓存签名：只随「核验表 / 商品汇总」版本变化，上传新文件后自动失配重算 */
+function hubSummarySignature(mf) {
+  const m = (mf && mf.modules) || {};
+  const ts = k => (m[k] && m[k].current && m[k].current.ts) || "";
+  const pair = [ts("order-check"), ts("goods-summary")];
+  return pair.some(Boolean) ? pair.join("|") : "";
+}
 async function warehouseDataset(wh, kind, base) {
   const keys = kind === "store-analysis"
     ? [...new Set([...warehouseData.MODULE_OF["store-analysis"], ...warehouseData.MODULE_OF["dashboard"], ...warehouseData.MODULE_OF["inventory-analysis"]])]
@@ -1488,17 +1496,25 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/hub-summary") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-      /* 大厅摘要要同时算库存与备货两个派生数据集；原先各自调用 warehouseDataset，
-         同一份核验表快照被反序列化两次，冷启动内存峰值翻倍，线上偶发 502。
-         这里只加载一份共用 bundle，再分别派生，并加 30 秒进程内缓存（上传/恢复时失效）。 */
+      /* 大厅摘要要算库存派生数据，需反序列化 40MB+ 的核验表快照，冷启动偶发 502。
+         计算成功后把几百字节的摘要写回 data/store/<wh>/hub-summary.json，
+         用「核验表 / 商品汇总 当前版本号」做签名，签名一致就直接返回，不再解析大快照。 */
+      let mf;
+      try { mf = await loadManifest(wh); } catch (_) { mf = blankManifest(wh); }
+      const sig = hubSummarySignature(mf);
       const cached = HUB_SUMMARY_CACHE.get(wh);
-      if (cached && Date.now() - cached.t < 30000) return json({ ok: true, data: cached.data }, 200, request);
+      if (cached && cached.sig && cached.sig === sig) return json({ ok: true, data: cached.data }, 200, request);
+      if (sig) {
+        const saved = await ghGetRawJson(hubSummaryPath(wh)).catch(() => null);
+        if (saved && saved.sig === sig && saved.data) {
+          HUB_SUMMARY_CACHE.set(wh, { sig, data: saved.data });
+          return json({ ok: true, data: saved.data }, 200, request);
+        }
+      }
       const [{ inventoryData }, { supplierStockData }] = await Promise.all([
         import("./_inventory.generated.js"),
         import("./_supplier.generated.js")
       ]);
-      let mf;
-      try { mf = await loadManifest(wh); } catch (_) { mf = blankManifest(wh); }
       const keys = [...new Set([
         ...(warehouseData.MODULE_OF["inventory-analysis"] || []),
         ...(warehouseData.MODULE_OF["supplier-stock"] || [])
@@ -1530,7 +1546,14 @@ export default async function onRequest(context) {
         supplierSourceFiles: Array.isArray(supMeta.sourceFiles) ? supMeta.sourceFiles : [],
         supplierDataDate: supMeta.dataDate || ""
       };
-      HUB_SUMMARY_CACHE.set(wh, { t: Date.now(), data });
+      HUB_SUMMARY_CACHE.set(wh, { sig, data });
+      /* 写回小体积摘要（失败不影响本次响应）：下次任意实例都直接命中，不再解析大快照 */
+      if (sig) {
+        try {
+          await ghCommit([{ path: hubSummaryPath(wh), content: JSON.stringify({ sig, data }) + "\n" }],
+            `[dashboard] 大厅摘要缓存 ${WAREHOUSES[wh] || wh}`);
+        } catch (_) {}
+      }
       return json({ ok: true, data }, 200, request);
     }
     if (pathname === "/api/dashboard") {
