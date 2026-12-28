@@ -2133,6 +2133,54 @@ body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!i
   .plFilters select,.plFilters input{flex:1 1 46%;min-width:0}
   .plTableWrap{max-height:70vh}
 }
+
+/* ==== 表格首列（# 序列）固定列修复 ====
+   根因：上面 1461 行的 td,td:first-child{background:transparent!important} 把吸顶首列刷成了全透明，
+   横向滑动时右侧单元格会从首列「#」下面直接穿过去；同时表头角格与表体首列的 z-index 只有 2 / 1，
+   和滚动中的普通单元格同层，纵向吸顶表头还会被首列压住。
+   这里统一改为不透明底（含偶数行 / hover / 当日行）+ 明确层级 + 右缘分隔阴影。 */
+thead th{position:sticky;top:0;z-index:4!important}
+thead th:first-child{left:0;z-index:6!important}
+td:first-child{position:sticky;left:0;z-index:2!important;background:#fff!important;
+  box-shadow:inset -1px 0 0 var(--line2),8px 0 12px -10px rgba(74,54,10,.45)}
+tbody tr:nth-child(even) td:first-child{background:#FAF9F5!important}
+tbody tr:hover td:first-child{background:#F7F0DD!important}
+tbody tr.today td:first-child{background:#F6E8C8!important;font-weight:600}
+@media(max-width:820px){
+  /* 这两张宽表原本在手机端把首列改成了 static，横向滑动时序列号会跟着跑，统一回到吸顶 */
+  #saTop th:first-child,#saTop td:first-child,
+  #saViolation th:first-child,#saViolation td:first-child{position:sticky!important;left:0}
+  #saTop th:first-child,#saViolation th:first-child{z-index:6!important}
+  #saTop td:first-child,#saViolation td:first-child{z-index:2!important;background:#fff!important}
+}
+
+/* ==== 加载进度浮条（云聚仓 LOGO + 剩余秒数） ==== */
+#ybLoad{
+  position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:150;
+  display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:5px 10px;
+  width:max-content;max-width:min(92vw,410px);padding:9px 14px 10px 11px;border-radius:15px;
+  border:1px solid rgba(163,116,20,.26);background:rgba(255,255,255,.97);
+  box-shadow:0 10px 30px rgba(74,54,10,.16);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  transform:translate(-50%,16px);opacity:0;visibility:hidden;pointer-events:none;
+  transition:opacity .26s ease,transform .26s ease,visibility .26s;
+}
+#ybLoad.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
+#ybLoad .ybLogo{grid-row:1/4;width:30px;height:30px;animation:ybPulse 1.5s ease-in-out infinite}
+@keyframes ybPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.6;transform:scale(.93)}}
+#ybLoad .ybHead{font-size:11px;color:var(--txt3);line-height:1.25;letter-spacing:.02em}
+#ybLoad .ybEta{font-size:11.5px;color:var(--txt2);line-height:1.35}
+#ybLoad .ybEta b{color:var(--brand);font-weight:700;font-variant-numeric:tabular-nums}
+#ybLoad .ybTrack{height:5px;border-radius:99px;background:rgba(163,116,20,.14);overflow:hidden}
+#ybLoad .ybTrack i{display:block;height:100%;width:0;border-radius:99px;
+  background:linear-gradient(90deg,var(--brand2),var(--brand));transition:width .32s ease-out}
+@media(max-width:820px){
+  #ybLoad{left:10px;right:10px;width:auto;max-width:none;bottom:calc(10px + env(safe-area-inset-bottom,0px));
+    transform:translateY(14px);padding:8px 12px 9px 10px}
+  #ybLoad.on{transform:translateY(0)}
+  #ybLoad .ybHead{display:none}
+  #ybLoad .ybEta{font-size:11px}
+  #ybLoad .ybLogo{width:26px;height:26px}
+}
 </style>
 </head>
 <body class="hub-mode">
@@ -2816,6 +2864,27 @@ body.full-mode .top,body.detail-mode .top{position:relative!important;top:auto!i
 
 
 
+
+<!-- 云聚仓 LOGO 加载进度浮条：仓库内没有图片 / SVG 素材，这里用内联 SVG 画一个近似标识（云 + 仓架） -->
+<div id="ybLoad" role="status" aria-live="polite" aria-label="数据加载进度">
+  <svg class="ybLogo" viewBox="0 0 40 40" aria-hidden="true">
+    <defs>
+      <linearGradient id="ybLogoG" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#E4C070"/>
+        <stop offset=".55" stop-color="#C39A3E"/>
+        <stop offset="1" stop-color="#8E6A1F"/>
+      </linearGradient>
+    </defs>
+    <rect x="1.8" y="1.8" width="36.4" height="36.4" rx="11" fill="none" stroke="url(#ybLogoG)" stroke-width="1.8" opacity=".8"/>
+    <path d="M14.6 17.4a3.7 3.7 0 0 1 6.5-2.3 3.2 3.2 0 0 1 5.3 2.3 2.4 2.4 0 0 1-.6 4.7H15.1a2.5 2.5 0 0 1-.5-4.7z"
+      fill="url(#ybLogoG)" fill-opacity=".18" stroke="url(#ybLogoG)" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="12.2" y="24" width="15.6" height="3" rx="1.5" fill="url(#ybLogoG)" opacity=".78"/>
+    <rect x="12.2" y="28.6" width="11.2" height="3" rx="1.5" fill="url(#ybLogoG)" opacity=".5"/>
+  </svg>
+  <div class="ybHead">云聚仓数据加载中</div>
+  <div class="ybEta" id="ybEta">正在统计各板块进度…</div>
+  <div class="ybTrack"><i id="ybFill"></i></div>
+</div>
 
 <!-- 浏览器端 Excel 解析按需懒加载（ensureXlsx），避免阻塞首屏；数据统一由 /api/* 异步并行加载 -->
 <script>
@@ -4103,6 +4172,79 @@ function invRender(){
   applySavedSorts();
 }
 
+/* ================= 加载进度（LOGO 浮条 + 剩余秒数估算） =================
+   进度用「已完成资源权重 / 本次会话已登记资源总权重」真实计算，
+   剩余秒数 = 已耗时 ÷ 当前进度比例 − 已耗时，再按 300ms 采样做指数平滑，
+   资源越重权重越大（库存结构 ~5MB 权重 6），因此秒数随实际进度变化，不是写死的。 */
+const LOAD_W = { core:5, store:2, hubsum:1, shortage:3, margin:2, inventory:6, supplier:3, lifecycle:2 };
+const LOAD_STATE = { tasks:new Set(), done:0, total:0, start:0, eta:0, last:-1, timer:null, hideTimer:null, shown:false };
+function loadTick(){
+  const st = LOAD_STATE;
+  if(!st.shown) return;
+  const frac = st.total ? Math.min(st.done / st.total, 1) : 0;
+  const fill = document.getElementById("ybFill");
+  const eta = document.getElementById("ybEta");
+  if(fill) fill.style.width = (st.tasks.size === 0 ? 100 : Math.min(96, Math.round(frac * 100))) + "%";
+  if(!eta) return;
+  if(frac <= 0){
+    if(st.last !== 0){ st.last = 0; eta.textContent = "正在统计各板块进度…"; }
+    return;
+  }
+  const elapsed = (Date.now() - st.start) / 1000;
+  const est = Math.min(180, Math.max(1, elapsed * (1 - frac) / frac));
+  st.eta = st.eta ? st.eta * 0.55 + est * 0.45 : est;
+  const sec = Math.max(1, Math.round(st.eta));
+  if(sec !== st.last){
+    st.last = sec;
+    eta.innerHTML = `距离加载完毕还剩 <b>${sec}</b> 秒！请不要着急哦！`;
+  }
+}
+function loadTaskStart(key){
+  const st = LOAD_STATE;
+  if(st.hideTimer){ clearTimeout(st.hideTimer); st.hideTimer = null; }
+  if(!st.start){ st.start = Date.now(); st.done = 0; st.total = 0; st.eta = 0; st.last = -1; st.tasks.clear(); }
+  if(st.tasks.has(key)) return;
+  st.tasks.add(key);
+  st.total += (LOAD_W[key] || 3);
+  if(!st.shown){
+    st.shown = true;
+    const n = document.getElementById("ybLoad");
+    if(n){ n.style.display = "grid"; void n.offsetWidth; n.classList.add("on"); }
+  }
+  if(!st.timer) st.timer = setInterval(loadTick, 300);
+  loadTick();
+}
+function loadTaskEnd(key){
+  const st = LOAD_STATE;
+  if(st.tasks.has(key)){ st.tasks.delete(key); st.done += (LOAD_W[key] || 3); }
+  if(!st.shown) return;
+  loadTick();
+  if(st.tasks.size === 0){
+    const eta = document.getElementById("ybEta");
+    if(eta) eta.textContent = "数据已就绪，正在呈现看板…";
+    if(st.hideTimer) clearTimeout(st.hideTimer);
+    st.hideTimer = setTimeout(loadHide, 700);
+  }
+}
+function loadHide(){
+  const st = LOAD_STATE, n = document.getElementById("ybLoad");
+  if(n){
+    n.classList.remove("on");
+    /* 后台标签页里 CSS transition 可能被节流不推进，这里用 display 兜底确保一定收起（不挡内容/不挡点击） */
+    setTimeout(()=>{ if(!LOAD_STATE.shown) n.style.display = "none"; }, 320);
+  }
+  if(st.timer){ clearInterval(st.timer); st.timer = null; }
+  if(st.hideTimer){ clearTimeout(st.hideTimer); st.hideTimer = null; }
+  st.shown = false; st.start = 0; st.done = 0; st.total = 0; st.eta = 0; st.last = -1; st.tasks.clear();
+}
+/* 包一层：不论成功失败都记一次完成，避免进度条卡住 */
+function trackLoad(key, fn){
+  loadTaskStart(key);
+  let p;
+  try{ p = fn(); }catch(e){ loadTaskEnd(key); return Promise.reject(e); }
+  return Promise.resolve(p).finally(()=>loadTaskEnd(key));
+}
+
 /* 大数据集按需/后台加载缓存：首屏只加载配送计划所需的小数据，
    缺货/库存/供应商数据在首屏渲染后后台补齐，切到对应页签时按需等待，显著缩短首屏等待。 */
 const heavyPromises = {};
@@ -4125,18 +4267,21 @@ function renderActivePanel(){
   if(typeof hubRender === "function") hubRender();
 }
 function ensureHeavy(key, loader){
-  if(!heavyPromises[key]) heavyPromises[key] = loader().then(d=>{
-    if(d){
-      if(key==="shortage") SHORTAGE = d;
-      if(key==="inventory") INVENTORY = d;
-      if(key==="margin") DELIVERY_MARGIN = d;
-      if(key==="supplier") SUPPLIER_STOCK = d;
-      if(key==="lifecycle") PL_DATA = d;
-    }
-    updateShortageTabLabel();
-    renderActivePanel();
-    return d;
-  }).catch(()=>null);
+  if(!heavyPromises[key]){
+    loadTaskStart(key);
+    heavyPromises[key] = loader().then(d=>{
+      if(d){
+        if(key==="shortage") SHORTAGE = d;
+        if(key==="inventory") INVENTORY = d;
+        if(key==="margin") DELIVERY_MARGIN = d;
+        if(key==="supplier") SUPPLIER_STOCK = d;
+        if(key==="lifecycle") PL_DATA = d;
+      }
+      updateShortageTabLabel();
+      renderActivePanel();
+      return d;
+    }).catch(()=>null).finally(()=>loadTaskEnd(key));
+  }
   return heavyPromises[key];
 }
 function loadAllHeavy(){
@@ -4155,9 +4300,9 @@ async function reload(){
   try{
     /* 首屏仅并行拉取配送计划 + 门店经营分析两个小数据源（约 200KB），尽快渲染 */
     const [dash, storeA, hubSum] = await Promise.all([
-      load().catch(e => ({ __err: e })),
-      loadStoreAnalysis().catch(() => null),
-      loadHubSummary().catch(() => null)
+      trackLoad("core", ()=>load()).catch(e => ({ __err: e })),
+      trackLoad("store", ()=>loadStoreAnalysis()).catch(() => null),
+      trackLoad("hubsum", ()=>loadHubSummary()).catch(() => null)
     ]);
     if(dash && dash.__err) throw dash.__err;
     DATA = dash;
@@ -4180,6 +4325,8 @@ async function reload(){
   renderDataHealth();
   /* 当前停留在「新品/淘汰」页签时，切仓后立即按新仓库重新拉取 */
   if($("#mainTabs .tabBtn.on")?.dataset.panel === "productLifecycle") ensureHeavy("lifecycle", loadProductLifecycle);
+  /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，数据到齐后直接定位到对应板块 */
+  applyDeepLink();
   /* 首屏渲染完成后再后台加载大数据，加载完成后补弹当日更新提示（内容更完整） */
   loadAllHeavy().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
 }
@@ -5364,12 +5511,12 @@ function hubOpenTab(panel, anchor, card){
     HUB_ACTIVE_PANEL = panel;
     hubSetMode("full");
     const b = document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`);
+    /* 锚点交给页签点击处理器：等该板块的大数据（库存 / 供应商 / 新品淘汰）加载并渲染完再定位，
+       否则元素还不存在，scrollToAnchor 只能滚到顶部 */
+    PENDING_ANCHOR = anchor || "";
+    syncHash(panel, anchor || "");
     if(b) b.click();
-    if(anchor){
-      setSubNavActive("panel" + panel.charAt(0).toUpperCase() + panel.slice(1), anchor);
-      setTimeout(()=>scrollToAnchor(anchor), 160);
-    }
-    else window.scrollTo(0,0);
+    if(!anchor) window.scrollTo(0,0);
   };
   if(card) hubFlip(card, false, go); else go();
 }
@@ -5436,6 +5583,37 @@ function setSubNavActive(panelId, anchor){
   const hit = [...nav.querySelectorAll("button[data-sub]")].find(b=>b.dataset.sub === anchor);
   if(hit) nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===hit));
 }
+/* ================= 板块深链：#/面板/锚点 =================
+   例：#/inventory/invTop20Anchor 直接打开「库存结构分析」并定位到 TOP20；
+   也兼容 #saViolation 这类纯锚点写法（自动反查所属面板）。 */
+let PENDING_ANCHOR = "";
+function capPanel(panel){ return "panel" + panel.charAt(0).toUpperCase() + panel.slice(1); }
+function panelFromHash(){
+  const raw = (location.hash || "").replace(/^#\/?/, "").trim();
+  if(!raw || raw === "hub") return null;
+  const parts = raw.split("/");
+  const panel = parts[0] || "", anchor = parts[1] || "";
+  if(panel && panel !== "hub" && document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`)) return {panel, anchor};
+  for(const [pid, items] of Object.entries(SUBNAV)){
+    if(items.some(([, id]) => id === raw)) return {panel: pid.replace(/^panel/, ""), anchor: raw};
+  }
+  return null;
+}
+function syncHash(panel, anchor){
+  const h = (panel && panel !== "hub") ? `#/${panel}${anchor ? "/" + anchor : ""}` : "";
+  if((location.hash || "") === h) return;
+  try{ history.replaceState(null, "", location.pathname + location.search + h); }catch(_){ }
+}
+let DEEPLINK_BUSY = false;
+function applyDeepLink(){
+  if(DEEPLINK_BUSY) return false;
+  const h = panelFromHash();
+  if(!h) return false;
+  DEEPLINK_BUSY = true;
+  try{ hubOpenTab(h.panel, h.anchor); } finally { setTimeout(()=>{ DEEPLINK_BUSY = false; }, 150); }
+  return true;
+}
+window.addEventListener("hashchange", ()=>applyDeepLink());
 function buildSubNav(){
   for(const [panelId, items] of Object.entries(SUBNAV)){
     const panel = document.getElementById(panelId);
@@ -5449,6 +5627,8 @@ function buildSubNav(){
     nav.addEventListener("click", e=>{
       const b = e.target.closest("button[data-sub]"); if(!b) return;
       nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
+      const panel = document.querySelector("#mainTabs .tabBtn.on")?.dataset.panel;
+      if(panel) syncHash(panel, b.dataset.sub);
       scrollToAnchor(b.dataset.sub);
     });
     panel.insertBefore(nav, panel.firstChild);
@@ -5485,6 +5665,7 @@ $("#mainTabs").addEventListener("click", async e=>{
     const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier"};
     const c = document.querySelector(`.bentoCard[data-card="${map[HUB_ACTIVE_PANEL]||"delivery"}"]`);
     if(c) HUB_ORIGIN_CARD = c;
+    syncHash("hub");
     hubBackToHall(); return;
   }
   HUB_ACTIVE_PANEL = panel;
@@ -5507,6 +5688,13 @@ $("#mainTabs").addEventListener("click", async e=>{
   if(panel === "inventory") invRender();
   if(panel === "supplier") renderSupplierStock();
   if(panel === "productLifecycle") plRender();
+  /* 深链 / 大厅卡片带锚点进入：等本面板渲染完再定位，并同步二级导航高亮与地址栏 hash */
+  const pend = PENDING_ANCHOR; PENDING_ANCHOR = "";
+  syncHash(panel, pend);
+  if(pend){
+    setSubNavActive(capPanel(panel), pend);
+    setTimeout(()=>scrollToAnchor(pend), 90);
+  }
   scheduleFootRefresh();
 });
 $("#supSearch").addEventListener("input", renderSupplierStock);
