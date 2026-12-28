@@ -1505,7 +1505,7 @@ export default async function onRequest(context) {
       ])];
       let bundle = null;
       try { bundle = await warehouseData.loadBundle(wh, keys, mf); } catch (_) { bundle = null; }
-      let invData = inventoryData, supData = supplierStockData;
+      let invData = inventoryData, supRowCount = null;
       let invMeta = {}, supMeta = {};
       if (bundle) {
         invMeta = warehouseData.info(bundle, "inventory-analysis");
@@ -1513,17 +1513,20 @@ export default async function onRequest(context) {
         if (bundle.hasUploads) {
           try { invData = warehouseData.buildInventory(bundle, inventoryData) || inventoryData; }
           catch (e) { invMeta.error = String(e.message || e).slice(0, 160); }
-          try { supData = warehouseData.buildSupplierStock(bundle, supplierStockData) || supplierStockData; }
-          catch (e) { supMeta.error = String(e.message || e).slice(0, 160); }
+          /* 只统计条目数，不再构造整张备货明细（大厅卡片只需要行数） */
+          try { supRowCount = warehouseData.countSupplierPlanRows(bundle); }
+          catch (_) { supRowCount = null; }
         }
       }
+      if (supRowCount === null) supRowCount = Array.isArray(supplierStockData && supplierStockData.rows) ? supplierStockData.rows.length : null;
       const data = {
         inventorySummary: invData && invData.summary ? invData.summary : null,
         inventoryUpdatedAt: invData && invData.updatedAt ? invData.updatedAt : null,
         inventorySourceFiles: Array.isArray(invMeta.sourceFiles) ? invMeta.sourceFiles : [],
         inventoryDataDate: invMeta.dataDate || "",
-        supplierRowCount: supData && Array.isArray(supData.rows) ? supData.rows.length : null,
-        supplierUpdatedAt: supData && supData.updatedAt ? supData.updatedAt : null,
+        supplierRowCount: supRowCount,
+        supplierUpdatedAt: (bundle && bundle.sources && bundle.sources["order-check"] && bundle.sources["order-check"].uploadedAt)
+          || (supplierStockData && supplierStockData.updatedAt) || null,
         supplierSourceFiles: Array.isArray(supMeta.sourceFiles) ? supMeta.sourceFiles : [],
         supplierDataDate: supMeta.dataDate || ""
       };

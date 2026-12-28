@@ -411,6 +411,24 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     };
   }
 
+  /* 大厅摘要只需要备货条目数：按 buildSupplierStock 同一口径统计，
+     不构造/排序整张明细，避免在快照解析后继续抬高内存峰值（线上偶发 502）。 */
+  function countSupplierPlanRows(bundle) {
+    const sh = sheetWithHeader(bundle.modules["order-check"], 1, ["1、自动订货表-底表", /自动订货表-底表/]);
+    if (!sh) return null;
+    const cCode = col(sh.header, "商品编码", 1), cFactor = col(sh.header, "采购系数", 7),
+      cMonth = col(sh.header, "月度配送量", 33), cAj = col(sh.header, "批发端月配送量", 35);
+    if (cCode < 0 || cFactor < 0 || cMonth < 0 || cAj < 0) return null;
+    let n = 0;
+    for (const r of sh.data) {
+      if (!text(r[cCode])) continue;
+      const factor = num(r[cFactor]);
+      if (factor <= 0) continue;
+      if (ceil(num(r[cMonth]) / factor) + ceil(num(r[cAj]) / factor) > 0) n++;
+    }
+    return n;
+  }
+
   /* ---------- 配送计划：门店-营业日汇总 + 部门汇总 + 督导片区对照 ---------- */
   function buildDashboard(bundle, base) {
     const daySnap = bundle.modules["store-business-daily"];
@@ -1416,6 +1434,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
   return {
     MODULE_OF, loadBundle, info, makeXlsx,
     buildSupplierStock, buildDashboard, buildInventory, buildStoreAnalysis, buildShortage, buildProductLifecycle,
+    countSupplierPlanRows,
     warehouseSupplierExport, warehouseWarningExport
   };
 }
