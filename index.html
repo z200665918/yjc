@@ -4403,8 +4403,9 @@ async function reload(){
   renderDataHealth();
   /* 当前停留在「新品/淘汰」页签时，切仓后立即按新仓库重新拉取 */
   if($("#mainTabs .tabBtn.on")?.dataset.panel === "productLifecycle") ensureHeavy("lifecycle", loadProductLifecycle);
-  /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，数据到齐后直接定位到对应板块 */
-  applyDeepLink();
+  /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，数据到齐后直接定位到对应板块；
+     没有深链时补一条 history.state，保证大厅这一条历史也能记住滚动位置 */
+  if(!applyDeepLink()) saveScroll();
   /* 首屏渲染完成后再后台加载大数据，加载完成后补弹当日更新提示（内容更完整） */
   loadAllHeavy().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
 }
@@ -5576,23 +5577,27 @@ function hubEnterDetail(card){
       {duration:260,easing:"ease-out"});
   });
 }
-function hubBackToHall(){
+function hubBackToHall(after){
   const card = HUB_ORIGIN_CARD;
   hubFlip(card, true, ()=>{
     hubSetMode("hub");
     hubRender();
     window.scrollTo(0,0);
+    if(typeof after === "function") after();
   });
 }
-function hubOpenTab(panel, anchor, card){
+function hubOpenTab(panel, anchor, card, silent){
   const go = ()=>{
+    const prevY = Math.round(window.scrollY || 0);   // 离开大厅/上个板块时的高度，写回上一条历史
     HUB_ACTIVE_PANEL = panel;
     hubSetMode("full");
     const b = document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`);
     /* 锚点交给页签点击处理器：等该板块的大数据（库存 / 供应商 / 新品淘汰）加载并渲染完再定位，
        否则元素还不存在，scrollToAnchor 只能滚到顶部 */
     PENDING_ANCHOR = anchor || "";
-    syncHash(panel, anchor || "");
+    PENDING_SCROLL = null;
+    NAV_SILENT += 1;
+    if(!silent) pushView(panel, anchor || "", prevY);
     if(b) b.click();
     if(!anchor) window.scrollTo(0,0);
   };
@@ -5604,9 +5609,9 @@ $("#hubView").addEventListener("click", e=>{
   if(t === "detail:delivery") hubEnterDetail(card);
   else if(t.startsWith("tab:")){ const [,panel,anchor] = t.split(":"); hubOpenTab(panel, anchor || "", card); }
 });
-$("#hubBack").onclick = hubBackToHall;
+$("#hubBack").onclick = navGoHub;
 $("#hubFullBtn").onclick = ()=>hubOpenTab("delivery", "");
-$("#hubFullBack").onclick = ()=>{ HUB_ORIGIN_CARD = document.querySelector('.bentoCard[data-card="delivery"]'); hubBackToHall(); };
+$("#hubFullBack").onclick = ()=>{ HUB_ORIGIN_CARD = document.querySelector('.bentoCard[data-card="delivery"]'); navGoHub(); };
 $("#hubDataBtn").onclick = ()=>{ const b = $("#dataCenterBtn"); if(b) b.click(); };
 $("#hdDrawerToggle").onclick = ()=>{
   const d = $("#hdDrawer"), open = d.classList.toggle("open");
@@ -5661,10 +5666,14 @@ function setSubNavActive(panelId, anchor){
   const hit = [...nav.querySelectorAll("button[data-sub]")].find(b=>b.dataset.sub === anchor);
   if(hit) nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===hit));
 }
-/* ================= 板块深链：#/面板/锚点 =================
+/* ================= 板块深链 + 历史导航：#/面板/锚点 =================
    例：#/inventory/invTop20Anchor 直接打开「库存结构分析」并定位到 TOP20；
-   也兼容 #saViolation 这类纯锚点写法（自动反查所属面板）。 */
+   也兼容 #saViolation 这类纯锚点写法（自动反查所属面板）。
+   用户操作一律 pushState（同一位置重复点击只 replaceState，不刷历史）；
+   popstate 按 history.state 里的 panel / anchor / scrollY 还原一级面板、二级页签与滚动位置。 */
 let PENDING_ANCHOR = "";
+let PENDING_SCROLL = null;   // 非 null：还原到精确滚动位置（前进 / 后退）
+let NAV_SILENT = 0;          // >0：程序化切换，页签处理器不再写历史
 function capPanel(panel){ return "panel" + panel.charAt(0).toUpperCase() + panel.slice(1); }
 function panelFromHash(){
   const raw = (location.hash || "").replace(/^#\/?/, "").trim();
@@ -5677,21 +5686,110 @@ function panelFromHash(){
   }
   return null;
 }
-function syncHash(panel, anchor){
-  const h = (panel && panel !== "hub") ? `#/${panel}${anchor ? "/" + anchor : ""}` : "";
-  if((location.hash || "") === h) return;
-  try{ history.replaceState(null, "", location.pathname + location.search + h); }catch(_){ }
+function currentPanel(){
+  if(document.body.classList.contains("hub-mode")) return "hub";
+  return document.querySelector("#mainTabs .tabBtn.on")?.dataset.panel || "delivery";
 }
-let DEEPLINK_BUSY = false;
+function viewUrl(panel, anchor){
+  const base = location.pathname + location.search;
+  return (panel && panel !== "hub") ? base + `#/${panel}${anchor ? "/" + anchor : ""}` : base;
+}
+function curUrl(){ return location.pathname + location.search + (location.hash || ""); }
+/* 把当前滚动位置写进所在历史条目（节流调用，前进 / 后退时精确回到原高度） */
+function saveScroll(panel, anchor){
+  if(!history.replaceState) return;
+  const st = history.state;
+  const h = panelFromHash();
+  const p = panel || (st && st.panel) || (h ? h.panel : currentPanel());
+  const a = (typeof anchor === "string") ? anchor
+    : ((st && typeof st.anchor === "string") ? st.anchor : (h ? h.anchor : ""));
+  const y = Math.round(window.scrollY || 0);
+  if(st && st.panel === p && st.anchor === a && st.y === y) return;
+  try{ history.replaceState({panel: p, anchor: a, y}, "", location.href); }catch(_){ }
+}
+/* 用户主动导航：先把离开时的位置写回上一条目，再 push 新条目；同一地址只替换不新增 */
+function pushView(panel, anchor, prevY){
+  if(typeof prevY === "number"){
+    const st = history.state || {panel: currentPanel(), anchor: "", y: 0};
+    try{ history.replaceState({...st, y: Math.round(prevY)}, "", location.href); }catch(_){ }
+  }
+  const url = viewUrl(panel, anchor);
+  if(url === curUrl()){
+    try{ history.replaceState({panel, anchor, y: Math.round(window.scrollY || 0)}, "", url); }catch(_){ }
+    return;
+  }
+  try{ history.pushState({panel, anchor, y: Math.round(window.scrollY || 0)}, "", url); }catch(_){ }
+}
 function applyDeepLink(){
-  if(DEEPLINK_BUSY) return false;
   const h = panelFromHash();
   if(!h) return false;
-  DEEPLINK_BUSY = true;
-  try{ hubOpenTab(h.panel, h.anchor); } finally { setTimeout(()=>{ DEEPLINK_BUSY = false; }, 150); }
+  hubOpenTab(h.panel, h.anchor, undefined, true);
   return true;
 }
-window.addEventListener("hashchange", ()=>applyDeepLink());
+/* 前进 / 后退：还原一级面板、二级锚点与滚动位置；数据未就绪时由页签处理器渲染完再滚 */
+function navRestore(panel, anchor, y){
+  if(panel === "hub"){
+    if(document.body.classList.contains("hub-mode")){
+      if(typeof y === "number") window.scrollTo(0, y);
+      return;
+    }
+    hubBackToHall(()=>{ if(typeof y === "number") window.scrollTo(0, y); });
+    return;
+  }
+  const btn = document.querySelector(`#mainTabs .tabBtn[data-panel="${panel}"]`);
+  if(!btn){
+    if(typeof y === "number") window.scrollTo(0, y);
+    return;
+  }
+  HUB_ACTIVE_PANEL = panel;
+  hubSetMode("full");
+  PENDING_ANCHOR = anchor || "";
+  PENDING_SCROLL = (typeof y === "number") ? y : null;
+  NAV_SILENT += 1;
+  btn.click();
+}
+/* 还原滚动位置：面板刚渲染时高度可能还没撑开（异步渲染 / 图表 / 字体），
+   用短重试把位置校准到目标高度，避免被浏览器夹到 0 或停在空白处 */
+function restoreScroll(y){
+  if(typeof y !== "number") return;
+  let tries = 0;
+  const apply = ()=>{
+    tries += 1;
+    window.scrollTo(0, y);
+    if(Math.abs((window.scrollY || 0) - y) > 4 && tries < 12){
+      setTimeout(apply, tries < 4 ? 60 : 180);
+    }
+  };
+  apply();
+}
+function navFromHistory(){
+  const st = history.state || {};
+  const h = panelFromHash();
+  const panel = st.panel || (h ? h.panel : "hub");
+  const anchor = (st.panel ? (st.anchor || "") : (h ? h.anchor : "")) || "";
+  navRestore(panel, anchor, typeof st.y === "number" ? st.y : null);
+}
+/* 回到大厅（大厅也是一个历史条目） */
+function navGoHub(){
+  const st = history.state || {};
+  if(!document.body.classList.contains("hub-mode") && st.panel !== "hub"){
+    pushView("hub", "", Math.round(window.scrollY || 0));
+  }
+  hubBackToHall();
+}
+if("scrollRestoration" in history) history.scrollRestoration = "manual";
+window.addEventListener("popstate", navFromHistory);
+/* 地址栏手动改 hash 仍可定位；前进 / 后退已由 popstate 处理，避免重复还原 */
+window.addEventListener("hashchange", ()=>{
+  const st = history.state || {};
+  if(st.panel && viewUrl(st.panel, st.anchor) === curUrl()) return;
+  applyDeepLink();
+});
+let scrollSaveTimer = null;
+window.addEventListener("scroll", ()=>{
+  if(scrollSaveTimer) return;
+  scrollSaveTimer = setTimeout(()=>{ scrollSaveTimer = null; saveScroll(); }, 220);
+}, {passive:true});
 function buildSubNav(){
   for(const [panelId, items] of Object.entries(SUBNAV)){
     const panel = document.getElementById(panelId);
@@ -5706,7 +5804,8 @@ function buildSubNav(){
       const b = e.target.closest("button[data-sub]"); if(!b) return;
       nav.querySelectorAll("button").forEach(x=>x.classList.toggle("on", x===b));
       const panel = document.querySelector("#mainTabs .tabBtn.on")?.dataset.panel;
-      if(panel) syncHash(panel, b.dataset.sub);
+      /* 同一板块内的锚点切换也进历史（同一锚点重复点击只替换，不新增） */
+      if(panel) pushView(panel, b.dataset.sub, Math.round(window.scrollY || 0));
       scrollToAnchor(b.dataset.sub);
     });
     panel.insertBefore(nav, panel.firstChild);
@@ -5739,11 +5838,12 @@ function hubSkeleton(force){
 $("#mainTabs").addEventListener("click", async e=>{
   const b = e.target.closest("button[data-panel]"); if(!b) return;
   const panel = b.dataset.panel;
+  const prevY = Math.round(window.scrollY || 0);   // 切换前的高度，写回上一条历史条目
   if(panel === "hub"){
     const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier"};
     const c = document.querySelector(`.bentoCard[data-card="${map[HUB_ACTIVE_PANEL]||"delivery"}"]`);
     if(c) HUB_ORIGIN_CARD = c;
-    syncHash("hub");
+    pushView("hub", "", prevY);
     hubBackToHall(); return;
   }
   HUB_ACTIVE_PANEL = panel;
@@ -5766,13 +5866,14 @@ $("#mainTabs").addEventListener("click", async e=>{
   if(panel === "inventory") invRender();
   if(panel === "supplier") renderSupplierStock();
   if(panel === "productLifecycle") plRender();
-  /* 深链 / 大厅卡片带锚点进入：等本面板渲染完再定位，并同步二级导航高亮与地址栏 hash */
+  /* 深链 / 大厅卡片带锚点进入：等本面板渲染完再定位，并同步二级导航高亮与地址栏 */
   const pend = PENDING_ANCHOR; PENDING_ANCHOR = "";
-  syncHash(panel, pend);
-  if(pend){
-    setSubNavActive(capPanel(panel), pend);
-    setTimeout(()=>scrollToAnchor(pend), 90);
-  }
+  const py = PENDING_SCROLL; PENDING_SCROLL = null;
+  if(pend) setSubNavActive(capPanel(panel), pend);
+  if(NAV_SILENT > 0){ NAV_SILENT -= 1; if(py === null) saveScroll(panel, pend); }   // 程序化还原：不新增历史条目
+  else pushView(panel, pend, prevY);              // 用户点击页签：写入历史（同址只替换）
+  if(py !== null) setTimeout(()=>restoreScroll(py), 0);
+  else if(pend) setTimeout(()=>scrollToAnchor(pend), 90);
   scheduleFootRefresh();
 });
 $("#supSearch").addEventListener("input", renderSupplierStock);
@@ -6610,7 +6711,7 @@ window.addEventListener("resize", ()=>{ const p=period(range,asOf); const {rows}
     if (document.body.classList.contains("detail-mode") && typeof hubBackToHall === "function"){ hubBackToHall(); return; }
     const c = document.querySelector('.bentoCard[data-card="'+(HUB_ACTIVE_PANEL||"delivery")+'"]');
     if (c) HUB_ORIGIN_CARD = c;
-    if (typeof hubBackToHall === "function") hubBackToHall();
+    if (typeof navGoHub === "function") navGoHub();
     else document.querySelector('#mainTabs .tabBtn[data-panel="hub"]').click();
   }
   document.getElementById("bdHome").onclick = goHub;
