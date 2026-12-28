@@ -482,6 +482,9 @@ async function rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory) {
 /* 按仓库读取 data/store/<warehouse>/ 下的上传模块并合成看板数据；
    该仓库未上传所需模块时回退内置基础数据，保证页面始终可访问。 */
 const warehouseData = createWarehouseData({ ghGetFile, zipFiles });
+/* 大厅摘要进程内缓存（30 秒）：避免每次首屏都重算两个大派生数据集；
+   上传/恢复时立即失效，保证卡片数据不滞后。 */
+const HUB_SUMMARY_CACHE = new Map();
 async function warehouseDataset(wh, kind, base) {
   const keys = kind === "store-analysis"
     ? [...new Set([...warehouseData.MODULE_OF["store-analysis"], ...warehouseData.MODULE_OF["dashboard"], ...warehouseData.MODULE_OF["inventory-analysis"]])]
@@ -755,6 +758,7 @@ async function handleUpload(request) {
   try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
   const wh = normalizeWarehouse(body.warehouse);
   const key = normalizeModule(body.module);
+  HUB_SUMMARY_CACHE.delete(wh);
   let sheets = body.sheets;
   const chunkShas = Array.isArray(body.chunks)
     ? body.chunks.filter(x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x))
@@ -857,6 +861,7 @@ async function handleRestore(request) {
   try { body = await request.json(); } catch (_) { return json({ ok: false, error: "请求体格式错误" }, 400, request); }
   const wh = normalizeWarehouse(body.warehouse);
   const key = normalizeModule(body.module);
+  HUB_SUMMARY_CACHE.delete(wh);
   const ts = String(body.ts || "").trim();
   if (!/^\d{8}_\d{6}(_\d+)?$/.test(ts)) throw httpError("无效的历史版本标识", 400);
   const oldPath = snapshotPath(wh, key, ts);
@@ -1083,6 +1088,7 @@ async function handleStagingCommit(request) {
   const uploadId = String(body.uploadId || "").trim();
   if (!/^\d{8}_\d+_[a-z0-9]{4,16}$/.test(uploadId)) return json({ ok: false, error: "无效的上传任务标识" }, 400, request);
   const wh = normalizeWarehouse(body.warehouse), key = normalizeModule(body.module);
+  HUB_SUMMARY_CACHE.delete(wh);
   const shas = Array.isArray(body.shas) ? body.shas.filter(x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x)) : [];
   if (!shas.length || shas.length > 60 || shas.length !== body.shas.length) return json({ ok: false, error: "无效的原文件分片列表" }, 400, request);
   const size = Number(body.size) || 0;
@@ -1482,18 +1488,20 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/hub-summary") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      /* 大厅摘要要同时算库存与备货两个派生数据集，各自都要反序列化核验表快照；
+         并发加载会让冷启动内存峰值翻倍（线上偶发 502），改为串行 + 30 秒进程内缓存。 */
+      const cached = HUB_SUMMARY_CACHE.get(wh);
+      if (cached && Date.now() - cached.t < 30000) return json({ ok: true, data: cached.data }, 200, request);
       const [{ inventoryData }, { supplierStockData }] = await Promise.all([
         import("./_inventory.generated.js"),
         import("./_supplier.generated.js")
       ]);
-      const [inv, sup] = await Promise.all([
-        warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json")),
-        warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"))
-      ]);
+      const inv = await warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json"));
+      const sup = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"));
       /* dataDate / sourceFiles 在 warehouseDataset 的 meta 里，取 inv.data / sup.data 同层取不到，
          之前直接读 inv.dataDate 永远是 undefined，导致大厅卡片日期与来源文件为空 */
       const invMeta = inv.meta || {}, supMeta = sup.meta || {};
-      return json({ ok: true, data: {
+      const data = {
         inventorySummary: inv.data && inv.data.summary ? inv.data.summary : null,
         inventoryUpdatedAt: inv.data && inv.data.updatedAt ? inv.data.updatedAt : null,
         inventorySourceFiles: Array.isArray(invMeta.sourceFiles) ? invMeta.sourceFiles : [],
@@ -1502,7 +1510,9 @@ export default async function onRequest(context) {
         supplierUpdatedAt: sup.data && sup.data.updatedAt ? sup.data.updatedAt : null,
         supplierSourceFiles: Array.isArray(supMeta.sourceFiles) ? supMeta.sourceFiles : [],
         supplierDataDate: supMeta.dataDate || ""
-      } }, 200, request);
+      };
+      HUB_SUMMARY_CACHE.set(wh, { t: Date.now(), data });
+      return json({ ok: true, data }, 200, request);
     }
     if (pathname === "/api/dashboard") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
