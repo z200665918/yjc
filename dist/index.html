@@ -3008,6 +3008,9 @@ let marginLevel = "product";   // 品类下钻层级：product=按商品 / subca
 let marginSubcatSel = "";      // 二级分类下钻：选中的二级分类名
 
 let API_BASE = "";   // 在线版：同源 /api 为唯一数据服务
+/* 上传/恢复成功后的一次性「强制取最新」：给所有数据接口加 fresh=1，服务端据此跳过 manifest 与摘要缓存 */
+let FORCE_FRESH = 0;
+let LAST_REFRESH = null;
 /* 在线版仅使用同源 /api（EdgeOne Pages 与页面同源），不再探测本地端口 */
 function apiBases(){
   const cur = location.port ? `${location.protocol}//${location.hostname}:${location.port}` : "";
@@ -3330,10 +3333,11 @@ async function fetchDataset(apiPath, fallbackFile, onPhase){
   let lastMsg = "";
   const bases = apiBases();
   const phase = p => { if(onPhase){ try{ onPhase(p); }catch(_){} } };
+  const freshQ = FORCE_FRESH ? (apiPath.includes("?") ? "&" : "?") + "fresh=1" : "";
   for(let round=0; round<2; round++){
     for(const base of bases){
       try{
-        const r = await fetch(bustCache(base + apiPath), { credentials:"same-origin", cache:"no-store" });
+        const r = await fetch(bustCache(base + apiPath + freshQ), { credentials:"same-origin", cache:"no-store" });
         phase("resp");
         const j = await r.json().catch(()=>({}));
         phase("parse");
@@ -4478,11 +4482,39 @@ async function reload(){
   /* 首屏渲染完成后再后台加载大数据，加载完成后补弹当日更新提示（内容更完整） */
   loadAllHeavy().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
 }
-/* 上传/恢复成功后立即重新拉取所有看板数据源（清空按需加载缓存） */
+/* 上传/恢复成功后立即重新拉取所有看板数据源（清空按需加载缓存 + 服务端缓存穿透） */
+const HEAVY_LOADERS = { shortage: ()=>loadShortage(), inventory: ()=>loadInventory(),
+  supplier: ()=>loadSupplierStock(), lifecycle: ()=>loadProductLifecycle() };
+function activeHeavyKey(){
+  const p = document.querySelector("#mainTabs .tabBtn.on")?.dataset.panel || "";
+  if(p === "inventory") return "inventory";
+  if(p === "supplier") return "supplier";
+  if(p === "productLifecycle") return "lifecycle";
+  if(p === "shortage" || p === "shortagelist" || p === "awshortage") return "shortage";
+  return "";
+}
 async function refreshDashboard(onProgress){
+  const before = {
+    dash: (DATA && DATA.updatedAt) || "",
+    inv: (HUB_SUMMARY && HUB_SUMMARY.inventoryUpdatedAt) || "",
+    sup: (HUB_SUMMARY && HUB_SUMMARY.supplierUpdatedAt) || ""
+  };
   for(const k of Object.keys(heavyPromises)) delete heavyPromises[k];
   if(onProgress) onProgress("正在从云端同步最新看板数据…");
-  await reload();
+  FORCE_FRESH = 1;
+  try{
+    await reload();
+    /* 当前停在需要大数据的板块时，等它用新数据重载完再重渲染，避免停在旧 DOM */
+    const hk = activeHeavyKey();
+    if(hk && HEAVY_LOADERS[hk]) await ensureHeavy(hk, HEAVY_LOADERS[hk]).catch(()=>null);
+  }finally{ FORCE_FRESH = 0; }
+  try{ renderActivePanel(); }catch(_){}
+  const after = {
+    dash: (DATA && DATA.updatedAt) || "",
+    inv: (HUB_SUMMARY && HUB_SUMMARY.inventoryUpdatedAt) || "",
+    sup: (HUB_SUMMARY && HUB_SUMMARY.supplierUpdatedAt) || ""
+  };
+  LAST_REFRESH = { before, after };
   if(onProgress) onProgress("看板数据已同步更新");
 }
 
@@ -6364,7 +6396,18 @@ function showUpdateOk(opt){
     ["文件名", j.filename || cur.filename || (o.file && o.file.name) || "—"],
     ["完成时间", stamp || "—"],
     ["版本号", j.ts || "—"]
-  ].map(([k, v]) => `<div class="okRow"><span>${k}</span><span>${esc(String(v))}</span></div>`).join("");
+  ];
+  /* 看板是否真的换了数据：对比刷新前后 /api/dashboard 与摘要的时间戳，避免「只弹成功、实际没变」 */
+  const fl = o.flush;
+  if(fl && fl.after){
+    const b = fl.before || {}, a = fl.after || {};
+    const changed = (b.dash && a.dash && b.dash !== a.dash)
+      || (b.inv && a.inv && b.inv !== a.inv) || (b.sup && a.sup && b.sup !== a.sup);
+    rows.push(["看板刷新", changed
+      ? `已更新 ${b.dash || b.inv || "—"} → ${a.dash || a.inv || "—"}`
+      : `数据时间 ${a.dash || a.inv || "—"}（未变化，可能该模块不影响当前面板）`]);
+  }
+  const rowsHtml = rows.map(([k, v]) => `<div class="okRow"><span>${k}</span><span>${esc(String(v))}</span></div>`).join("");
   const rowsBox = $("#updOkRows"), msgBox = $("#updOkMsg"), box = $("#updOkOverlay");
   if (!rowsBox || !box) return;
   rowsBox.innerHTML = rows;
@@ -6666,7 +6709,7 @@ async function dcUpload(key, file){
         setDcProgress(100, j.message || "上传成功");
         await new Promise(r=>setTimeout(r, 350));
         dcStopProgress();
-        showUpdateOk({ wh: CURRENT_WAREHOUSE, key, moduleName, j, file });
+        showUpdateOk({ wh: CURRENT_WAREHOUSE, key, moduleName, j, file, flush: LAST_REFRESH });
       }catch(err){
         const cancelled = DC_UPLOAD_ABORT && DC_UPLOAD_ABORT.signal.aborted;
         alert(cancelled

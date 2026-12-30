@@ -1418,6 +1418,17 @@ export default async function onRequest(context) {
 
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
 
+  /* 上传/恢复成功后前端带 fresh=1 重拉：本次请求跳过 manifest 短缓存（8s）与大厅摘要缓存，
+     避免「刚提示更新成功、接口仍返回上传前的派生数据」这种缓存滞后。只影响本次请求，不做全局失效。 */
+  if (url.searchParams.get("fresh") === "1") {
+    try {
+      const whFresh = normalizeWarehouse(url.searchParams.get("warehouse"));
+      manifestCache.delete(whFresh);
+      manifestRev.delete(whFresh);
+      HUB_SUMMARY_CACHE.delete(whFresh);
+    } catch (_) {}
+  }
+
   try {
     if (pathname === "/api/health") {
       let blobRead = "error", manifestInfo = "";
