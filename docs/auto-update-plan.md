@@ -1,0 +1,227 @@
+# 乐檬 AGI 自动更新数据方案（草案 v0.1）
+
+> 目标：用乐檬 AGI 提供的**接口**（而非人工导出文件）自动获取每日数据，按上传文件同一套「解析 → 校验 → 分片暂存 → commit → manifest 切换」链路入库，做到无人值守更新看板。
+> 本文所有“已验证”结论均来自本仓库现有代码/真实文件；标 **待确认** 的部分必须由你提供或由接口实测后才能落地，**不作假设性实现**。
+>
+> 编写时基线：`main` @ `6a2d2da`（2026-12-30）。
+
+---
+
+## 0. 现状底座（已验证）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 模块清单（13 个） | `cloud-functions/api/_modules.generated.js` | abc-analysis、dept-summary、guiyang-stock、guiyang-audit、store-goods、store-business-daily、wholesale-orders、region-stock、goods-summary、order-check、ande-warning、store-sales-plan、supervisor-areas |
+| 仓库 | 同上（`WAREHOUSES`） | `tongren`（铜仁云聚仓）、`chongqing`（重庆云聚仓） |
+| 模块 → 派生看板 | `_warehouse.js` `MODULE_OF` | dashboard←store-business-daily+dept-summary+supervisor-areas；store-analysis←abc-analysis+region-stock+store-goods+supervisor-areas+store-business-daily；shortage←order-check+guiyang-stock+guiyang-audit+wholesale-orders+goods-summary+ande-warning；inventory-analysis←order-check+goods-summary；supplier-stock←order-check；product-lifecycle←order-check |
+| 上传入库 | `cloud-functions/api/[[default]].js` | 小文件 `/api/upload`（multipart）；大文件分片直传（`fileStamp` 生成 `ts`）；`commitManifest` 写 manifest 并切 `current`；前端轮询 `/api/modules` 的 `current.ts` 确认切换成功 |
+| 缓存穿透 | `[[default]].js` + 前端 `FORCE_FRESH` | 请求带 `fresh=1` 时跳过 manifest 8s 短缓存与 `HUB_SUMMARY_CACHE` |
+| 乐檬 AGI 客户端 | `cloud-functions/api/_lemon-agi.js` | 已实现 MCP（Streamable HTTP）客户端：`agiSearch` / `agiDocument` / `agiInvoke`，令牌只从环境变量 `LEMON_AGI_TOKEN` 读取，默认 MCP 地址 `https://cloud.nhsoft.cn/agi/mcp`，超时 60s，支持 SSE 与 JSON 两种响应 |
+| 前端一次性加载 | `index.html` | 首屏 3 路小数据 + 串行预取，`fresh=1` 全量刷新链路已就绪 |
+
+**结论**：入库链路（分片、manifest、版本回溯、缓存失效）已经完整，自动更新**不需要重造入库**，只需要一个「定时任务 → 取文件 → 调上传」的搬运层 + 校验/告警。
+
+---
+
+## 1. 文件名 → 模块 / Sheet 映射表
+
+### 1.1 已验证的 Sheet 依赖（解析器真实读取）
+
+| 模块 key | 需要的 Sheet（真实正则/名称） | 表头行 | 依据 |
+|---|---|---|---|
+| `order-check` | `1、自动订货表-底表`（必需）；`商品档案表`；`基础数据-当日库存表-日更新`；`新品明细表`；`淘汰明细表`；`滞销促销情况-根据促销更新`；`基础数据-日均配送量-日更新` | 底表第 2 行（0 基 1）；档案表第 1 行 | `_warehouse.js` L382/424/557/1020/1117/1124/1127/203 |
+| `store-business-daily` | `/工作表0|营业日|门店-营业日/` | 第 3 行（0 基 2） | L457 |
+| `dept-summary` | `/工作表0|部门汇总/` | 第 3 行（0 基 2） | L489 |
+| `supervisor-areas` | `/片区|督导/` | 第 1 行 | L449 |
+| `region-stock` | `/工作表0|库存查询/` | 第 3 行（0 基 2） | L836 |
+| `store-goods` | `/工作表0|门店商品汇总/` | 第 3 行（0 基 2） | L837 |
+| `abc-analysis` | `/^data$|ABC分析/` | 第 3 行（0 基 2） | L838 |
+| `guiyang-stock` | `/贵阳可用库存/`、`/工作表0/` | 第 1 行 | L1031 |
+| `guiyang-audit` | `/日期审核淘汰/` | 第 1 行 | L1089 |
+| `wholesale-orders` | `/批发订单明细/` | 第 3 行（0 基 2） | L1095 |
+| `ande-warning` | `/PC库存|安得|工作表/`，取 F 列「货品69码」 | 第 1 行 | L184 |
+| `goods-summary` | 商品汇总（进销存） | **待确认** | 仅被 inventory-analysis 使用，具体 Sheet 名未在代码中固定 |
+| `store-sales-plan` | 门店月度销售计划 | **待确认** | 当前派生链路未见直接读取 |
+
+> 解析器普遍采用「**按表头名找列 + 找不到再用固定列号兜底**」的方式（`col(header, 名称, 列号)`），因此列顺序变化不会炸；但 **Sheet 名匹配失败会直接返回 null（该看板退回内置快照）**，这是自动更新最需要防的失败点。
+
+### 1.2 文件名匹配规则（建议实现）
+
+真实文件样例（本机实测）：
+- `铜仁云聚仓订货数据日常核验-1230_releast.xlsm`（44.5MB，order-check）
+- `12.25预警.xlsx`（ande-warning）
+- 目录形如 `…/采购到货情况跟进/12月/12-30/数据看板/`
+
+建议用一个「命名规则表 + 结构兜底」两级匹配：
+
+| 模块 | 文件名正则（建议） | 说明 |
+|---|---|---|
+| `order-check` | `/(?:铜仁|重庆)?云聚仓?订货数据日常核验[-_ ]?\d{2,4}(?:[-_]releast|[-_]release)?\.xls[xm]$/i` | 必须同时含「订货数据日常核验」；`-1230_releast` 为日期+发布标记 |
+| `ande-warning` | `/^\d{1,2}[.\-]\d{1,2}\s*预警\.xlsx?$/i` 或含「安得」「预警」 | |
+| `store-business-daily` | `/门店[-_]?营业日/` 或含「营业日汇总」 | 待你确认导出名 |
+| `dept-summary` | `/部门汇总/` | |
+| `supervisor-areas` | `/督导.*片区|片区.*对照/` | |
+| `region-stock` | `/全区库存|库存查询/` | |
+| `store-goods` | `/门店商品汇总/` | |
+| `abc-analysis` | `/ABC分析|^data\.xlsx?$/i` | |
+| `guiyang-stock` | `/贵阳.*(可用)?库存/` | |
+| `guiyang-audit` | `/贵阳.*(日期)?审核.*淘汰/` | |
+| `wholesale-orders` | `/批发订单明细/` | |
+| `goods-summary` | `/商品汇总/` | 待确认 |
+| `store-sales-plan` | `/门店.*销售计划/` | 待确认（月频） |
+
+**日期提取**：优先取文件名里的 `MMDD`/`YYYYMMDD`，其次取父目录 `12-30` 形式；补当年年份；若日期 = 未来 或 早于今天 7 天 → 拒绝入库并告警。
+
+**匹配不到时的策略（重要）**：
+1. **文件名不匹配 → 用结构兜底**：解压读取 sheet 名 + 第 1~3 行表头，命中 1.1 表中该模块的关键 Sheet 与关键列（如 `商品编码/商品名称/贵铜配ABC`）即认定模块；
+2. 仍然不唯一 → **不入库、不切版本**，写入 `ingest-runs` 记录并告警，附上前 10 个 sheet 名与表头，人工确认后补一条映射规则；
+3. 绝不「猜一个最近的模块」——错模块会污染看板且难以发现。
+
+---
+
+## 2. 拉取流程
+
+### 2.1 触发方式：推荐 GitHub Actions cron（备选 EdgeOne 定时云函数）
+
+| 方案 | 优点 | 缺点 | 结论 |
+|---|---|---|---|
+| **GitHub Actions cron** | 仓库已在 GitHub；secrets 管理成熟；失败有邮件/状态页；可手动 `workflow_dispatch` 补跑；不占云函数内存 | 定时有 ±数分钟抖动；需能访问你的接口 | **推荐** |
+| EdgeOne 定时云函数 | 与部署同域、可直接写 blob store | **本项目未见 EdgeOne 定时触发器配置**（`edgeone.json` 只有函数目录），是否支持需在控制台确认；超时/内存限制未知 | 备选，待确认 |
+
+> 假设：EdgeOne Pages 控制台**可能不支持**原生 cron——这是**待你确认项**，不作为方案前提。
+
+### 2.2 频率与时点
+- 每日 **1 次**，建议 `08:30`（数据源出数后）与 `13:30`（补跑）；时区 `Asia/Shanghai`（GH cron 用 UTC：`30 0 * * *`、`30 5 * * *`）。
+- 月频模块（`store-sales-plan`、`supervisor-areas`）：每月 1 日与 15 日各试一次，取不到就跳过（不算失败）。
+- 每小时不轮询，避免限流与内存峰值。
+
+### 2.3 幂等（同一天重复拉取不产生新版本）
+现状：`ts` 是**上传时间戳**，同一天重复上传必然产生新版本。
+建议新增（小改动，集中在 upload/manifest 层）：
+1. 入库前算 `sha256(file)`，把 `contentHash` 写进 manifest 的 `modules[key].current`；
+2. 若 `current.contentHash === 新文件 hash` 且 `current.dataDate === 目标日期` → **直接返回 `skipped`**，不写快照、不切版本；
+3. 定时任务侧再做一层：`/api/modules` 里 `current.dataDate + contentHash` 与本地记录一致则跳过下载（省流量）。
+
+### 2.4 断点 / 重试 / 并发
+- 每个模块独立任务，失败重试 2 次（指数退避 30s/90s），仍失败 → 记 `failed` 并告警，**不影响其它模块**。
+- **严格串行**（并发=1），单个大文件（order-check 40MB+）期间不并行其它模块——与前端 `prefetchAllDatasets` 的低并发策略一致，避免再次出现内存峰值 502。
+- 断点：分片直传本身可续（沿用现有分片 ts + chunk 校验）；下载侧按 HTTP Range 续传（若接口支持，待确认）。
+- 单次运行总预算建议 ≤ 8 分钟，超时则中断并告警。
+
+---
+
+## 3. 入库流程（复用现有链路）
+
+```
+定时任务
+  └─ 1. 列表/下载（乐檬 AGI）→ 落到临时目录（或直接内存流）
+  └─ 2. 识别模块（文件名 → 结构兜底）→ 校验（见 §4）
+  └─ 3. 调站内接口 POST /api/upload（multipart: warehouse,key,file）
+        · 小文件（< 8MB）：一次 multipart
+        · 大文件：走现有分片直传（fileStamp ts + chunk + assemble）
+  └─ 4. 服务端：解析 → 行数/关键列校验 → 分片暂存快照 → commitManifest → 切 current
+  └─ 5. 前端失效：任务完成后调用 GET /api/modules?warehouse=..&fresh=1 触发一次穿透
+        （或直接提示用户刷新；页面已有的 fresh=1 会在“上传成功”链路自动生效）
+```
+
+**需要新增的接口（建议，最小集）**：
+| 接口 | 作用 | 鉴权 |
+|---|---|---|
+| `POST /api/ingest/run`（或直接复用 `/api/upload` + Header `X-Ingest-Token`） | 供定时任务上传文件；**不必新建上传逻辑**，给现有 upload 加一个服务间令牌校验即可 | `INGEST_TOKEN`（仅服务端） |
+| `GET /api/ingest/status?warehouse=&days=7` | 返回最近运行记录（模块、日期、结果、耗时、行数、错误） | 管理员会话或 `INGEST_TOKEN` |
+
+> 前端无需新增接口：`/api/modules`、`/api/dashboard`、`fresh=1` 已满足“刷新即最新”。
+
+---
+
+## 4. 数据校验与防呆
+
+入库前（定时任务侧）与入库时（服务端侧）**双重校验**，任一失败即**不切版本**（旧版继续服务）：
+
+| 校验 | 规则 | 失败动作 |
+|---|---|---|
+| 可解析性 | 能被现有 xlsx 解析器打开，sheet 数 ≥ 1 | 拒绝 + 告警 |
+| 关键 Sheet | 命中 §1.1 中该模块必需 Sheet | 拒绝 + 告警（附 sheet 列表） |
+| 关键列 | 必需列存在（如 order-check：`商品编码/商品名称/贵铜配ABC/是否新品/供应商`） | 拒绝 + 告警 |
+| 行数下限 | 按模块基线（示例：order-check ≥ 3000、store-business-daily ≥ 500、region-stock ≥ 3000、ande-warning ≥ 1） | 拒绝 |
+| 日期 | 文件日期 = 目标日期；不得为未来；不得早于今天 7 天 | 拒绝 |
+| 环比阈值 | 与上一版 `rowCount` 比较：变化 > ±30% → **告警但仍入库**（可能是真实波动）；> ±60% → **拒绝** | 拒绝/告警 |
+| 汇总勾稽（可选） | 配送金额合计、库存金额合计与上一版差异 > ±50% → 告警 | 告警 |
+
+失败行为优先级：**宁可当天不更新，也不要把错数据推上看板**。所有拒绝都会在 `ingest-runs` 与 `/api/ingest/status` 留下证据（含前 5 行样本、sheet 名、错误码）。
+
+---
+
+## 5. 告警与可观测
+
+| 通道 | 可行性 | 说明 |
+|---|---|---|
+| **飞书机器人 Webhook** | 推荐（最轻） | 只需 `FEISHU_WEBHOOK` 环境变量；失败/成功摘要卡片 |
+| 企业微信群机器人 | 可选 | 同样 webhook 方式 |
+| 邮件 | 可选 | GitHub Actions 自带失败邮件；或接 SMTP/Resend |
+| 页面内提示 | 已有 | 「数据上传与历史」可展示最近运行记录 |
+
+**建议实现**：
+- 每次运行写 `data/store/<wh>/ingest-runs.json`（保留最近 90 条：`{ts, module, dataDate, result, rows, bytes, durationMs, error, contentHash}`）。
+- `GET /api/ingest/status` 读出并渲染到「数据上传与历史 → 运行记录」页签。
+- 告警内容模板：`[云聚仓看板] 自动更新失败 · 模块=order-check · 日期=1230 · 原因=关键列缺失(供应商) · 已保留旧版`。
+- 成功也发一条（每日 1 条，避免刷屏）：`已更新 6 个模块 · 最大行数 4384 · 用时 3m12s`。
+
+---
+
+## 6. 安全
+
+- **令牌只存服务端**：`LEMON_AGI_TOKEN`（已存在）、`INGEST_TOKEN`（新增）、`FEISHU_WEBHOOK`（新增）都放 EdgeOne 环境变量 / GitHub Secrets，**绝不下发前端**（现有 `_lemon-agi.js` 已是这个模式：只由云函数读取）。
+- **最小权限**：AGI 令牌只申请“读取报表/文件下载”所需 Ability；`INGEST_TOKEN` 只允许调用上传与状态接口，不能读用户数据。
+- **服务端代理**：前端永远不直连乐檬接口；所有调用经 `/api/*` 服务端转发，顺带做参数白名单与日志。
+- **IP 白名单 / 出口固定**：GitHub Actions 出口 IP 不固定；若乐檬要求白名单，需改用固定出口（自建小机 / Cloudflare Worker）或让对方按令牌放行——**待确认**。
+- 令牌轮换：建议 90 天轮换一次；401/403 时告警并保留旧版本继续服务。
+
+---
+
+## 7. 分阶段落地
+
+| 阶段 | 内容 | 验收标准 |
+|---|---|---|
+| **P0（最快见效，1~2 天）** | 只做 `order-check`（覆盖 库存结构/备货/新品淘汰/缺货主数据）+ 手动触发接口 `POST /api/ingest/run?module=order-check&date=YYYYMMDD`（带 `INGEST_TOKEN`）+ 校验 + 飞书告警 | 手动触发一次：`/api/modules` 的 `current.ts` 变化且 `rowCount` 合理；看板 `fresh=1` 后数据变化；校验失败时版本不变且有告警 |
+| **P1（3~5 天）** | GitHub Actions 每日 cron（串行 6 个日频模块）+ 幂等（contentHash）+ `ingest-runs` 记录 + `/api/ingest/status` | 连续 3 天无人值守成功；重复触发同一天同文件返回 `skipped`；单模块失败不影响其它模块 |
+| **P2（1 周）** | 「数据上传与历史」增加运行记录页签 + 数据健康卡（各模块最近更新时间/行数/状态）；月频模块；环比阈值调优 | 页面可自查“今天有没有更新”；异常能在页面看到原因 |
+| **P3（可选）** | 若接口能直接给结构化数据（非文件），再评估「免文件直入」——但这会绕开会话/表头约定，风险高，**建议仍走文件形态** | — |
+
+---
+
+## 8. 需要你提供的信息清单（缺一不可）
+
+1. **接口形态**：是「按报表/Ability 返回文件流」还是「返回下载链接」还是「分页 JSON 列表」？
+2. **Ability 编码 / 接口路径**：13 个模块分别对应哪个 ability_code 或 path（可先用 `/api/agi/search` 搜，但最终要你确认映射）。
+3. **鉴权方式**：MCP 个人访问令牌（现有 `Authorization: Bearer`）是否足够？是否有应用级 AppKey/Secret？
+4. **日期参数语义**：按 `dataDate` 还是 `bizDate`？返回的是“当天快照”还是“区间报表”？
+5. **返回文件的命名与格式**：是否与人工导出完全一致（xlsm/xlsx、sheet 名一致）？是否可能返回 CSV/JSON？
+6. **限流规则**：QPS/日调用上限；单个文件大小上限；单次请求超时。
+7. **IP 白名单**：是否需要？若需要，我方出口如何备案。
+8. **时区与出数时间**：每天几点后当天数据才完整（决定 cron 时点）。
+9. **是否可获取历史日期**（补数能力）与历史保留天数。
+10. **失败语义**：接口忙时返回什么（429/5xx/业务码），可否重试。
+
+---
+
+## 9. 假设与风险
+
+| 项 | 说明 |
+|---|---|
+| 假设 1 | 乐檬 AGI 返回的文件与人工导出**结构一致**（sheet 名/表头一致）。若不一致，需要增加“列名映射层”，工作量 +2~3 天。 |
+| 假设 2 | 接口可拉取到 **order-check 这类 40MB+ 的文件**；若只给分页 JSON，需要改成“服务端拼装 xlsx”，风险与工作量显著上升。 |
+| 风险 1 | 定时任务与人工上传并发 → 用 `INGEST_TOKEN` + 模块级锁（manifest 写入前检查 `current.ts` 是否在 60s 内变化）。 |
+| 风险 2 | 大文件解析内存峰值 → 已通过串行 + 分片直传规避；若同时触发前端全量刷新（`fresh=1`）可能叠加，建议自动更新完成后**延迟 30s** 再触发刷新。 |
+| 风险 3 | Sheet 名调整导致解析 null 而静默退回内置快照 → 由 §4 关键 Sheet 校验拦截并告警，避免“看起来正常其实是旧数据”。 |
+| 风险 4 | EdgeOne 是否支持 cron 未确认 → 默认走 GitHub Actions，EdgeOne 定时仅作增强。 |
+| 风险 5 | 接口令牌过期 → 告警 + 保留旧版；建议 90 天轮换并做到期提醒。 |
+
+---
+
+## 10. 附录：建议的实现落点（不改现有语义）
+
+- `cloud-functions/api/_ingest.js`（新）：模块识别（文件名正则 + 结构兜底）、校验、串行队列。
+- `cloud-functions/api/[[default]].js`：新增 `/api/ingest/run`、`/api/ingest/status` 两个路由，内部复用现有 upload/commit 逻辑。
+- `.github/workflows/daily-ingest.yml`（新）：cron + `workflow_dispatch`，调用部署域名上的 `/api/ingest/run`。
+- 前端：仅在「数据上传与历史」增加“最近运行记录”展示（复用 `/api/ingest/status`）。
