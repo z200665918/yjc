@@ -18,6 +18,11 @@ node.exe
 auth.json
 auth.preserve.tmp.json
 
+# ---- 本地环境变量（含乐檬 AGI 个人访问令牌 LEMON_AGI_TOKEN，勿提交；线上配在 EdgeOne 环境变量）----
+.env
+.env.local
+.env.*.local
+
 # ---- 临时文件 ----
 *.tmp
 *.tmp.*
@@ -31,6 +36,9 @@ _*.js
 # 巨表流式解析模块为手写源文件，需随仓库提交
 !cloud-functions/api/_xlsx-stream.js
 !dist/cloud-functions/api/_xlsx-stream.js
+# 乐檬 AGI 客户端为手写源文件，需随仓库提交（无令牌，令牌只读环境变量）
+!cloud-functions/api/_lemon-agi.js
+!dist/cloud-functions/api/_lemon-agi.js
 *.import.*.tmp.xlsx
 build-out.txt
 

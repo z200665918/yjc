@@ -2252,6 +2252,82 @@ thead th{position:sticky;top:0;z-index:4!important}
 #shListTable tbody td:first-child, #supTbl tbody td:first-child{
   position:static !important; z-index:auto !important;
 }
+
+/* ================= 乐檬 AGI · 业务能力查询 ================= */
+#panelAgi{padding-bottom:30px}
+#panelAgi .agiHero{margin-bottom:14px}
+#panelAgi .agiSearchRow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#panelAgi .agiSearchRow input,
+#panelAgi .agiSearchRow select{height:36px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:#fff;color:var(--ink);font-family:inherit;font-size:12.5px;outline:none;box-sizing:border-box}
+#panelAgi .agiSearchRow input[type=search]{flex:1 1 300px;min-width:220px}
+#panelAgi .agiSearchRow input[type=text]{width:200px}
+#panelAgi .agiSearchRow select{padding-right:26px}
+#panelAgi .agiBtn.ghost{background:linear-gradient(135deg,var(--brand2),var(--brand)) !important;color:#fff !important;border:1px solid transparent !important;border-radius:9px !important;padding:8px 16px !important;font-size:12.5px !important;font-family:inherit;cursor:pointer;font-weight:600;letter-spacing:.02em;box-shadow:0 6px 16px -10px rgba(138,98,18,.6) !important}
+#panelAgi .agiBtn.ghost:hover{filter:brightness(1.06);color:#fff !important;transform:translateY(-1px)}
+#panelAgi .agiBtn.ghost:disabled{opacity:.55;cursor:not-allowed;filter:none;transform:none}
+#panelAgi .agiNotice{margin-top:12px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.65;display:none}
+#panelAgi .agiNotice.show{display:block}
+#panelAgi .agiNotice.warn{background:var(--warnSoft);border:1px solid rgba(192,138,46,.35);color:#7A5618}
+#panelAgi .agiNotice.err{background:var(--dangerSoft);border:1px solid rgba(180,70,47,.3);color:#8A3322}
+#panelAgi .agiNotice.info{background:var(--infoSoft);border:1px solid rgba(59,114,180,.25);color:#2C547F}
+#panelAgi .agiLayout{display:grid;grid-template-columns:minmax(300px,390px) minmax(0,1fr);gap:14px;align-items:start}
+#panelAgi .agiListCard,#panelAgi .agiDetailCard{min-width:0}
+#panelAgi .agiList{display:flex;flex-direction:column;gap:9px;max-height:calc(100vh - 330px);min-height:220px;overflow:auto;padding-right:3px;margin-top:2px}
+#panelAgi .agiItem{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:11px;padding:11px 12px;cursor:pointer;font-family:inherit;transition:border-color .15s,box-shadow .15s,transform .15s;color:var(--ink)}
+#panelAgi .agiItem:hover{border-color:rgba(138,98,18,.36);box-shadow:0 6px 18px -10px rgba(40,36,24,.28);transform:translateY(-1px)}
+#panelAgi .agiItem.on{border-color:rgba(138,98,18,.55);background:linear-gradient(180deg,#FFFDF6,#FBF5E6);box-shadow:0 0 0 2px rgba(138,98,18,.10)}
+#panelAgi .agiItemTop{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#panelAgi .agiItemName{font-size:13px;font-weight:650;line-height:1.4}
+#panelAgi .agiMethodTag{flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 7px;border-radius:6px;background:var(--brandSoft);color:var(--brand)}
+#panelAgi .agiMethodTag.m-get{background:var(--infoSoft);color:#2C547F}
+#panelAgi .agiMethodTag.m-post{background:var(--okSoft);color:#236349}
+#panelAgi .agiItemCode{font-size:11px;color:var(--brand);margin-top:4px;word-break:break-all}
+#panelAgi .agiItemPath{font-size:11px;color:var(--txt2);margin-top:2px;word-break:break-all}
+#panelAgi .agiItemSum{font-size:11.5px;color:var(--txt2);margin-top:5px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#panelAgi .agiItemTags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+#panelAgi .agiTag{font-size:10.5px;color:var(--txt2);background:var(--paper3);border:1px solid var(--line2);border-radius:5px;padding:1px 6px}
+#panelAgi .agiEmptyState{font-size:12px;color:var(--txt3);text-align:center;padding:34px 10px;line-height:1.7}
+#panelAgi .agiLoading{font-size:12px;color:var(--txt3);padding:22px 10px;text-align:center}
+#panelAgi .agiPager{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;font-size:12px;color:var(--txt2)}
+#panelAgi .agiPager .ghost{padding:5px 12px !important;font-size:12px !important;border-radius:8px !important}
+#panelAgi .agiEmpty{font-size:12.5px;color:var(--txt3);line-height:1.8;padding:30px 6px;text-align:center}
+#panelAgi .agiMeta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--sheet2);font-size:12px;color:var(--txt2);margin-bottom:12px}
+#panelAgi .agiMeta b{color:var(--ink);font-weight:600}
+#panelAgi .agiMeta code{font-size:11.5px;color:var(--brand);word-break:break-all}
+#panelAgi .agiDocDesc{grid-column:1/-1;line-height:1.65;color:var(--txt2)}
+#panelAgi .agiSectionTitle{font-size:12px;font-weight:650;color:var(--ink);margin:0 0 8px;display:flex;align-items:center;gap:8px}
+#panelAgi .agiSectionTitle small{font-weight:500;color:var(--txt3);font-size:11px;margin-left:auto}
+#panelAgi .agiParams{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 12px}
+#panelAgi .agiField{display:flex;flex-direction:column;gap:5px;min-width:0}
+#panelAgi .agiField.wide{grid-column:1/-1}
+#panelAgi .agiField label{font-size:11.5px;color:var(--txt2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#panelAgi .agiField label b{color:var(--ink);font-weight:600;font-size:12px}
+#panelAgi .agiField label em{color:var(--danger);font-style:normal;font-weight:700}
+#panelAgi .agiField label span{font-size:10.5px;color:var(--txt3)}
+#panelAgi .agiField label .agiMiniBtn{margin-left:auto}
+#panelAgi .agiField input,#panelAgi .agiField textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-family:inherit;font-size:12.5px;padding:8px 10px;outline:none}
+#panelAgi .agiField textarea{font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;line-height:1.55;resize:vertical;min-height:120px;white-space:pre;overflow:auto}
+#panelAgi .agiFieldHint{font-size:11px;color:var(--txt3);line-height:1.5;word-break:break-word}
+#panelAgi .agiCallBar{display:flex;align-items:center;gap:12px;margin-top:14px;flex-wrap:wrap}
+#panelAgi .agiCallHint{font-size:12px;color:var(--txt2)}
+#panelAgi .agiCallHint.err{color:var(--danger)}
+#panelAgi .agiCallHint.ok{color:var(--ok)}
+#panelAgi .agiResult{margin-top:14px;border:1px solid var(--line);border-radius:11px;overflow:hidden;background:#fff}
+#panelAgi .agiResultHead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 12px;background:var(--headBg);border-bottom:1px solid var(--line)}
+#panelAgi .agiResultTitle{font-size:12px;font-weight:600;color:var(--ink)}
+#panelAgi .agiResultTabs{display:flex;gap:6px}
+#panelAgi .agiTabBtn{font-family:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--txt2);cursor:pointer}
+#panelAgi .agiTabBtn.on{background:var(--brand);color:#fff;border-color:transparent;font-weight:600}
+#panelAgi .agiResultBody{max-height:460px;overflow:auto}
+#panelAgi .agiPre{margin:0;padding:12px 14px;font-family:ui-monospace,SFMono-Regular,Consolas,Menlo,monospace;font-size:12px;line-height:1.6;color:var(--ink);white-space:pre;tab-size:2}
+#panelAgi .agiResultBody .tbWrap{max-height:none;border:0;border-radius:0;margin:0}
+#panelAgi .agiResultNote{padding:7px 12px;font-size:11px;color:var(--txt3);border-top:1px dashed var(--line2)}
+#panelAgi .agiMiniBtn{font-family:inherit;font-size:11px;padding:3px 9px;border-radius:6px;border:1px solid var(--line);background:#fff;color:var(--txt2);cursor:pointer}
+#panelAgi .agiMiniBtn:hover{color:var(--brand);border-color:rgba(138,98,18,.4)}
+@media(max-width:960px){
+  #panelAgi .agiLayout{grid-template-columns:1fr}
+  #panelAgi .agiList{max-height:46vh}
+}
 </style>
 </head>
 <body class="hub-mode">
@@ -2326,6 +2402,7 @@ thead th{position:sticky;top:0;z-index:4!important}
   <button type="button" class="tabBtn" data-panel="inventory">库存结构分析</button>
   <button type="button" class="tabBtn" data-panel="supplier">供应商备货计划</button>
   <button type="button" class="tabBtn" data-panel="productLifecycle">新品/淘汰</button>
+  <button type="button" class="tabBtn" data-panel="agi" id="agiTab">乐檬数据</button>
 </div>
 
 <div class="tabPanel on" id="panelDelivery">
@@ -2931,6 +3008,59 @@ thead th{position:sticky;top:0;z-index:4!important}
       <tbody id="plElimBody"></tbody>
     </table></div>
   </section>
+</div>
+
+<!-- 乐檬 AGI · 业务能力查询：搜索 Ability → 读取 OpenAPI 文档 → 填参调用 → 展示结果 -->
+<div class="tabPanel" id="panelAgi">
+  <section class="card agiHero" id="agiTopAnchor">
+    <h3><i></i>乐檬 AGI · 业务能力查询<small id="agiConn">正在检测连接…</small></h3>
+    <div class="agiSearchRow">
+      <input type="search" id="agiKeyword" placeholder="搜索能力关键词，如：批发销售单 / 库存 / 客户 / 入库" aria-label="搜索乐檬 AGI 能力">
+      <input type="text" id="agiApp" list="agiAppList" placeholder="应用编码（如 WHS / WMS）" aria-label="应用编码">
+      <datalist id="agiAppList"><option value="WHS"></option><option value="WMS"></option></datalist>
+      <select id="agiMethod" aria-label="请求方法"><option value="">全部方法</option><option value="GET">GET</option><option value="POST">POST</option></select>
+      <select id="agiSize" aria-label="每页数量"><option value="10">每页 10</option><option value="20">每页 20</option></select>
+      <button type="button" class="ghost agiBtn" id="agiSearchBtn">搜索能力</button>
+    </div>
+    <div class="agiNotice" id="agiNotice"></div>
+  </section>
+
+  <div class="agiLayout">
+    <section class="card agiListCard">
+      <h3><i></i>能力列表<small id="agiCount">--</small></h3>
+      <div class="agiList" id="agiList"><div class="agiEmptyState">点击「搜索能力」查找乐檬 AGI 已开放的业务能力</div></div>
+      <div class="agiPager" id="agiPager" hidden>
+        <button type="button" class="ghost" id="agiPrev">上一页</button>
+        <span id="agiPageInfo">第 1 页</span>
+        <button type="button" class="ghost" id="agiNext">下一页</button>
+      </div>
+    </section>
+
+    <section class="card agiDetailCard">
+      <h3><i></i><span id="agiDetailName">能力详情</span><small id="agiDetailCode">未选择能力</small></h3>
+      <div class="agiEmpty" id="agiEmpty">从左侧搜索并选择一个能力，即可查看 OpenAPI 文档、填写参数并在线调用。</div>
+      <div id="agiDetailBody" hidden>
+        <div class="agiMeta" id="agiMeta"></div>
+        <div class="agiSectionTitle">请求参数<small id="agiParamTip"></small></div>
+        <div class="agiParams" id="agiParams"></div>
+        <div class="agiCallBar">
+          <button type="button" class="ghost agiBtn" id="agiCallBtn">调用接口</button>
+          <span class="agiCallHint" id="agiCallHint"></span>
+        </div>
+        <div class="agiResult" id="agiResultBox" hidden>
+          <div class="agiResultHead">
+            <span class="agiResultTitle" id="agiResultTitle">返回结果</span>
+            <div class="agiResultTabs">
+              <button type="button" class="agiTabBtn on" data-agitab="table">表格</button>
+              <button type="button" class="agiTabBtn" data-agitab="json">JSON</button>
+              <button type="button" class="agiTabBtn" id="agiCopyBtn">复制 JSON</button>
+            </div>
+          </div>
+          <div class="agiResultBody" id="agiResultBody"></div>
+        </div>
+      </div>
+    </section>
+  </div>
 </div>
 
 
@@ -5613,6 +5743,9 @@ const HUB_GROUPS = [
     {id:"inventory", name:"库存结构",     span:5, target:"tab:inventory"},
     {id:"awshortage",name:"还原后缺货率", span:3, target:"tab:awshortage"},
     {id:"supplier",  name:"备货计划",     span:4, target:"tab:supplier"}
+  ]},
+  {name:"工具", cards:[
+    {id:"agi",       name:"乐檬数据查询", span:12, target:"tab:agi"}
   ]}
 ];
 const hubShortTime = s => {
@@ -5657,7 +5790,9 @@ function hubMetrics(){
                 cls:(SHORTAGE&&SHORTAGE.awShortage&&SHORTAGE.awShortage.total>80)?"s-warn":"s-ok",
                 label:(SHORTAGE&&SHORTAGE.awShortage&&SHORTAGE.awShortage.total>80)?"预警":"正常", updated:SHORTAGE&&SHORTAGE.updatedAt},
     supplier:  {val:supRows!=null?supRows:"--", unit:"行", cap:"备货计划条目",
-                cls:"s-ok", label:"正常", updated:supUpdated}
+                cls:"s-ok", label:"正常", updated:supUpdated},
+    agi:       {val:"90+", unit:"项", cap:"乐檬 AGI 业务能力（搜索·文档·调用）",
+                cls:"s-ok", label:"可用", updated:""}
   };
   return m;
 }
@@ -6041,7 +6176,7 @@ function buildSubNav(){
 const HUB_CARD_CAP = {
   delivery:"本月累计达成", store:"门店覆盖", category:"含税库存金额", shortage:"铜仁缺货 SKU",
   expiry:"临期商品预警", violation:"违规自采记录", inventory:"库存健康占比",
-  awshortage:"还原后缺货", supplier:"备货计划条目"
+  awshortage:"还原后缺货", supplier:"备货计划条目", agi:"乐檬 AGI 业务能力"
 };
 function hubSkeleton(force){
   const host = $("#hubView"); if(!host) return;
@@ -6066,7 +6201,7 @@ $("#mainTabs").addEventListener("click", async e=>{
   const panel = b.dataset.panel;
   const prevY = Math.round(window.scrollY || 0);   // 切换前的高度，写回上一条历史条目
   if(panel === "hub"){
-    const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier"};
+    const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier",agi:"agi"};
     const c = document.querySelector(`.bentoCard[data-card="${map[HUB_ACTIVE_PANEL]||"delivery"}"]`);
     if(c) HUB_ORIGIN_CARD = c;
     pushView("hub", "", prevY);
@@ -6098,6 +6233,7 @@ $("#mainTabs").addEventListener("click", async e=>{
   if(panel === "inventory") invRender();
   if(panel === "supplier") renderSupplierStock();
   if(panel === "productLifecycle") plRender();
+  if(panel === "agi") agiEnsure();
   /* 内存里的数据过了 TTL 或跨天：先用旧数据渲染，再静默重取一份（不弹加载态、不轮询） */
   if(need && hasData && heavyStale(need)){
     delete heavyPromises[need];
@@ -6981,7 +7117,7 @@ window.addEventListener("resize", ()=>{ const p=period(range,asOf); const {rows}
 /* ==== PATCH_UI_R4 返回逻辑 ==== */
 (function(){
   const NAME = {hub:"大厅",delivery:"配送计划",shortage:"缺货预警",shortagelist:"缺货清单",
-    awshortage:"还原后缺货率",inventory:"库存结构分析",supplier:"供应商备货计划"};
+    awshortage:"还原后缺货率",inventory:"库存结构分析",supplier:"供应商备货计划",agi:"乐檬数据"};
   let prev = "hub";
   const dock = document.getElementById("backDock");
   const bdName = document.getElementById("bdName");
@@ -7011,6 +7147,492 @@ window.addEventListener("resize", ()=>{ const p=period(range,asOf); const {rows}
     if (b && b.dataset.panel !== "hub") prev = b.dataset.panel;
   }, true);
 })();
+
+/* ================= 乐檬 AGI · 业务能力查询 =================
+   数据链路：/api/agi/status | /api/agi/abilities | /api/agi/ability | /api/agi/call
+   个人访问令牌只保存在云端环境变量（本地预览在 .env.local），前端只发起同源请求。 */
+const AGI = {
+  inited:false, bound:false, configured:null, page:1, size:10, total:null,
+  items:[], selected:null, doc:null, op:null, loading:false, listEmptyText:"",
+  result:null, resultTab:"table", callSeq:0, bodyFullTemplate:undefined
+};
+function agiNotify(text, kind){
+  const box = $("#agiNotice"); if(!box) return;
+  if(!text){ box.className = "agiNotice"; box.innerHTML = ""; return; }
+  box.className = "agiNotice show " + (kind || "info");
+  box.innerHTML = text;
+}
+function agiSetConn(text, kind){
+  const el = $("#agiConn"); if(!el) return;
+  el.textContent = text;
+  el.style.color = kind === "err" ? "var(--danger)" : kind === "warn" ? "var(--warn)" : kind === "ok" ? "var(--ok)" : "";
+}
+function agiParseText(v){
+  if(typeof v !== "string") return v;
+  const t = v.trim();
+  if(!t) return "";
+  try{ return JSON.parse(t); }catch(_){ return v; }
+}
+function agiUnwrap(v){
+  let d = agiParseText(v);
+  for(let i = 0; i < 4; i++){
+    if(!d || typeof d !== "object" || Array.isArray(d)) break;
+    if(d.paths) break;   // OpenAPI 文档本身，不再解包（注意：能力文档元数据里也带 openapi 字段，不能据此判断）
+    const inner = (d.result && typeof d.result === "object") ? d.result
+      : (d.data && typeof d.data === "object" && !Array.isArray(d.data)) ? d.data : null;
+    if(!inner) break;
+    d = inner;
+  }
+  return d;
+}
+/* 真实接口返回 result:{...能力元数据, openapi:{openapi,paths,servers...}}，这里取出规范本体 */
+function agiExtractSpec(v){
+  let d = agiUnwrap(v);
+  for(let i = 0; i < 3; i++){
+    if(!d || typeof d !== "object" || Array.isArray(d)) break;
+    if(d.paths) break;
+    const oa = typeof d.openapi === "string" ? agiParseText(d.openapi) : d.openapi;
+    if(oa && typeof oa === "object" && oa.paths){ d = oa; break; }
+    const next = (d.spec && typeof d.spec === "object") ? d.spec : (d.document && typeof d.document === "object") ? d.document : null;
+    if(!next) break;
+    d = next;
+  }
+  return d;
+}
+function agiExtractList(v){
+  const d = agiUnwrap(v);
+  if(Array.isArray(d)) return { items:d, total:d.length };
+  if(!d || typeof d !== "object") return { items:[], total:null };
+  const arr = d.items || d.list || d.records || d.rows || d.content || d.abilities || d.data;
+  const total = d.total ?? d.totalCount ?? d.count ?? d.totalElements ?? d.totalNum ?? null;
+  return { items: Array.isArray(arr) ? arr : [], total: typeof total === "number" ? total : null };
+}
+function agiNormalizeItem(raw){
+  const r = raw && typeof raw === "object" ? raw : {};
+  return {
+    raw: r,
+    code: String(r.ability_code || r.abilityCode || r.code || r.id || ""),
+    name: String(r.name || r.ability_name || r.abilityName || r.title || r.ability_code || r.code || "未命名能力"),
+    method: String(r.method || r.http_method || r.httpMethod || "").toUpperCase(),
+    path: String(r.interface_path || r.interfacePath || r.path || r.url || ""),
+    summary: String(r.summary || r.description || r.desc || ""),
+    app: String(r.app_code || r.appCode || r.app || ""),
+    tag: String(r.primary_tag || r.primaryTag || r.tag_path || r.tag || r.category || "")
+  };
+}
+function agiRenderList(){
+  const host = $("#agiList"); if(!host) return;
+  if(!AGI.items.length){
+    const text = AGI.listEmptyText || (AGI.loading ? "正在搜索能力…" : "没有找到匹配的能力，换个关键词或清空筛选再试");
+    host.innerHTML = `<div class="agiEmptyState">${esc(text)}</div>`;
+  }else{
+    host.innerHTML = AGI.items.map((it, idx) => {
+      const mcls = it.method === "GET" ? "m-get" : it.method === "POST" ? "m-post" : "";
+      const on = AGI.selected && AGI.selected.code === it.code ? " on" : "";
+      const tags = [it.app, it.tag].filter(Boolean).map(t => `<span class="agiTag">${esc(t)}</span>`).join("");
+      return `<button type="button" class="agiItem${on}" data-agi-idx="${idx}">
+        <div class="agiItemTop"><span class="agiItemName">${esc(it.name)}</span>${it.method ? `<span class="agiMethodTag ${mcls}">${esc(it.method)}</span>` : ""}</div>
+        ${it.code ? `<div class="agiItemCode mono">${esc(it.code)}</div>` : ""}
+        ${it.path ? `<div class="agiItemPath mono">${esc(it.path)}</div>` : ""}
+        ${it.summary ? `<div class="agiItemSum">${esc(it.summary)}</div>` : ""}
+        ${tags ? `<div class="agiItemTags">${tags}</div>` : ""}
+      </button>`;
+    }).join("");
+  }
+  const count = $("#agiCount");
+  if(count) count.textContent = AGI.total != null && AGI.items.length ? `共 ${AGI.total} 项 · 第 ${AGI.page} 页` : (AGI.items.length ? `本页 ${AGI.items.length} 项 · 第 ${AGI.page} 页` : "--");
+  const pager = $("#agiPager");
+  const noMore = AGI.total != null ? AGI.page * AGI.size >= AGI.total : AGI.items.length < AGI.size;
+  if(pager) pager.hidden = !(AGI.page > 1 || AGI.items.length >= AGI.size || (AGI.total != null && AGI.total > AGI.size));
+  const info = $("#agiPageInfo"); if(info) info.textContent = `第 ${AGI.page} 页`;
+  const prev = $("#agiPrev"), next = $("#agiNext");
+  if(prev) prev.disabled = AGI.page <= 1 || AGI.loading;
+  if(next) next.disabled = noMore || AGI.loading || !AGI.items.length;
+}
+async function agiSearch(page){
+  AGI.page = Math.max(1, page || 1);
+  AGI.size = Math.max(1, parseInt($("#agiSize").value, 10) || 10);
+  AGI.loading = true;
+  AGI.listEmptyText = "";
+  agiNotify("");
+  const btn = $("#agiSearchBtn"); if(btn){ btn.disabled = true; btn.textContent = "搜索中…"; }
+  const host = $("#agiList"); if(host) host.innerHTML = `<div class="agiEmptyState">正在搜索乐檬 AGI 能力…</div>`;
+  const pager = $("#agiPager"); if(pager) pager.hidden = true;
+  try{
+    const qs = new URLSearchParams({
+      keyword: ($("#agiKeyword").value || "").trim(),
+      app_code: ($("#agiApp").value || "").trim(),
+      method: $("#agiMethod").value || "",
+      page: String(AGI.page),
+      size: String(AGI.size)
+    });
+    const j = await api("/api/agi/abilities?" + qs.toString(), { timeout: 90000 });
+    const { items, total } = agiExtractList(j.data);
+    AGI.items = items.map(agiNormalizeItem).filter(it => it.code || it.name);
+    AGI.total = total;
+    agiSetConn("已连接 · 乐檬 AGI", "ok");
+  }catch(e){
+    AGI.items = []; AGI.total = null;
+    AGI.listEmptyText = "搜索失败，请查看上方提示后重试";
+    agiSetConn("查询异常", "err");
+    agiNotify(`<b>乐檬 AGI 查询失败：</b>${esc(e.message || e)}`, "err");
+  }finally{
+    AGI.loading = false;
+    if(btn){ btn.disabled = false; btn.textContent = "搜索能力"; }
+    agiRenderList();
+  }
+}
+function agiResolveRef(spec, ref){
+  if(!ref || typeof ref !== "string" || ref.charAt(0) !== "#") return null;
+  let cur = spec;
+  for(const part of ref.replace(/^#\/?/, "").split("/")){
+    if(cur == null) return null;
+    cur = cur[part.replace(/~1/g, "/").replace(/~0/g, "~")];
+  }
+  return cur === undefined ? null : cur;
+}
+function agiSchemaType(s){
+  if(!s) return "";
+  if(s.$ref) return "object";
+  if(s.type) return Array.isArray(s.type) ? s.type[0] : s.type;
+  if(s.properties) return "object";
+  if(s.items) return "array";
+  return "";
+}
+function agiTodayStr(){
+  const bj = new Date(Date.now() + 8 * 3600 * 1000);
+  const p = n => String(n).padStart(2, "0");
+  return `${bj.getUTCFullYear()}-${p(bj.getUTCMonth() + 1)}-${p(bj.getUTCDate())}`;
+}
+function agiExample(schema, spec, all, depth, seen){
+  depth = depth || 0; seen = seen || new Set();
+  if(!schema || depth > 6) return "";
+  if(schema.$ref){
+    if(seen.has(schema.$ref)) return {};
+    const nextSeen = new Set(seen); nextSeen.add(schema.$ref);
+    const ref = agiResolveRef(spec, schema.$ref);
+    return ref ? agiExample(ref, spec, all, depth + 1, nextSeen) : {};
+  }
+  if(schema.example !== undefined) return schema.example;
+  if(schema.default !== undefined) return schema.default;
+  if(Array.isArray(schema.enum) && schema.enum.length) return schema.enum[0];
+  const t = agiSchemaType(schema);
+  if(t === "object"){
+    const out = {}, props = schema.properties || {};
+    const req = Array.isArray(schema.required) ? schema.required : [];
+    for(const k of Object.keys(props)){
+      const v = props[k];
+      if(v && v.readOnly) continue;
+      if(!all && req.length && !req.includes(k)) continue;
+      out[k] = agiExample(v, spec, all, depth + 1, seen);
+    }
+    return out;
+  }
+  if(t === "array"){
+    const one = agiExample(schema.items || {}, spec, all, depth + 1, seen);
+    return one === "" ? [] : [one];
+  }
+  if(t === "integer" || t === "number") return typeof schema.minimum === "number" ? schema.minimum : 0;
+  if(t === "boolean") return false;
+  if(t === "string"){
+    if(schema.format === "date-time") return agiTodayStr() + " 00:00:00";
+    if(schema.format === "date") return agiTodayStr();
+    return "";
+  }
+  return "";
+}
+function agiParseOp(doc){
+  if(doc && typeof doc === "object" && !doc.paths && doc.openapi && typeof doc.openapi === "object") doc = doc.openapi;
+  if(!doc || typeof doc !== "object" || !doc.paths) return null;
+  const paths = doc.paths || {};
+  let chosen = null;
+  for(const pk of Object.keys(paths)){
+    const pi = paths[pk] || {};
+    const ms = ["get", "post", "put", "patch", "delete"].filter(m => pi[m]);
+    if(!ms.length) continue;
+    const m = ms[0];
+    chosen = { pathKey: pk, method: m.toUpperCase(), pathItem: pi, op: pi[m] || {} };
+    break;
+  }
+  if(!chosen) return null;
+  const seen = new Set(), params = [];
+  for(const p0 of [...(chosen.pathItem.parameters || []), ...(chosen.op.parameters || [])]){
+    let p = p0;
+    if(p && p.$ref) p = agiResolveRef(doc, p.$ref) || p;
+    if(!p || !p.name) continue;
+    const sig = `${p.in || "query"}:${p.name}`;
+    if(seen.has(sig)) continue;
+    seen.add(sig);
+    params.push(p);
+  }
+  let rb = chosen.op.requestBody || null;
+  if(rb && rb.$ref) rb = agiResolveRef(doc, rb.$ref) || rb;
+  let bodySchema = null;
+  if(rb && rb.content){
+    const ct = rb.content["application/json"] || rb.content[Object.keys(rb.content)[0]];
+    if(ct) bodySchema = ct.schema || null;
+    if(bodySchema && bodySchema.$ref) bodySchema = agiResolveRef(doc, bodySchema.$ref) || bodySchema;
+  }
+  const serverUrl = (Array.isArray(doc.servers) && doc.servers[0] && doc.servers[0].url) || "";
+  const desc = chosen.op.description || chosen.op.summary || (doc.info && doc.info.description) || "";
+  return { spec: doc, pathKey: chosen.pathKey, method: chosen.method, op: chosen.op, params, bodySchema, serverUrl, desc };
+}
+function agiRenderOp(){
+  const op = AGI.op, it = AGI.selected;
+  if(!op || !it) return;
+  const doc = op.spec || {};
+  const fullPath = (op.serverUrl ? op.serverUrl.replace(/\/+$/, "") : "") + (op.pathKey || "");
+  const meta = [];
+  meta.push(`<div>能力编码 <code>${esc(it.code)}</code></div>`);
+  meta.push(`<div>请求方式 <b>${esc(op.method)}</b> <code>${esc(op.pathKey)}</code></div>`);
+  if(op.serverUrl) meta.push(`<div>接口地址 <code>${esc(fullPath)}</code></div>`);
+  if(doc.info && doc.info.version) meta.push(`<div>文档版本 <b>${esc(doc.info.version)}</b></div>`);
+  if(it.app) meta.push(`<div>应用 <b>${esc(it.app)}</b></div>`);
+  const desc = op.desc || it.summary || "";
+  if(desc) meta.push(`<div class="agiDocDesc">${esc(desc)}</div>`);
+  $("#agiMeta").innerHTML = meta.join("");
+
+  const params = op.params.filter(p => p && p.name && (!p.in || ["query", "path", "header"].includes(p.in)));
+  const paramHtml = params.map(p => {
+    const rawSc = p.schema || {};
+    const sc = rawSc.$ref ? (agiResolveRef(doc, rawSc.$ref) || rawSc) : rawSc;
+    const typ = agiSchemaType(sc) || "string";
+    const ex = agiExample(sc, doc, true, 0);
+    const ph = (ex !== "" && ex !== null && ex !== undefined && typeof ex !== "object")
+      ? String(ex)
+      : String(p.example || sc.example || (p.description || "").slice(0, 60) || "");
+    return `<div class="agiField">
+      <label><b>${esc(p.name)}</b>${p.required ? "<em>*</em>" : ""}<span>${esc(typ)} · ${esc(p.in || "query")}</span></label>
+      <input type="text" data-agi-param="${esc(p.name)}" data-agi-in="${esc(p.in || "query")}" placeholder="${esc(ph)}" autocomplete="off">
+      ${p.description ? `<div class="agiFieldHint">${esc(p.description)}</div>` : ""}
+    </div>`;
+  }).join("");
+
+  let bodyHtml = "";
+  if(op.method === "POST" || op.bodySchema){
+    const reqTemplate = op.bodySchema ? agiExample(op.bodySchema, doc, false, 0) : {};
+    AGI.bodyFullTemplate = op.bodySchema ? agiExample(op.bodySchema, doc, true, 0) : {};
+    bodyHtml = `<div class="agiField wide">
+      <label><b>请求体 JSON</b>${op.method === "POST" ? "" : "<span>可选</span>"}${op.bodySchema ? `<span>application/json</span><button type="button" class="agiMiniBtn" id="agiFillBody">填入全部字段示例</button>` : ""}</label>
+      <textarea id="agiBodyInput" spellcheck="false" placeholder='{"key":"value"}'>${esc(JSON.stringify(reqTemplate, null, 2))}</textarea>
+      ${op.bodySchema ? `<div class="agiFieldHint">已按 OpenAPI 文档预填必填字段示例（优先取接口示例值），可按文档说明增删字段。</div>` : ""}
+    </div>`;
+  }
+  $("#agiParams").innerHTML = (paramHtml + bodyHtml) ||
+    `<div class="agiEmptyState" style="grid-column:1/-1">该能力无需填写请求参数，直接点击「调用接口」即可</div>`;
+  $("#agiParamTip").textContent = `${params.length} 个参数${op.bodySchema ? " + JSON 请求体" : ""}`;
+  const callBtn = $("#agiCallBtn"); if(callBtn) callBtn.disabled = false;
+  const title = (op.op && (op.op.summary || op.op.operationId)) || it.name;
+  $("#agiDetailName").textContent = title || it.name;
+}
+async function agiSelect(idx){
+  const it = AGI.items[idx]; if(!it) return;
+  AGI.selected = it; AGI.doc = null; AGI.op = null; AGI.result = null; AGI.callSeq += 1;
+  agiRenderList();
+  $("#agiEmpty").hidden = true;
+  $("#agiDetailBody").hidden = false;
+  $("#agiDetailName").textContent = it.name || "能力详情";
+  $("#agiDetailCode").textContent = it.code || "";
+  $("#agiMeta").innerHTML = `<div class="agiDocDesc">正在读取 OpenAPI 文档…</div>`;
+  $("#agiParams").innerHTML = `<div class="agiLoading" style="grid-column:1/-1">正在加载能力文档，请稍候…</div>`;
+  $("#agiParamTip").textContent = "";
+  const hint = $("#agiCallHint"); if(hint){ hint.className = "agiCallHint"; hint.textContent = ""; }
+  const callBtn = $("#agiCallBtn"); if(callBtn) callBtn.disabled = true;
+  $("#agiResultBox").hidden = true;
+  if(!it.code){
+    $("#agiMeta").innerHTML = `<div class="agiDocDesc" style="color:var(--danger)">该能力缺少 ability_code，无法读取文档</div>`;
+    $("#agiParams").innerHTML = "";
+    return;
+  }
+  try{
+    const j = await api("/api/agi/ability?ability_code=" + encodeURIComponent(it.code), { timeout: 90000 });
+    if(!AGI.selected || AGI.selected.code !== it.code) return;
+    AGI.doc = agiExtractSpec(j.data);
+    AGI.op = agiParseOp(AGI.doc);
+    if(!AGI.op) throw new Error("OpenAPI 文档中未找到可用接口定义");
+    agiRenderOp();
+  }catch(e){
+    if(!AGI.selected || AGI.selected.code !== it.code) return;
+    $("#agiMeta").innerHTML = `<div class="agiDocDesc" style="color:var(--danger)">文档加载失败：${esc(e.message || e)}</div>`;
+    $("#agiParams").innerHTML = `<div class="agiEmptyState" style="grid-column:1/-1">无法读取该能力的 OpenAPI 文档，请稍后重试</div>`;
+  }
+}
+function agiCellText(v){
+  if(v === null || v === undefined) return "";
+  if(typeof v === "object"){ try{ return JSON.stringify(v); }catch(_){ return String(v); } }
+  return String(v);
+}
+function agiFindRows(value){
+  if(Array.isArray(value)){
+    const objs = value.filter(v => v && typeof v === "object" && !Array.isArray(v));
+    return objs.length && objs.length === value.length ? objs : null;
+  }
+  if(!value || typeof value !== "object") return null;
+  const queue = [value];
+  let guard = 0;
+  while(queue.length && guard++ < 80){
+    const cur = queue.shift();
+    for(const v of Object.values(cur)){
+      if(Array.isArray(v)){
+        const objs = v.filter(x => x && typeof x === "object" && !Array.isArray(x));
+        if(objs.length && objs.length === v.length) return objs;
+      }else if(v && typeof v === "object"){
+        queue.push(v);
+      }
+    }
+  }
+  return null;
+}
+function agiShowResult(){
+  const box = $("#agiResultBox"), body = $("#agiResultBody"), title = $("#agiResultTitle");
+  if(!box || !body) return;
+  box.hidden = false;
+  const rows = agiFindRows(AGI.result);
+  const hasTable = !!(rows && rows.length);
+  if(!hasTable && AGI.resultTab === "table") AGI.resultTab = "json";
+  box.querySelectorAll("[data-agitab]").forEach(b => {
+    b.classList.toggle("on", b.dataset.agitab === AGI.resultTab);
+    if(b.dataset.agitab === "table") b.style.display = hasTable ? "" : "none";
+  });
+  if(AGI.resultTab === "table" && hasTable){
+    const maxRows = 300, maxCols = 24;
+    const cols = [], seen = new Set();
+    for(const row of rows.slice(0, 40)){
+      for(const k of Object.keys(row)){
+        if(!seen.has(k)){ seen.add(k); cols.push(k); }
+      }
+    }
+    const useCols = cols.slice(0, maxCols), useRows = rows.slice(0, maxRows);
+    const head = useCols.map(c => `<th>${esc(c)}</th>`).join("");
+    const trs = useRows.map((row, i) => `<tr><td class="mono">${i + 1}</td>${useCols.map(c => {
+      const txt = agiCellText(row[c]);
+      return `<td title="${esc(txt.slice(0, 300))}">${esc(txt.length > 120 ? txt.slice(0, 120) + "…" : txt)}</td>`;
+    }).join("")}</tr>`).join("");
+    const note = [];
+    if(rows.length > maxRows) note.push(`仅展示前 ${maxRows} 行（共 ${rows.length} 行），完整数据请切到 JSON 或使用分页参数`);
+    if(cols.length > maxCols) note.push(`仅展示前 ${maxCols} 列（共 ${cols.length} 列）`);
+    body.innerHTML = `<div class="tbWrap"><table><thead><tr><th>#</th>${head}</tr></thead><tbody>${trs}</tbody></table></div>` +
+      (note.length ? `<div class="agiResultNote">${esc(note.join("；"))}</div>` : "");
+    if(title) title.textContent = `返回结果 · ${rows.length} 行 · ${cols.length} 列`;
+  }else{
+    let text;
+    if(typeof AGI.result === "string") text = AGI.result;
+    else { try{ text = JSON.stringify(AGI.result, null, 2); }catch(_){ text = String(AGI.result); } }
+    body.innerHTML = `<pre class="agiPre">${esc(text || "（空响应）")}</pre>`;
+    if(title) title.textContent = "返回结果 · JSON";
+  }
+}
+async function agiCall(){
+  const it = AGI.selected, op = AGI.op;
+  if(!it || !op) return;
+  const query = {};
+  document.querySelectorAll("#agiParams [data-agi-param]").forEach(inp => {
+    const v = String(inp.value || "").trim();
+    if(v !== "") query[inp.dataset.agiParam] = v;
+  });
+  let body;
+  const ta = $("#agiBodyInput");
+  if(ta){
+    const raw = ta.value.trim();
+    if(raw){
+      try{ body = JSON.parse(raw); }
+      catch(e){
+        const hint = $("#agiCallHint"); hint.className = "agiCallHint err"; hint.textContent = "请求体不是合法 JSON：" + (e.message || "");
+        return;
+      }
+    }
+  }
+  const btn = $("#agiCallBtn"), hint = $("#agiCallHint");
+  if(btn) btn.disabled = true;
+  hint.className = "agiCallHint"; hint.textContent = "正在调用 " + (it.code || it.name) + " …";
+  const t0 = performance.now();
+  const seq = ++AGI.callSeq;
+  try{
+    const payload = { ability_code: it.code, method: op.method, query };
+    if(body !== undefined) payload.body = body;
+    const j = await api("/api/agi/call", { method: "POST", body: JSON.stringify(payload), timeout: 90000 });
+    if(seq !== AGI.callSeq) return;
+    const ms = Math.round(performance.now() - t0);
+    AGI.result = agiParseText(j.data);
+    const rows = agiFindRows(AGI.result);
+    AGI.resultTab = rows && rows.length ? "table" : "json";
+    hint.className = "agiCallHint ok";
+    hint.textContent = `调用成功 · 耗时 ${ms} ms` + (rows && rows.length ? ` · ${rows.length} 行` : "");
+    agiShowResult();
+  }catch(e){
+    if(seq !== AGI.callSeq) return;
+    hint.className = "agiCallHint err"; hint.textContent = "调用失败：" + (e.message || e);
+    AGI.result = null; $("#agiResultBox").hidden = true;
+  }finally{
+    if(seq === AGI.callSeq && btn) btn.disabled = false;
+  }
+}
+async function agiCopyResult(){
+  if(AGI.result === null || AGI.result === undefined) return;
+  const text = typeof AGI.result === "string" ? AGI.result : JSON.stringify(AGI.result, null, 2);
+  const btn = $("#agiCopyBtn"); if(!btn) return;
+  const old = btn.textContent;
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(text);
+    else {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    }
+    btn.textContent = "已复制";
+  }catch(_){ btn.textContent = "复制失败"; }
+  setTimeout(()=>{ btn.textContent = old; }, 1500);
+}
+function agiBindEvents(){
+  if(AGI.bound) return; AGI.bound = true;
+  const doSearch = ()=>agiSearch(1);
+  $("#agiSearchBtn").addEventListener("click", doSearch);
+  $("#agiKeyword").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); doSearch(); } });
+  $("#agiApp").addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); doSearch(); } });
+  $("#agiPrev").addEventListener("click", ()=>{ if(AGI.page > 1) agiSearch(AGI.page - 1); });
+  $("#agiNext").addEventListener("click", ()=>{ if(!$("#agiNext").disabled) agiSearch(AGI.page + 1); });
+  $("#agiList").addEventListener("click", e => {
+    const b = e.target.closest("[data-agi-idx]"); if(!b) return;
+    agiSelect(parseInt(b.dataset.agiIdx, 10));
+  });
+  $("#agiParams").addEventListener("click", e => {
+    if(!e.target.closest("#agiFillBody")) return;
+    const area = $("#agiBodyInput");
+    if(area && AGI.bodyFullTemplate !== undefined) area.value = JSON.stringify(AGI.bodyFullTemplate, null, 2);
+  });
+  $("#agiCallBtn").addEventListener("click", agiCall);
+  $("#agiResultBox").addEventListener("click", e => {
+    const tab = e.target.closest("[data-agitab]");
+    if(tab){ AGI.resultTab = tab.dataset.agitab; agiShowResult(); return; }
+    if(e.target.closest("#agiCopyBtn")) agiCopyResult();
+  });
+}
+async function agiLoadStatus(){
+  agiSetConn("正在检测连接…");
+  try{
+    const j = await api("/api/agi/status");
+    AGI.configured = !!j.configured;
+    if(AGI.configured){
+      agiSetConn("已配置令牌", "ok");
+      agiSearch(1);
+    }else{
+      agiSetConn("未配置令牌", "warn");
+      agiNotify(`<b>尚未配置乐檬 AGI 个人访问令牌。</b>请先在 EdgeOne Pages 项目「设置 → 环境变量」添加 <code>LEMON_AGI_TOKEN</code>（本地预览写入项目根目录 <code>.env.local</code>）后重新部署。令牌在「乐檬零售后台 → 档案 → 用户中心 → 用户 → 用户令牌管理」生成，以 <code>pt_</code> 开头。`, "warn");
+      AGI.items = []; AGI.total = null;
+      AGI.listEmptyText = "尚未配置 LEMON_AGI_TOKEN，配置后重新进入本页即可搜索能力";
+      agiRenderList();
+    }
+  }catch(e){
+    agiSetConn("连接异常", "err");
+    agiNotify(`<b>无法检测乐檬 AGI 连接：</b>${esc(e.message || e)}`, "err");
+  }
+}
+function agiEnsure(){
+  if(AGI.inited) return;
+  AGI.inited = true;
+  agiBindEvents();
+  agiLoadStatus();
+}
 
 </script>
 </body>

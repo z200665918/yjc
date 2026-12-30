@@ -8,6 +8,7 @@ import { seedData } from "./_seed.generated.js";
 import { authConfig } from "./_auth.generated.js";
 import { MODULES, WAREHOUSES } from "./_modules.generated.js";
 import { createWarehouseData } from "./_warehouse.js";
+import { agiConfigured, agiSearch, agiDocument, agiInvoke } from "./_lemon-agi.js";
 
 /* ---------- 共享工具（CORS、gzip 压缩、鉴权） ---------- */
 const CORS = {
@@ -1595,6 +1596,40 @@ export default async function onRequest(context) {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { data, meta } = await warehouseDataset(wh, "product-lifecycle", null);
       return json({ ok: true, data, ...meta }, 200, request);
+    }
+    /* 乐檬 AGI（Ability 查询）：令牌仅保存在服务端环境变量 LEMON_AGI_TOKEN，经 MCP 转发 */
+    if (pathname === "/api/agi/status" && method === "GET") {
+      if (!requireUser(request)) return json({ ok: false, error: "请先登录" }, 401, request);
+      return json({ ok: true, configured: agiConfigured() }, 200, request);
+    }
+    if (pathname === "/api/agi/abilities" && method === "GET") {
+      if (!requireUser(request)) return json({ ok: false, error: "请先登录" }, 401, request);
+      const data = await agiSearch({
+        keyword: url.searchParams.get("keyword") || "",
+        app_code: url.searchParams.get("app_code") || "",
+        method: url.searchParams.get("method") || "",
+        tag_path: url.searchParams.get("tag_path") || "",
+        page: url.searchParams.get("page") || 1,
+        size: url.searchParams.get("size") || 10
+      });
+      return json({ ok: true, data }, 200, request);
+    }
+    if (pathname === "/api/agi/ability" && method === "GET") {
+      if (!requireUser(request)) return json({ ok: false, error: "请先登录" }, 401, request);
+      const data = await agiDocument(url.searchParams.get("ability_code") || "", url.searchParams.get("version") || "");
+      return json({ ok: true, data }, 200, request);
+    }
+    if (pathname === "/api/agi/call" && method === "POST") {
+      if (!requireUser(request)) return json({ ok: false, error: "请先登录" }, 401, request);
+      let body;
+      try { body = await request.json(); } catch (_) { body = {}; }
+      const data = await agiInvoke({
+        ability_code: body.ability_code,
+        method: body.method,
+        query: body.query,
+        body: body.body
+      });
+      return json({ ok: true, data }, 200, request);
     }
     if (pathname === "/api/export-supplier-stock") return await handleSupplierExport(url, request);
 

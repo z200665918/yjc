@@ -6,10 +6,24 @@ import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { createWarehouseData } from "../cloud-functions/api/_warehouse.js";
+import { agiConfigured, agiSearch, agiDocument, agiInvoke } from "../cloud-functions/api/_lemon-agi.js";
 
 const ROOT = process.cwd();
 const PORT = Number(process.env.PORT || 3100);
 const STORE_ROOT = path.join(ROOT, "data", "store");
+
+/* 本地预览读取项目根目录 .env.local（如 LEMON_AGI_TOKEN=pt_xxx），仅用于本机联调，不进入构建产物 */
+(function loadEnvLocal() {
+  const file = path.join(ROOT, ".env.local");
+  if (!fs.existsSync(file)) return;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!m) continue;
+    let v = m[2];
+    if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    if (process.env[m[1]] === undefined) process.env[m[1]] = v;
+  }
+})();
 
 function readLocal(p) {
   const rel = String(p || "").replace(/^data\/store\//, "");
@@ -97,6 +111,35 @@ const server = http.createServer(async (req, res) => {
       const wh = url.searchParams.get("warehouse") || "tongren";
       if (kind === "health") return json(res, { ok: true });
       if (kind === "session") return json(res, { ok: true, user: { username: "yjccg", role: "admin" } });
+      if (kind === "agi/status") return json(res, { ok: true, configured: agiConfigured() });
+      if (kind === "agi/abilities") {
+        const data = await agiSearch({
+          keyword: url.searchParams.get("keyword") || "",
+          app_code: url.searchParams.get("app_code") || "",
+          method: url.searchParams.get("method") || "",
+          tag_path: url.searchParams.get("tag_path") || "",
+          page: url.searchParams.get("page") || 1,
+          size: url.searchParams.get("size") || 10
+        });
+        return json(res, { ok: true, data });
+      }
+      if (kind === "agi/ability") {
+        const data = await agiDocument(url.searchParams.get("ability_code") || "", url.searchParams.get("version") || "");
+        return json(res, { ok: true, data });
+      }
+      if (kind === "agi/call" && req.method === "POST") {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        let body = {};
+        try { body = JSON.parse(raw || "{}"); } catch (_) { body = {}; }
+        const data = await agiInvoke({
+          ability_code: body.ability_code,
+          method: body.method,
+          query: body.query,
+          body: body.body
+        });
+        return json(res, { ok: true, data });
+      }
       if (kind === "delivery-margin") return json(res, { ok: true, data: readJson("data/delivery-margin.json") });
       if (kind === "hub-summary") {
         const [inv, sup] = await Promise.all([dataset(wh, "inventory-analysis"), dataset(wh, "supplier-stock")]);
@@ -129,7 +172,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": MIME[ext] || "application/octet-stream", "cache-control": "no-store" });
     res.end(fs.readFileSync(file));
   } catch (e) {
-    res.writeHead(500, { "content-type": "application/json; charset=utf-8" });
+    res.writeHead((e && e.status) || 500, { "content-type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
   }
 });

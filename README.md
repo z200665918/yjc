@@ -87,6 +87,8 @@ git push -u origin main
 | `GITHUB_REPO` | 可选 | 迁移源仓库，默认 `z200665918/YJC` |
 | `GITHUB_BRANCH` | 可选 | 迁移源分支，默认 `main` |
 | `AUTH_SECRET` | 可选 | 会话令牌签名密钥；不填时由账号哈希派生，多实例冷启动一致。建议设为一个固定随机串 |
+| `LEMON_AGI_TOKEN` | 可选 | 乐檬 AGI 个人访问令牌（`pt_` 开头，乐檬零售后台 → 档案 → 用户中心 → 用户 → 用户令牌管理）。配置后看板「乐檬数据」页签可搜索 Ability、读取 OpenAPI 文档并在线调用；本地预览写入项目根目录 `.env.local`（已 gitignore），线上配在本表环境变量，切勿写入仓库或前端代码 |
+| `LEMON_AGI_MCP_URL` | 可选 | 乐檬 AGI MCP 地址，默认 `https://cloud.nhsoft.cn/agi/mcp` |
 
 保存后触发一次重新部署（或等待 Git 推送自动部署）。
 
@@ -147,6 +149,10 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 | `GET /api/export-supplier-stock` | 按筛选供应商导出 ZIP（管理员） |
 | `GET /api/export-warning/expiry` | 临期商品预警 Excel（管理员） |
 | `GET /api/export-warning/slow` | 滞销商品预警 Excel（管理员） |
+| `GET /api/agi/status` | 乐檬 AGI 是否已配置令牌（登录后） |
+| `GET /api/agi/abilities` | 搜索乐檬 AGI Ability（`keyword`、`app_code`、`method`、`tag_path`、`page`、`size`，登录后） |
+| `GET /api/agi/ability` | 读取指定 Ability 的 OpenAPI 文档（`ability_code`、`version`，登录后） |
+| `POST /api/agi/call` | 调用 Ability（`{ability_code, method, query, body}`，仅 GET/POST；登录后） |
 
 > 参数错误返回 `400`，资源不存在返回 `404`，权限不足返回 `403`，云端异常返回 `500`。
 
@@ -163,6 +169,7 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 
 - `index.html` — 前端单页应用
 - `cloud-functions/api/[[default]].js` — EdgeOne Pages 在线唯一后端
+- `cloud-functions/api/_lemon-agi.js` — 乐檬 AGI MCP 客户端（搜索 Ability / 读取 OpenAPI 文档 / 调用接口，令牌仅从环境变量读取）
 - `cloud-functions/api/_modules.generated.js` — 13 个独立上传模块与仓库目录
 - `cloud-functions/api/_auth.generated.js` — 登录校验配置
 - `edgeone.json` — EdgeOne Pages 构建与云函数配置
