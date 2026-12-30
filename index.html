@@ -2176,9 +2176,10 @@ tbody tr.today td:first-child{background:#F6E8C8!important;font-weight:600}
 .ybTitle{font-size:13px;font-weight:700;color:var(--txt);letter-spacing:.04em}
 .ybTrack{width:100%;height:6px;border-radius:99px;background:rgba(163,116,20,.14);overflow:hidden}
 .ybTrack i{display:block;height:100%;width:0;border-radius:99px;
-  background:linear-gradient(90deg,var(--brand2),var(--brand));transition:width .4s ease-out}
+  background:linear-gradient(90deg,var(--brand2),var(--brand))}   /* 不做 width 过渡：保证条宽与百分比数字严格同步 */
 .ybEta{font-size:12px;line-height:1.55;color:var(--txt2);text-align:center;font-variant-numeric:tabular-nums}
 .ybEta b{color:var(--brand);font-weight:700}
+.ybNote{font-size:11px;line-height:1.5;color:var(--txt3);text-align:center}
 @media(max-width:820px){
   #ybLoad{padding:calc(12px + env(safe-area-inset-top,0px)) 12px calc(12px + env(safe-area-inset-bottom,0px))}
   .ybCard{width:min(300px,100%);gap:9px;padding:19px 18px 16px;border-radius:16px}
@@ -2921,6 +2922,7 @@ tbody tr.today td:first-child{background:#F6E8C8!important;font-weight:600}
     <div class="ybTitle">云聚仓数据加载中</div>
     <div class="ybTrack"><i id="ybFill"></i></div>
     <div class="ybEta" id="ybEta">正在统计各板块进度…</div>
+    <div class="ybNote" id="ybNote">正在为你加载数据，请不要着急哦</div>
   </div>
 </div>
 
@@ -4210,74 +4212,46 @@ function invRender(){
   applySavedSorts();
 }
 
-/* ================= 加载进度（居中加载层 + 单调不增倒计时） =================
-   进度：各数据源按权重累计，progress = 已完成权重 / 本次会话总权重（粒度是「板块」，不做细碎抖动）。
-   剩余秒数：rate = 已完成权重 ÷ 已耗时（全程平均速率，天然平滑）→ raw = (总权重 − 已完成) ÷ rate，
-   再与「上一次估算」取更小值（只降不升，绝不反弹），按整秒刷新，数字稳定。
-   懒加载板块开始/结束时总权重会跃迁，重新估算但显示值仍取更小者，因此不会回升。 */
+/* ================= 加载进度（居中加载层 + 单调不减的百分比） =================
+   进度：各数据源按真实权重累计，pct = 已完成权重 ÷ 本次会话总权重（粒度是「板块」，不做细碎抖动）。
+   百分比只增不减：懒加载板块加入时总权重会变大，仍与已显示值取较大者，绝不回退；
+   未全部完成前最多显示 99%，全部完成后到 100% 再淡出。 */
 const LOAD_W = { core:5, store:2, hubsum:1, shortage:3, margin:2, inventory:6, supplier:3, lifecycle:2 };
 const LOAD_STATE = { tasks:new Set(), done:0, total:0, doneN:0, totalN:0, start:0,
-  etaMs:0, etaAt:0, shownSec:null, shownTxt:"", shown:false, timer:null, hideTimer:null, watchdog:null };
+  shownPct:-1, shownTxt:"", shown:false, timer:null, hideTimer:null, watchdog:null };
 function loadFrac(){
   const st = LOAD_STATE;
   return st.total ? Math.min(st.done / st.total, 1) : 0;
 }
-/* 剩余秒数：只降不升。返回 null 表示还没有可参照的速率（数据太少 / 刚起步）
-   1) 上一次估算按真实时间自然衰减（剩余时间本来就在减少，故可逐秒稳定倒数）；
-   2) 有足够采样后，用「已完成权重 ÷ 已耗时」重新估算并把结果与衰减值取更小者；
-   3) 只在板块完成时才会变盘，权重跃迁时也不会回升。 */
-/* 单个板块（如库存结构 5MB）单独加载时没有已完成样本可参照速率，
-   用本次页面里几次真实加载学到的「每单位权重耗时」做先验，仍按真实耗时推算 */
-let LOAD_PRIOR = 0;
-function loadSeconds(){
+/* 当前应显示的百分比：只增不减；未全部完成封顶 99%，全部完成才到 100% */
+function loadPct(){
   const st = LOAD_STATE;
-  if(!st.start) return null;
-  const now = Date.now();
-  let left = st.etaAt > 0 ? st.etaMs - (now - st.etaAt) : null;
-  if(st.total > st.done){
-    let raw = null;
-    if(st.doneN >= 2 && (now - st.start) >= 900){
-      const rate = st.done / (now - st.start);        // 权重 / 毫秒（全程平均，天然平滑）
-      raw = (st.total - st.done) / rate * 1.4;        // 留 40% 保守余量，避免过早上「1 秒」
-    }else if(LOAD_PRIOR > 0){
-      raw = (st.total - st.done) * LOAD_PRIOR * 1.2;  // 还没有完成样本时用历史先验
-    }
-    if(raw !== null) left = left === null ? raw : Math.min(left, raw);
-  }
-  if(left === null) return null;
-  st.etaMs = left; st.etaAt = now;                    // 允许为负：表示估算已到期，继续保持 1 秒
-  return Math.max(1, Math.floor(Math.max(0, left) / 1000));
+  let pct = st.total ? Math.round(loadFrac() * 100) : 0;
+  pct = st.tasks.size === 0 ? 100 : Math.min(pct, 99);
+  pct = Math.max(4, pct);                              // 起步就给一点可见宽度
+  if(st.shownPct >= 0) pct = Math.max(pct, st.shownPct);
+  return Math.min(pct, 100);
 }
+/* 进度条宽度与百分比数字取自同一次计算，保证严格一致；只在整数百分比或文案变化时改 DOM */
 function loadPaint(){
   const st = LOAD_STATE;
   if(!st.shown) return;
   const fill = document.getElementById("ybFill");
   const eta = document.getElementById("ybEta");
+  const note = document.getElementById("ybNote");
   const allDone = st.tasks.size === 0;
-  if(fill){
-    const pct = allDone ? 100 : Math.max(4, Math.min(95, Math.round(loadFrac() * 100)));
-    fill.style.width = pct + "%";
+  const pct = loadPct();
+  if(pct !== st.shownPct){
+    st.shownPct = pct;
+    if(fill) fill.style.width = pct + "%";
   }
-  if(!eta) return;
-  let plain, html;
-  if(allDone){
-    plain = html = "数据已就绪，正在呈现看板…";
-  }else{
-    const head = `已完成 ${st.doneN}/${st.totalN} 项`;
-    let sec = loadSeconds();
-    /* 兜底：无论估算怎么变，已显示过的秒数只降不升 */
-    if(sec !== null && typeof st.shownSec === "number" && st.shownSec > 0) sec = Math.min(sec, st.shownSec);
-    if(sec === null){
-      plain = html = `${head} · 正在估算剩余时间…`;
-    }else{
-      st.shownSec = sec;
-      plain = `${head} · 距离加载完毕还剩 ${sec} 秒！请不要着急哦！`;
-      html = `${head} · 距离加载完毕还剩 <b>${sec}</b> 秒！请不要着急哦！`;
-    }
+  const txt = `已完成 ${st.doneN}/${st.totalN} 项 · ${pct}%`;
+  if(txt !== st.shownTxt){
+    st.shownTxt = txt;
+    if(eta) eta.textContent = txt;
   }
-  if(plain === st.shownTxt) return;
-  st.shownTxt = plain;
-  eta.innerHTML = html;
+  const noteTxt = allDone ? "数据已就绪，正在呈现看板…" : "正在为你加载数据，请不要着急哦";
+  if(note && note.textContent !== noteTxt) note.textContent = noteTxt;
 }
 /* 预先登记本次要加载的板块：让总权重一开始就固定，避免取到一半时权重跃迁导致进度/秒数乱跳 */
 function loadPlan(keys){
@@ -4296,9 +4270,11 @@ function loadPlan(keys){
 function loadTaskStart(key){
   const st = LOAD_STATE;
   if(st.hideTimer){ clearTimeout(st.hideTimer); st.hideTimer = null; }
-  if(!st.start){
+  /* 上一轮已全部结束（含「淡出前 700ms」窗口内又点了别的板块）：按新一轮进度重新开始，
+     否则百分比会停在上一轮的 100% 不动 */
+  if(!st.start || st.tasks.size === 0){
     st.start = Date.now(); st.done = 0; st.total = 0; st.doneN = 0; st.totalN = 0;
-    st.etaMs = 0; st.etaAt = 0; st.shownSec = null; st.shownTxt = ""; st.tasks.clear();
+    st.shownPct = -1; st.shownTxt = ""; st.tasks.clear();
     /* 兜底：极端情况下某块数据既不成功也不失败，避免加载层长期挂在屏幕中央 */
     if(st.watchdog) clearTimeout(st.watchdog);
     st.watchdog = setTimeout(()=>{ if(LOAD_STATE.shown) loadHide(); }, 60000);
@@ -4327,11 +4303,6 @@ function loadTaskEnd(key){
 }
 function loadHide(){
   const st = LOAD_STATE, n = document.getElementById("ybLoad");
-  /* 正常跑完的会话用于校准「每单位权重耗时」先验；异常超时（watchdog）不参与校准 */
-  if(st.tasks.size === 0 && st.total > 0 && st.start){
-    const per = (Date.now() - st.start) / st.total;
-    if(per > 5 && per < 30000) LOAD_PRIOR = LOAD_PRIOR ? LOAD_PRIOR * 0.55 + per * 0.45 : per;
-  }
   if(n){
     n.classList.remove("on");
     /* 后台标签页里 CSS transition 可能被节流不推进，这里用 display 兜底确保一定收起（不挡内容/不挡点击） */
@@ -4341,7 +4312,7 @@ function loadHide(){
   if(st.hideTimer){ clearTimeout(st.hideTimer); st.hideTimer = null; }
   if(st.watchdog){ clearTimeout(st.watchdog); st.watchdog = null; }
   st.shown = false; st.start = 0; st.done = 0; st.total = 0; st.doneN = 0; st.totalN = 0;
-  st.etaMs = 0; st.etaAt = 0; st.shownSec = null; st.shownTxt = ""; st.tasks.clear();
+  st.shownPct = -1; st.shownTxt = ""; st.tasks.clear();
 }
 /* 包一层：不论成功失败都记一次完成，避免进度条卡住 */
 function trackLoad(key, fn){
