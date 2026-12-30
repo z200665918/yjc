@@ -105,7 +105,7 @@ function normalizeCategory(v) {
   if (s.startsWith("食品") || s === "定量食品") return "休食";
   return "未分类";
 }
-/* 未分类商品辅助判定：按核验表《1、自动订货表-底表》Y列“是否新品”细分
+/* 未分类商品辅助判定：按核验表《1、自动订货表-底表》Z列“是否新品”细分
    未分类 + 老品 → 未动销品；未分类 + 新品 → 新品；无匹配仍为未分类 */
 function refineCategory(category, yStatus) {
   const c = text(category);
@@ -115,20 +115,27 @@ function refineCategory(category, yStatus) {
   if (y === "新品") return "新品";
   return "未分类";
 }
-/* ABC 判定：底表 W列 A/B/C 正常统计；W列非ABC时按 Y列 老品→滞销品、新品→新品 */
-function classifyAbc(wVal, yStatus) {
-  const w = text(wVal).charAt(0).toUpperCase();
-  if (w === "A" || w === "B" || w === "C") return w;
-  const y = text(yStatus);
-  if (y === "老品") return "滞销品";
-  if (y === "新品") return "新品";
+/* ABC / 商品状态判定（按 1230 核验表《1、自动订货表-底表》实测口径）：
+   X列“贵铜配ABC”实际取值为两位组合码：AA/AB/AC/BA/BB/BC/CA/CB/CC/XX。
+   - 首字母 A/B/C → 归入对应 ABC 等级（AA→A、CB→C…）；
+   - 取值为 XX（无配送/库存 ABC 分级）时看 Z列“是否新品”：老品→滞销品、新品→新品；
+   - 其余（空、- 等异常值）→ 未标（不再笼统算作滞销品）。 */
+function classifyAbc(xVal, zStatus) {
+  const x = text(xVal).trim().toUpperCase();
+  const head = x.charAt(0);
+  if (head === "A" || head === "B" || head === "C") return head;
+  if (x === "XX" || x === "X") {
+    const z = text(zStatus);
+    if (z === "老品") return "滞销品";
+    if (z === "新品") return "新品";
+  }
   return "未标";
 }
 function buildYStatusMap(sh) {
   const map = { byCode: new Map(), byBar: new Map() };
   if (!sh) return map;
   const cCode = col(sh.header, "商品编码", 1), cBar = col(sh.header, "商品条码", 2);
-  const cY = col(sh.header, ["是否新品", "商品动销情况"], 24);
+  const cY = col(sh.header, ["是否新品", "商品动销情况"], 25);
   if (cY < 0) return map;
   for (const r of sh.data) {
     const y = text(r[cY]);
@@ -554,7 +561,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const yMap = buildYStatusMap(shAbc);
     const abcMap = new Map();
     if (shAbc) {
-      const cCode = col(shAbc.header, "商品编码", 1), cAbc = col(shAbc.header, "贵铜配ABC", 22);
+      const cCode = col(shAbc.header, "商品编码", 1), cAbc = col(shAbc.header, "贵铜配ABC", 23);
       const cBar = col(shAbc.header, "商品条码", 2);
       if (cCode >= 0 && cAbc >= 0) for (const r of shAbc.data) {
         const code = normCode(r[cCode]);
@@ -811,7 +818,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         invAmount: r2(totalInv), deliveryAmount: r2(totalDel),
         turnoverDays: totalDel > 0 ? r1(totalInv / totalDel) : null,
         healthyRate: pct(healthyCnt, all.length), avgAgeDays: ageCnt ? r1(ageSum / ageCnt) : 0 },
-      abc: { basis: base.abc?.basis || "底表 W列“贵铜配ABC”；非ABC按Y列老品→滞销品、新品→新品", rows: abc },
+      abc: { basis: base.abc?.basis || "底表 X列“贵铜配ABC”为 A/B/C 时照常；X列为 X 时按 Z列“是否新品”：老品→滞销品、新品→新品；其余标未标", rows: abc },
       aging: { basis: base.aging?.basis || "库龄＝分析日−最近收货日期", rows: agingRows },
       health: { basis: base.health?.basis || "", rows: health },
       categories, productStructure,
