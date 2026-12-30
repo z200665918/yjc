@@ -3326,14 +3326,17 @@ document.querySelectorAll(".whBtn").forEach(b=>b.addEventListener("click", ()=>{
 /* 在线版：同源 /api 为唯一数据服务；每次读取带时间戳并禁用缓存，避免部署后仍读旧快照 */
 const DATA_HEALTH = {};
 function bustCache(url){ return url + (url.includes("?") ? "&" : "?") + "_t=" + Date.now(); }
-async function fetchDataset(apiPath, fallbackFile){
+async function fetchDataset(apiPath, fallbackFile, onPhase){
   let lastMsg = "";
   const bases = apiBases();
+  const phase = p => { if(onPhase){ try{ onPhase(p); }catch(_){} } };
   for(let round=0; round<2; round++){
     for(const base of bases){
       try{
         const r = await fetch(bustCache(base + apiPath), { credentials:"same-origin", cache:"no-store" });
+        phase("resp");
         const j = await r.json().catch(()=>({}));
+        phase("parse");
         if(r.ok && j.ok && j.data){
           API_BASE = base;
           /* 接口把时间戳/数据日期放在顶层 meta（json({data, ...meta})）时，data 内可能没有 updatedAt。
@@ -3446,10 +3449,12 @@ async function loadShortage(){
   return await fetchDataset(`/api/shortage?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/shortage.json") || window.SHORTAGE_DATA || null;
 }
 async function loadInventory(){
-  return await fetchDataset(`/api/inventory-analysis?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/inventory-analysis.json") || window.INVENTORY_DATA || null;
+  return await fetchDataset(`/api/inventory-analysis?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/inventory-analysis.json",
+    p => loadPhase("inventory", p === "resp" ? 1 : 2)) || window.INVENTORY_DATA || null;
 }
 async function loadSupplierStock(){
-  return await fetchDataset(`/api/supplier-stock?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/supplier-stock-plan.json") || window.SUPPLIER_STOCK_DATA || null;
+  return await fetchDataset(`/api/supplier-stock?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/supplier-stock-plan.json",
+    p => loadPhase("supplier", p === "resp" ? 1 : 2)) || window.SUPPLIER_STOCK_DATA || null;
 }
 async function loadStoreAnalysis(){
   return await fetchDataset(`/api/store-analysis?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "/data/store-analysis.json");
@@ -3471,7 +3476,8 @@ async function loadHubSummary(){
 let PL_DATA = null;
 const PL_FILTER = { topCat: "", subCat: "", kw: "" };
 async function loadProductLifecycle(){
-  return await fetchDataset(`/api/product-lifecycle?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "") || null;
+  return await fetchDataset(`/api/product-lifecycle?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, "",
+    p => loadPhase("lifecycle", p === "resp" ? 1 : 2)) || null;
 }
 const PL_COLS = {
   new: [["topCat","商品大类","text"],["subCat","商品类别","text"],["code","商品代码","text"],
@@ -4214,14 +4220,61 @@ function invRender(){
 
 /* ================= 加载进度（居中加载层 + 单调不减的百分比） =================
    进度：各数据源按真实权重累计，pct = 已完成权重 ÷ 本次会话总权重（粒度是「板块」，不做细碎抖动）。
+   单板块（库存 / 备货 / 新品淘汰）按真实阶段上报推进：
+     0 发起请求 → 1 收到响应 → 2 数据解析 → 3 渲染
+   阶段内按「真实等待时间 ÷ 该阶段经验耗时」缓慢爬升，并封顶在本阶段的 90%（不虚报完成），
+   收到下一阶段的真实事件才解除封顶；某阶段很快就结束时直接跳到下一阶段。
    百分比只增不减：懒加载板块加入时总权重会变大，仍与已显示值取较大者，绝不回退；
    未全部完成前最多显示 99%，全部完成后到 100% 再淡出。 */
 const LOAD_W = { core:5, store:2, hubsum:1, shortage:3, margin:2, inventory:6, supplier:3, lifecycle:2 };
-const LOAD_STATE = { tasks:new Set(), done:0, total:0, doneN:0, totalN:0, start:0,
+/* 单板块四阶段的权重占比与经验耗时（只用于阶段内爬升；真实事件到达即跳到该阶段起点） */
+const LOAD_STAGE = [
+  { span:0.06, ms:400 },    // 发起请求
+  { span:0.34, ms:1600 },   // 收到响应（大文件主要等在这里）
+  { span:0.35, ms:900 },    // 数据解析
+  { span:0.25, ms:500 }     // 渲染
+];
+const LOAD_STAGE_BASE = LOAD_STAGE.reduce((acc, s, i)=>{ acc.push(i ? acc[i-1] + LOAD_STAGE[i-1].span : 0); return acc; }, []);
+const LOAD_STATE = { tasks:new Set(), part:{}, avg:{}, done:0, total:0, doneN:0, totalN:0, start:0,
   shownPct:-1, shownTxt:"", shown:false, timer:null, hideTimer:null, watchdog:null };
 function loadFrac(){
   const st = LOAD_STATE;
-  return st.total ? Math.min(st.done / st.total, 1) : 0;
+  if(!st.total) return 0;
+  let acc = st.done;
+  st.tasks.forEach(k=>{
+    const p = st.part[k];
+    if(p) acc += (p.frac || 0) * (LOAD_W[k] || 3);
+  });
+  return Math.min(acc / st.total, 1);
+}
+/* 标记为「分阶段」任务（ensureHeavy 调用）：之后才会按阶段爬升 */
+function loadStageMode(key){
+  const p = LOAD_STATE.part[key];
+  if(p) p.staged = true;
+}
+/* 上报真实阶段：只前进不后退；跳到该阶段起点（下一阶段封顶随之解除）。非分阶段任务忽略 */
+function loadPhase(key, stage){
+  const st = LOAD_STATE, p = st.part[key];
+  if(!p || !p.staged || !st.tasks.has(key)) return;
+  const s = Math.max(p.stage || 0, stage);
+  if(s === (p.stage || 0)) return;
+  p.stage = s;
+  p.stageT0 = Date.now();
+  p.frac = Math.max(p.frac || 0, LOAD_STAGE_BASE[s] || 0);
+  loadPaint();
+}
+/* 阶段内按真实等待时间平滑爬升，封顶在本阶段 90%，等真实事件到达才解除 */
+function loadCreep(){
+  const st = LOAD_STATE, now = Date.now();
+  st.tasks.forEach(k=>{
+    const p = st.part[k];
+    if(!p) return;
+    const conf = p.staged ? (LOAD_STAGE[p.stage || 0] || LOAD_STAGE[0]) : { span:0.9, ms: st.avg[k] || 3500 };
+    const base = p.staged ? (LOAD_STAGE_BASE[p.stage || 0] || 0) : 0;
+    const elapsed = Math.max(0, now - (p.stageT0 || p.t0 || now));
+    const add = conf.span * 0.9 * Math.min(1, elapsed / conf.ms);
+    p.frac = Math.max(p.frac || 0, base + Math.min(conf.span * 0.9, add));
+  });
 }
 /* 当前应显示的百分比：只增不减；未全部完成封顶 99%，全部完成才到 100% */
 function loadPct(){
@@ -4236,6 +4289,7 @@ function loadPct(){
 function loadPaint(){
   const st = LOAD_STATE;
   if(!st.shown) return;
+  loadCreep();
   const fill = document.getElementById("ybFill");
   const eta = document.getElementById("ybEta");
   const note = document.getElementById("ybNote");
@@ -4263,6 +4317,7 @@ function loadPlan(keys){
       st.tasks.add(k);
       st.total += (LOAD_W[k] || 3);
       st.totalN += 1;
+      st.part[k] = { frac:0, stage:0, stageT0:Date.now(), t0:Date.now(), staged:false };
     }
   });
   loadPaint();
@@ -4274,7 +4329,7 @@ function loadTaskStart(key){
      否则百分比会停在上一轮的 100% 不动 */
   if(!st.start || st.tasks.size === 0){
     st.start = Date.now(); st.done = 0; st.total = 0; st.doneN = 0; st.totalN = 0;
-    st.shownPct = -1; st.shownTxt = ""; st.tasks.clear();
+    st.shownPct = -1; st.shownTxt = ""; st.tasks.clear(); st.part = {};
     /* 兜底：极端情况下某块数据既不成功也不失败，避免加载层长期挂在屏幕中央 */
     if(st.watchdog) clearTimeout(st.watchdog);
     st.watchdog = setTimeout(()=>{ if(LOAD_STATE.shown) loadHide(); }, 60000);
@@ -4283,6 +4338,7 @@ function loadTaskStart(key){
   st.tasks.add(key);
   st.total += (LOAD_W[key] || 3);
   st.totalN += 1;
+  st.part[key] = { frac:0, stage:0, stageT0:Date.now(), t0:Date.now(), staged:false };
   if(!st.shown){
     st.shown = true;
     const n = document.getElementById("ybLoad");
@@ -4293,7 +4349,15 @@ function loadTaskStart(key){
 }
 function loadTaskEnd(key){
   const st = LOAD_STATE;
-  if(st.tasks.has(key)){ st.tasks.delete(key); st.done += (LOAD_W[key] || 3); st.doneN += 1; }
+  if(st.tasks.has(key)){
+    st.tasks.delete(key); st.done += (LOAD_W[key] || 3); st.doneN += 1;
+    const p = st.part[key];
+    if(p && p.t0){
+      const d = Date.now() - p.t0;
+      if(d > 300 && d < 120000) st.avg[key] = st.avg[key] ? st.avg[key] * 0.55 + d * 0.45 : d;
+    }
+    delete st.part[key];
+  }
   if(!st.shown) return;
   loadPaint();
   if(st.tasks.size === 0){
@@ -4312,7 +4376,7 @@ function loadHide(){
   if(st.hideTimer){ clearTimeout(st.hideTimer); st.hideTimer = null; }
   if(st.watchdog){ clearTimeout(st.watchdog); st.watchdog = null; }
   st.shown = false; st.start = 0; st.done = 0; st.total = 0; st.doneN = 0; st.totalN = 0;
-  st.shownPct = -1; st.shownTxt = ""; st.tasks.clear();
+  st.shownPct = -1; st.shownTxt = ""; st.tasks.clear(); st.part = {};
 }
 /* 包一层：不论成功失败都记一次完成，避免进度条卡住 */
 function trackLoad(key, fn){
@@ -4343,9 +4407,12 @@ function renderActivePanel(){
   else renderMargin();
   if(typeof hubRender === "function") hubRender();
 }
+/* 只有会上报阶段的板块才按四阶段推进；其余（首屏并发项）保持单段爬升 */
+const LOAD_STAGED_KEYS = { inventory:1, supplier:1, lifecycle:1 };
 function ensureHeavy(key, loader){
   if(!heavyPromises[key]){
     loadTaskStart(key);
+    if(LOAD_STAGED_KEYS[key]) loadStageMode(key);
     heavyPromises[key] = loader().then(d=>{
       if(d){
         if(key==="shortage") SHORTAGE = d;
@@ -4355,6 +4422,7 @@ function ensureHeavy(key, loader){
         if(key==="lifecycle") PL_DATA = d;
       }
       updateShortageTabLabel();
+      loadPhase(key, 3);          // 数据已就绪，进入渲染阶段
       renderActivePanel();
       return d;
     }).catch(()=>null).finally(()=>loadTaskEnd(key));
