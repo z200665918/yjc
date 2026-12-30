@@ -7607,10 +7607,10 @@ function agiBindEvents(){
     if(e.target.closest("#agiCopyBtn")) agiCopyResult();
   });
 }
-async function agiLoadStatus(){
+async function agiLoadStatus(retry){
   agiSetConn("正在检测连接…");
   try{
-    const j = await api("/api/agi/status");
+    const j = await api("/api/agi/status", { timeout: 30000 });
     AGI.configured = !!j.configured;
     if(AGI.configured){
       agiSetConn("已配置令牌", "ok");
@@ -7623,8 +7623,13 @@ async function agiLoadStatus(){
       agiRenderList();
     }
   }catch(e){
+    if(!retry){
+      /* 云端函数冷启动偶发 502/超时：稍等自动重试一次，避免首次进入误报「连接异常」 */
+      setTimeout(()=>agiLoadStatus(true), 1500);
+      return;
+    }
     agiSetConn("连接异常", "err");
-    agiNotify(`<b>无法检测乐檬 AGI 连接：</b>${esc(e.message || e)}`, "err");
+    agiNotify(`<b>无法检测乐檬 AGI 连接：</b>${esc(e.message || e)}（可点击「搜索能力」重试）`, "err");
   }
 }
 function agiEnsure(){
