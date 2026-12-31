@@ -1,0 +1,49 @@
+name: 通道A 自动更新（手动触发 / 可启用每日定时）
+
+# 说明：
+#   - 触发前需在仓库 Secrets 配置 DASHBOARD_BASE_URL（如 https://yjc.bot.cd）与 INGEST_TOKEN（与 EdgeOne 环境变量一致）。
+#   - 目前仅铜仁账套接入（LEMON_AGI_TOKEN 授权范围），chongqing 会返回 400 提示人工上传。
+#   - 已接入模块：store-business-daily、dept-summary、store-goods、abc-analysis；其余模块仍人工上传。
+#   - 确认连续验证通过后，取消下面 schedule 的注释即可启用每日定时（北京时间 08:30 / 13:30）。
+on:
+  workflow_dispatch:
+    inputs:
+      warehouse:
+        description: "仓库（tongren / chongqing）"
+        required: true
+        default: "tongren"
+      date:
+        description: "数据日期（留空=今天，格式 2026-12-31）"
+        required: false
+        default: ""
+      module:
+        description: "只跑单个模块（留空=全部已接入模块）"
+        required: false
+        default: ""
+  # schedule:
+  #   # 北京时间 08:30 / 13:30（UTC 00:30 / 05:30）
+  #   - cron: "30 0 * * *"
+  #   - cron: "30 5 * * *"
+
+# 同一仓库同一时间只允许一个入库任务，避免并发写 manifest
+concurrency:
+  group: ingest-${{ github.event.inputs.warehouse || 'tongren' }}
+  cancel-in-progress: false
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 调用入库接口（按模块串行，服务端逐个取数入库）
+        env:
+          BASE_URL: ${{ secrets.DASHBOARD_BASE_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          WAREHOUSE: ${{ github.event.inputs.warehouse || 'tongren' }}
+          DATE: ${{ github.event.inputs.date }}
+          MODULE: ${{ github.event.inputs.module }}
+        run: node scripts/ingest-run.js

@@ -2679,6 +2679,15 @@ thead th{position:sticky;top:0;z-index:4!important}
         <div class="dcFollowTop"><span>每日更新判定跟进</span><b id="dcFollowText">每日需更新 11 个文件，当日已更新 0 / 11</b></div>
         <div class="dcFollowBar"><i id="dcFollowBar"></i></div>
       </div>
+      <div class="dcStatusBar" id="dcIngestBox" style="display:none;flex-direction:column;align-items:stretch;gap:8px">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <b>乐檬 AGI 自动更新</b>
+          <span id="dcIngestSummary">正在读取接入状态…</span>
+          <button type="button" class="dcBtn" id="dcIngestBtn" style="margin-left:auto;padding:5px 11px">从乐檬AGI同步</button>
+        </div>
+        <div id="dcIngestChips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+        <div id="dcIngestTip" style="font-size:11px;color:var(--txt3);line-height:1.6"></div>
+      </div>
       <div class="dcSecHead">
         <div class="dcSecTitle">每日更新（11 项）<span class="dcDoneChip" id="dcDailyDone">当日 0/11</span></div>
         <button type="button" class="dcBtn ghostBtn" id="dcDownloadAllTpl" style="padding:5px 11px">下载全部模板</button>
@@ -6607,11 +6616,87 @@ function dcOpen(){
   const whNameEl = $("#dcWhName");
   if(whNameEl) whNameEl.textContent = warehouseName();
   dcLoadModules();
+  dcLoadIngest();
   ensureXlsx().catch(()=>{}); /* 空闲预加载解析组件，点上传时无需等待 */
 }
 function dcClose(){ $("#dataOverlay").style.display = "none"; }
 $("#dataCenterBtn")?.addEventListener("click", dcOpen);
 $("#dcClose")?.addEventListener("click", dcClose);
+/* ============ 乐檬 AGI 自动更新（通道 A，仅铜仁账套） ============ */
+let DC_INGEST = { modules: [], summary: null };
+function dcIngestReady(){
+  return (DC_INGEST.modules || []).filter(m => m.status === "ready");
+}
+async function dcLoadIngest(){
+  const box = $("#dcIngestBox"); if(!box) return;
+  try{
+    const j = await api("/api/ingest/modules", { timeout: 30000 });
+    DC_INGEST = j;
+    const mods = j.modules || [];
+    const ready = dcIngestReady();
+    const chips = $("#dcIngestChips");
+    if(chips) chips.innerHTML = mods.map(m=>{
+      const cls = m.status === "ready" ? "up" : (m.status === "deferred" ? "stale" : "none");
+      const label = m.status === "ready" ? "AGI 自动" : (m.status === "deferred" ? "暂缓" : "人工上传");
+      return `<span class="dcStatChip ${cls}" title="${esc(m.reason || "")}">${esc(m.name)} · ${label}</span>`;
+    }).join("");
+    const whOk = CURRENT_WAREHOUSE === "tongren";
+    const btn = $("#dcIngestBtn");
+    if(btn){
+      btn.disabled = !isAdmin() || !ready.length || !whOk;
+      btn.title = !isAdmin() ? "仅管理员账号 yjccg 可触发自动同步" : (!whOk ? "当前乐檬 AGI 令牌仅授权铜仁账套" : "");
+    }
+    const sum = $("#dcIngestSummary");
+    if(sum) sum.textContent = `已接入 ${ready.length} / ${mods.length} 个模块` + (whOk ? "" : " · 当前仓库需人工上传");
+    const tip = $("#dcIngestTip");
+    if(tip) tip.textContent = whOk
+      ? "自动同步由服务端直连乐檬 AGI 取数并写入当前版本（保留历史版本，可回退）；每个模块单独请求，ABC 分析全量约 13.6 万行、约 1 分钟。"
+      : "乐檬 AGI 令牌仅授权铜仁账套；重庆账套请继续人工上传源文件。";
+    box.style.display = "";
+  }catch(e){
+    box.style.display = "";
+    const sum = $("#dcIngestSummary"); if(sum) sum.textContent = `接入状态读取失败：${e.message}`;
+  }
+}
+async function dcRunIngest(){
+  if(!isAdmin()){ alert("自动同步仅管理员可用，请使用管理员账号 yjccg 登录"); return; }
+  if(CURRENT_WAREHOUSE !== "tongren"){ alert("乐檬 AGI 令牌仅授权铜仁账套，重庆账套请继续人工上传"); return; }
+  const ready = dcIngestReady();
+  if(!ready.length){ alert("暂无已接入乐檬 AGI 自动取数的模块"); return; }
+  /* 轻量模块先跑，ABC 分析（全量约 13.6 万行）放最后，避免单个重模块拖住整体进度 */
+  const order = ready.slice().sort((a,b)=> (a.key === "abc-analysis" ? 1 : 0) - (b.key === "abc-analysis" ? 1 : 0));
+  const okList = [], failList = [];
+  dcStartProgress("正在从乐檬 AGI 自动更新", "准备取数…");
+  try{
+    for(let i=0;i<order.length;i++){
+      const m = order[i];
+      setDcProgress(Math.round(i / order.length * 95), `正在同步：${m.name}（${i+1}/${order.length}）…`);
+      try{
+        const j = await api("/api/ingest/pull", { method:"POST", body: JSON.stringify({ warehouse: CURRENT_WAREHOUSE, module: m.key }), timeout: 180000 });
+        const r = (j.results || []).find(x => x.module === m.key) || {};
+        const st = r.status || "failed";
+        if(st === "failed") failList.push(`${m.name}：${r.error || "失败"}`);
+        else if(st === "skipped") okList.push(`${m.name}（内容未变，已跳过）`);
+        else if(st === "updated") okList.push(`${m.name}（${fmt0(r.rowCount || 0)} 行）`);
+        else failList.push(`${m.name}：${r.reason || st}`);
+      }catch(e){ failList.push(`${m.name}：${e.message}`); }
+    }
+    setDcProgress(97, "同步完成，正在刷新看板数据…");
+    DC_CACHE[CURRENT_WAREHOUSE] = null;
+    await dcLoadModules(true);
+    await dcLoadIngest();
+    await refreshDashboard(msg => setDcProgress(98, msg));
+  }catch(e){
+    failList.push("刷新看板：" + e.message);
+  }finally{
+    dcStopProgress();
+  }
+  const lines = [];
+  if(okList.length) lines.push("已同步：\n" + okList.map(x => "· " + x).join("\n"));
+  if(failList.length) lines.push("失败：\n" + failList.map(x => "· " + x).join("\n"));
+  alert(lines.join("\n\n") || "本次没有可同步的模块");
+}
+$("#dcIngestBtn")?.addEventListener("click", ()=>{ dcRunIngest(); });
 $("#dcMigrateBtn")?.addEventListener("click", ()=>{
   if(!isAdmin()) return;
   showConfirm("迁移旧数据到云端 Blob", "将读取原 GitHub 仓库中已上传的历史版本并导入当前云端强一致存储，原历史记录保留。是否继续？", async ()=>{
