@@ -3345,9 +3345,10 @@ function buildUpdateContent(){
 }
 function showUpdateOnce(){
   try{
-    const key = "dash_update_tip_" + (SHORTAGE?.currentDate||SHORTAGE?.date||DATA?.date||"day");
-    if(sessionStorage.getItem(key)) return;
     const info = buildUpdateContent();
+    /* 去重键同时带上更新时间：同一日期重新上传/修正时间戳后，本会话也能再看到正确的更新提示 */
+    const key = "dash_update_tip_" + (SHORTAGE?.currentDate||SHORTAGE?.date||DATA?.date||"day") + "_" + info.upd;
+    if(sessionStorage.getItem(key)) return;
     $("#updateDateTip").textContent = `数据日期：${info.date}` + (info.upd!=="—" ? `　·　更新于 ${info.upd}` : "");
     $("#updateContent").innerHTML = info.html;
     $("#updateOverlay").style.display = "flex";
