@@ -1427,32 +1427,37 @@ async function commitIngestSnapshot(wh, key, ts, snapshot, meta) {
   const state0 = (before.modules && before.modules[key]) || { current: null, history: [] };
   const prevCurrent = state0.current || null;
   const prevHistory = Array.isArray(state0.history) ? state0.history.slice() : [];
+  /* 版本 ts 采用与上传一致的 YYYYMMDD_HHmmss（_warehouse.js 按 ts 前 8 位判定当日版本）；同秒重复时追加序号 */
+  const used = new Set([prevCurrent && prevCurrent.ts].concat(prevHistory.map(h => h && h.ts)).filter(Boolean));
+  let finalTs = ts;
+  for (let n = 2; used.has(finalTs); n++) finalTs = `${ts}_${n}`;
+  snapshot.ts = finalTs;
   await commitManifest(wh, (mf) => {
     const state = mf.modules[key] || { current: null, history: [] };
     const history = Array.isArray(state.history) ? state.history : [];
     const snapshotMeta = {
-      ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy || "ingest",
+      ts: finalTs, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy || "ingest",
       commitSha: "", sheetNames: snapshot.sheetNames, rowCount: meta.rowCount, gzipParts: 0,
       dataDate: meta.dataDate, contentHash: meta.contentHash, source: "ingest"
     };
     mf.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
-    return { files: buildSnapshotFiles(wh, key, ts, snapshot), result: { ts } };
+    return { files: buildSnapshotFiles(wh, key, finalTs, snapshot), result: { ts: finalTs } };
   });
-  const verified = await verifyCurrent(wh, key, ts, 4000);
+  const verified = await verifyCurrent(wh, key, finalTs, 4000);
   if (!verified) {
-    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    await rollbackSnapshot(wh, key, finalTs, prevCurrent, prevHistory);
     throw new Error("写入后当前版本切换未生效，已回滚到上一版本");
   }
   /* 严格行数校验按「sheet 实际数组长度」（前置行 + 表头 + 数据）比对，snapshot.rowCount 亦为该值 */
   const sheetRows = Object.values(snapshot.sheets || {}).reduce((s, a) => s + (Array.isArray(a) ? a.length : 0), 0);
-  const readback = await verifySnapshotReadable(wh, key, ts, sheetRows, { strictRows: true });
+  const readback = await verifySnapshotReadable(wh, key, finalTs, sheetRows, { strictRows: true });
   if (!readback.ok) {
-    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    await rollbackSnapshot(wh, key, finalTs, prevCurrent, prevHistory);
     throw new Error(`快照回读校验失败（${readback.error}），已回滚到上一版本`);
   }
   invalidateManifest(wh);
   try { HUB_SUMMARY_CACHE.delete(wh); } catch (_) {}
-  return { ts, rowCount: meta.rowCount };
+  return { ts: finalTs, rowCount: meta.rowCount };
 }
 function ingestDeps() {
   return {
@@ -1460,6 +1465,7 @@ function ingestDeps() {
     commit: commitIngestSnapshot,
     appendRun: appendIngestRun,
     stamp, now: () => Date.now(),
+    nextTs: () => fileStamp(),
     notify: notifyFeishu
   };
 }

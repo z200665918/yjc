@@ -205,7 +205,9 @@ export async function runIngest({ payload, warehouse, deps, configOverride }) {
         message: "校验通过，未写入（dryRun）" };
     }
 
-    const ts = deps.stamp ? deps.stamp() : String(t0);
+    /* 版本 ts 必须与人工上传一致（YYYYMMDD_HHmmss）：_warehouse.js 的 loadBundle 用 ts 前 8 位判定「当日版本」并优先选用，
+       若用可读时间格式（2026-12-31 17:36）会被排除在当日版本之外，看板会回退到旧的人工上传版本 */
+    const ts = deps.nextTs ? deps.nextTs() : (deps.stamp ? deps.stamp() : String(t0));
     /* 表头行号：_warehouse.js 按固定行号取表头（dept-summary / store-business-daily / store-goods / abc-analysis 均为第 2 行，
        0 基索引 2）。接口数据只有表头 + 数据，需按 cfg.headerRow 补前置说明行，快照结构才与人工上传的源表一致。 */
     const headerRow = Math.max(0, Math.min(8, Number(cfg.headerRow) || 0));
