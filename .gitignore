@@ -39,6 +39,11 @@ _*.js
 # 乐檬 AGI 客户端为手写源文件，需随仓库提交（无令牌，令牌只读环境变量）
 !cloud-functions/api/_lemon-agi.js
 !dist/cloud-functions/api/_lemon-agi.js
+# 通道 A 自动更新为手写源文件，需随仓库提交（无令牌）
+!cloud-functions/api/_ingest.js
+!cloud-functions/api/_ingest.registry.js
+!dist/cloud-functions/api/_ingest.js
+!dist/cloud-functions/api/_ingest.registry.js
 *.import.*.tmp.xlsx
 build-out.txt
 
