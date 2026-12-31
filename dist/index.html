@@ -2419,7 +2419,7 @@ thead th{position:sticky;top:0;z-index:4!important}
   <button class="ghost exportOnly" data-export-panel="panelDelivery" style="color:var(--green);border-color:rgba(188,156,70,.5)">导出当前表格</button>
   <div class="hint"><span class="dot"></span><span id="saveTip">在线版 · 请在「数据上传与历史」中按模块上传源文件更新</span></div>
 </div>
-<div id="offlineTip" onclick="reload()" title="点击重试连接" style="display:none;background:rgba(201,106,90,.14);border:1px solid rgba(201,106,90,.4);color:#9a4d42;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12.5px;cursor:pointer">
+<div id="offlineTip" onclick="retryWarehouseLoad()" title="点击重试连接" style="display:none;background:rgba(201,106,90,.14);border:1px solid rgba(201,106,90,.4);color:#9a4d42;padding:10px 14px;border-radius:10px;margin-bottom:14px;font-size:12.5px;cursor:pointer">
   <span id="offlineMsg">未连接数据服务，当前显示的是内置快照。点击此处重试。</span>
 </div>
 <!-- KPI -->
@@ -3248,7 +3248,11 @@ async function api(path, options = {}){
   if(r.status === 401 && path !== "/api/login" && !path.startsWith("/api/modules") && !path.startsWith("/api/history") && !path.startsWith("/api/snapshot")){
     setAuthToken(""); CURRENT_USER = null; showLogin();
   }
-  if(!r.ok || j.ok === false) throw new Error(j.error || `请求失败 ${r.status}`);
+  if(!r.ok || j.ok === false){
+    const err = new Error(j.error || `请求失败 ${r.status}`);
+    err.status = r.status;
+    throw err;
+  }
   return j;
 }
 
@@ -3387,6 +3391,7 @@ function applyWarehouseUI(){
   if($("#dataOverlay") && $("#dataOverlay").style.display === "flex") dcLoadModules();
   document.querySelectorAll(".whBtn, .whCard").forEach(b=>b.classList.toggle("on", b.dataset.wh === CURRENT_WAREHOUSE));
   try{ sessionStorage.setItem("dash_warehouse", CURRENT_WAREHOUSE); }catch(_){}
+  try{ localStorage.setItem("dash_warehouse", CURRENT_WAREHOUSE); }catch(_){}
 }
 /* 权限管理模块：明确角色能力矩阵 */
 const PERM_MATRIX = {
@@ -3408,20 +3413,43 @@ function showPermModal(){
     (p.deny ? p.deny.map(x=>`<div style="color:var(--red)">✕ ${esc(x)}</div>`).join("") : "");
   $("#permOverlay").style.display = "flex";
 }
-function showWarehouseSelect(){
+/* 仓库偏好持久化：localStorage 跨会话记住上次选择（下次打开默认加载它），sessionStorage 兼容旧数据 */
+function readSavedWarehouse(){
   try{
-    const saved = sessionStorage.getItem("dash_warehouse");
-    if(saved && WAREHOUSES[saved]) CURRENT_WAREHOUSE = saved;
+    const l = localStorage.getItem("dash_warehouse");
+    if(l && WAREHOUSES[l]) return l;
+    const s = sessionStorage.getItem("dash_warehouse");
+    if(s && WAREHOUSES[s]) return s;
   }catch(_){}
+  return "";
+}
+function restoreWarehouse(){
+  const saved = readSavedWarehouse();
+  if(saved) CURRENT_WAREHOUSE = saved;
+  return CURRENT_WAREHOUSE;
+}
+function showWarehouseSelect(){
+  restoreWarehouse();
   applyWarehouseUI();
   $("#warehouseOverlay").style.display = "flex";
 }
+/* 进入看板：数据页面一打开就在后台加载了，这里只负责呈现：
+   已加载完成 → 直接出大厅，不再重复拉一遍；仍在加载 → 不重复发起，等进度层结束；
+   加载失败/未开始 → 重新发起该仓库的加载 */
 function enterWarehouse(){
   $("#warehouseOverlay").style.display = "none";
+  UI_ENTERED = true;
   applyWarehouseUI();
   applyAuthUI();
-  if(typeof hubSkeleton === "function") hubSkeleton(true);
-  reload();
+  if(WH_LOADED === CURRENT_WAREHOUSE){
+    if(typeof hubRender === "function") hubRender();
+    flushPendingUpdateTip();
+    return;
+  }
+  if(!(WH_LOAD_TASK && WH_LOAD_TASK.wh === CURRENT_WAREHOUSE)){
+    if(typeof hubSkeleton === "function") hubSkeleton(true);
+    startWarehouseLoad(CURRENT_WAREHOUSE);
+  }
 }
 function showConfirm(title, msg, onOk){
   $("#confirmTitle").textContent = title;
@@ -3465,18 +3493,30 @@ async function resetRemote(){
 }
 
 async function boot(){
+  /* 页面打开即确定仓库（上次选择优先，默认铜仁）并立刻开始加载数据，
+     不再等用户点「进入所选仓库看板」；会话校验与数据请求并行，进页面时数据已在路上 */
+  restoreWarehouse();
+  applyWarehouseUI();
+  startWarehouseLoad();
+  let s = null;
   try{
-    const s = await api("/api/session");
+    const sess = await api("/api/session");
     AUTH_REQUIRED = true;
-    CURRENT_USER = s.user || null;
+    CURRENT_USER = sess.user || null;
   }catch(e){
     AUTH_REQUIRED = true;
     CURRENT_USER = null;
   }
   applyAuthUI();
-  if(!CURRENT_USER){ showLogin(); return; }
+  if(!CURRENT_USER){
+    /* 未登录 / 会话失效：中止后台加载（避免 401 请求与离线提示），登录成功后再加载 */
+    cancelWarehouseLoad();
+    showLogin();
+    return;
+  }
   hideLogin();
-  /* 登录后首先选择进入铜仁云聚仓或重庆云聚仓，选择后再加载数据并弹出当日更新提示 */
+  loadLayerEnable();
+  /* 选择仓库弹层仍保留（可切换），但加载已在后台进行，无需等确认 */
   showWarehouseSelect();
 }
 $("#loginForm").addEventListener("submit", async e=>{
@@ -3488,7 +3528,12 @@ $("#loginForm").addEventListener("submit", async e=>{
     })});
     setAuthToken(j.token);
     CURRENT_USER = j.user;
-    hideLogin(); applyAuthUI(); showWarehouseSelect();
+    hideLogin(); applyAuthUI();
+    restoreWarehouse(); applyWarehouseUI();
+    /* 登录成功立即在后台按上次选择（默认铜仁）开始加载，同时弹出仓库选择层 */
+    startWarehouseLoad();
+    loadLayerEnable();
+    showWarehouseSelect();
   }catch(err){
     $("#loginErr").textContent = err.message || "登录失败";
   }
@@ -3503,12 +3548,21 @@ $("#btnPerm").onclick = showPermModal;
 $("#permOk").onclick = ()=>{ $("#permOverlay").style.display = "none"; };
 $("#whEnter").onclick = enterWarehouse;
 document.querySelectorAll(".whCard").forEach(b=>b.addEventListener("click", ()=>{
-  CURRENT_WAREHOUSE = b.dataset.wh; applyWarehouseUI();
+  const wh = b.dataset.wh; if(!WAREHOUSES[wh]) return;
+  CURRENT_WAREHOUSE = wh; applyWarehouseUI();
+  /* 选中即在后台预加载该仓库，进入看板时数据已就位 */
+  if(CURRENT_USER && WH_LOADED !== wh && !(WH_LOAD_TASK && WH_LOAD_TASK.wh === wh)){
+    if(typeof hubSkeleton === "function") hubSkeleton(true);
+    startWarehouseLoad(wh);
+  }
 }));
 document.querySelectorAll(".whBtn").forEach(b=>b.addEventListener("click", ()=>{
   if(!WAREHOUSES[b.dataset.wh] || b.dataset.wh === CURRENT_WAREHOUSE) return;
   CURRENT_WAREHOUSE = b.dataset.wh; applyWarehouseUI();
-  if(CURRENT_USER) reload();
+  if(CURRENT_USER){
+    if(typeof hubSkeleton === "function") hubSkeleton(true);
+    startWarehouseLoad(CURRENT_WAREHOUSE);
+  }
 }));
 
 /* 在线版：同源 /api 为唯一数据服务；每次读取带时间戳并禁用缓存，避免部署后仍读旧快照 */
@@ -4442,6 +4496,8 @@ const LOAD_STAGE = [
 const LOAD_STAGE_BASE = LOAD_STAGE.reduce((acc, s, i)=>{ acc.push(i ? acc[i-1] + LOAD_STAGE[i-1].span : 0); return acc; }, []);
 const LOAD_STATE = { tasks:new Set(), part:{}, avg:{}, done:0, total:0, doneN:0, totalN:0, start:0,
   shownPct:-1, shownTxt:"", shown:false, timer:null, hideTimer:null, watchdog:null };
+/* 会话确认前先不显示加载层（避免登录框后面闪现一张进度卡）；确认已登录后由 loadLayerEnable 打开 */
+let LOAD_LAYER_OK = false;
 function loadFrac(){
   const st = LOAD_STATE;
   if(!st.total) return 0;
@@ -4544,13 +4600,25 @@ function loadTaskStart(key){
   st.total += (LOAD_W[key] || 3);
   st.totalN += 1;
   st.part[key] = { frac:0, stage:0, stageT0:Date.now(), t0:Date.now(), staged:false };
-  if(!st.shown){
+  if(!st.shown && LOAD_LAYER_OK){
     st.shown = true;
     const n = document.getElementById("ybLoad");
     if(n){ n.style.display = "flex"; void n.offsetWidth; n.classList.add("on"); }
   }
-  if(!st.timer) st.timer = setInterval(loadPaint, 250);
+  if(!st.timer && st.tasks.size) st.timer = setInterval(loadPaint, 250);
   loadPaint();
+}
+/* 会话确认后允许显示加载层：若加载已在后台进行（boot 时并行启动），补显进度层 */
+function loadLayerEnable(){
+  LOAD_LAYER_OK = true;
+  const st = LOAD_STATE;
+  if(st.start && !st.shown){
+    st.shown = true;
+    const n = document.getElementById("ybLoad");
+    if(n){ n.style.display = "flex"; void n.offsetWidth; n.classList.add("on"); }
+  }
+  if(st.start && !st.timer) st.timer = setInterval(loadPaint, 250);
+  if(st.start) loadPaint();
 }
 function loadTaskEnd(key){
   const st = LOAD_STATE;
@@ -4714,30 +4782,46 @@ function ensureHeavy(key, loader, opts){
   const o = opts || {};
   if(heavyPromises[key]) return heavyPromises[key];
   const silent = !o.block;
+  const epoch = RELOAD_SEQ;           // 记录发起时的加载轮次
   if(!silent){ loadTaskStart(key); if(LOAD_STAGED_KEYS[key]) loadStageMode(key); }
-  heavyPromises[key] = Promise.resolve().then(()=>loader())
-    /* 加载失败(空结果)时不缓存这个空 promise，下一次点击/预取可重新发起请求 */
-    .then(d=>{ if(!d) delete heavyPromises[key]; return applyHeavy(key, d); })
-    .catch(err=>{ delete heavyPromises[key]; if(!silent) console.warn("数据集加载失败", key, err); return null; })
+  const p = Promise.resolve().then(()=>loader())
+    .then(d=>{
+      /* 切仓 / 新一轮加载已开始：丢弃上一仓库的迟到结果，避免旧数据写进新仓库的面板 */
+      if(epoch !== RELOAD_SEQ){ if(heavyPromises[key] === p) delete heavyPromises[key]; return null; }
+      /* 加载失败(空结果)时不缓存这个空 promise，下一次点击/预取可重新发起请求 */
+      if(!d && heavyPromises[key] === p) delete heavyPromises[key];
+      return applyHeavy(key, d);
+    })
+    .catch(err=>{ if(heavyPromises[key] === p) delete heavyPromises[key]; if(!silent) console.warn("数据集加载失败", key, err); return null; })
     .finally(()=>{ if(!silent) loadTaskEnd(key); });
-  return heavyPromises[key];
+  heavyPromises[key] = p;
+  return p;
 }
-/* 首屏渲染后按顺序预取其余数据集；run 号变化（切仓/刷新）即放弃旧队列 */
+/* 并发预取：各数据集互不依赖，串行等待纯属浪费；并发限制 2 路，兼顾速度与云端内存峰值 */
+const PREFETCH_CONCURRENCY = 2;
 async function prefetchAllDatasets(opts){
   const o = opts || {};
   const run = ++PREFETCH_RUN;
-  for(const key of PREFETCH_ORDER){
-    if(run !== PREFETCH_RUN) return;
-    if(heavyPromises[key]){
-      await heavyPromises[key].catch(()=>null);
+  const queue = PREFETCH_ORDER.filter(k => !(DATASET_AT[k] && !o.force));
+  const fetchOne = async k => {
+    if(heavyPromises[k]){
+      await heavyPromises[k].catch(()=>null);
       /* 该数据集可能被更早的静默调用（如点击板块）提前发起，未经过分阶段收尾，这里补记完成避免进度卡住 */
-      if(LOAD_STATE.tasks.has(key)) loadTaskEnd(key);
-      continue;
+      if(LOAD_STATE.tasks.has(k)) loadTaskEnd(k);
+      return;
     }
-    if(DATASET_AT[key] && !o.force) continue;
-    try{ await ensureHeavy(key, HEAVY_LOADERS[key], o); }catch(_){}
-    await new Promise(r=>setTimeout(r, 40));   // 串行 + 让出主线程，避免多路大快照同时解析
-  }
+    try{ await ensureHeavy(k, HEAVY_LOADERS[k], o); }catch(_){}
+  };
+  const worker = async () => {
+    while(queue.length){
+      if(run !== PREFETCH_RUN) return;   // 切仓 / 新一轮加载：放弃旧队列
+      const k = queue.shift();
+      await fetchOne(k);
+      await new Promise(r=>setTimeout(r, 0));   // 让出主线程，避免多份大 JSON 解析阻塞渲染
+    }
+  };
+  const n = Math.max(1, Math.min(o.concurrency || PREFETCH_CONCURRENCY, queue.length));
+  await Promise.all(Array.from({ length: n }, worker));
 }
 
 /* ===== 面板内局部骨架：数据未预取到时的占位，替代整屏加载层 ===== */
@@ -4757,6 +4841,40 @@ function hidePanelSkeleton(panelId){
 }
 
 let RELOAD_SEQ = 0;
+/* ===== 页面打开即加载：仓库偏好（上次选择优先，默认铜仁）确定后立刻拉数据，不等用户点选 ===== */
+let UI_ENTERED = false;   // 用户是否已点「进入看板」：加载先于进入完成时，提示弹窗延后到进入后再弹
+let PENDING_TIP = false;
+let WH_LOADED = "";       // 已完整加载完成的仓库
+let WH_LOAD_TASK = null;  // 正在进行的仓库加载 { wh, promise }
+function startWarehouseLoad(wh, opts){
+  wh = wh || CURRENT_WAREHOUSE;
+  if(WH_LOAD_TASK && WH_LOAD_TASK.wh === wh) return WH_LOAD_TASK.promise;
+  if(WH_LOADED === wh && !(opts && opts.force)) return Promise.resolve(true);
+  WH_LOADED = "";
+  const task = { wh, promise:null };
+  task.promise = reload(opts).then(ok=>{
+    if(ok && WH_LOAD_TASK === task && CURRENT_WAREHOUSE === wh) WH_LOADED = wh;
+    return !!ok;
+  }).catch(()=>false).finally(()=>{ if(WH_LOAD_TASK === task) WH_LOAD_TASK = null; });
+  WH_LOAD_TASK = task;
+  return task.promise;
+}
+/* 未登录 / 会话失效时中止后台加载：作废进行中的请求、收起加载层，登录成功后重新发起 */
+function cancelWarehouseLoad(){
+  RELOAD_SEQ += 1;
+  PREFETCH_RUN += 1;
+  WH_LOAD_TASK = null;
+  WH_LOADED = "";
+  BULK_LOADING = false;
+  try{ loadHide(); }catch(_){}
+}
+function flushPendingUpdateTip(){
+  if(!PENDING_TIP) return;
+  PENDING_TIP = false;
+  try{ showUpdateOnce(); }catch(_){}
+}
+/* 离线提示条点击重试：强制重载当前仓库 */
+function retryWarehouseLoad(){ startWarehouseLoad(CURRENT_WAREHOUSE, { force:true }); }
 async function reload(opts){
   const o = opts || {};
   const seq = ++RELOAD_SEQ;
@@ -4768,8 +4886,12 @@ async function reload(opts){
   DATASET_DAY = beijingYmd(0);
   PL_DATA = null;
   BULK_LOADING = true;
+  PENDING_TIP = false;
   /* 本次加载的全部板块一次性登记（含大表与收尾渲染），权重从 0 开始固定，加载层直到所有板块真正就绪才收起 */
   loadPlan(["core","store","hubsum", ...PREFETCH_ORDER, "prepare"]);
+  /* 大表与首屏三路小数据同时发：整体耗时从「串行相加」变为「并发取最大」 */
+  const heavyTask = prefetchAllDatasets({ block:true }).catch(()=>{});
+  let authFailed = false;
   try{
     /* 首屏三路小数据先并行拉取，保证尽快有内容可呈现 */
     const [dash, storeA, hubSum] = await Promise.all([
@@ -4783,23 +4905,29 @@ async function reload(opts){
     if(hubSum) HUB_SUMMARY = hubSum;
     $("#offlineTip").style.display = "none";
   }catch(e){
-    console.error("接口不可用，使用内置数据：", e);
-    DATA = JSON.parse(JSON.stringify(SEED));
-    const hint = location.protocol === "file:"
-      ? "当前是 file:// 打开，无法调用在线数据接口。请通过在线部署地址访问。"
-      : `未连接在线数据服务（${e.message}）。请检查网络后点击此处重试。`;
-    $("#offlineMsg").textContent = hint;
-    $("#offlineTip").style.display = "block";
+    if(e && e.status === 401){
+      /* 未登录 / 会话失效：不显示离线提示、不退回内置快照，等登录成功后重新加载 */
+      authFailed = true;
+    }else{
+      console.error("接口不可用，使用内置数据：", e);
+      DATA = JSON.parse(JSON.stringify(SEED));
+      const hint = location.protocol === "file:"
+        ? "当前是 file:// 打开，无法调用在线数据接口。请通过在线部署地址访问。"
+        : `未连接在线数据服务（${e.message}）。请检查网络后点击此处重试。`;
+      $("#offlineMsg").textContent = hint;
+      $("#offlineTip").style.display = "block";
+    }
   }
-  if(seq !== RELOAD_SEQ) return;   // 加载途中切换了仓库/触发了新一轮加载，放弃本次旧结果
+  if(authFailed){ cancelWarehouseLoad(); return false; }
+  if(seq !== RELOAD_SEQ) return false;   // 加载途中切换了仓库/触发了新一轮加载，放弃本次旧结果
   /* 所有板块数据在本次加载中一次取齐并预渲染完成：加载完成后切换板块不再发请求、不再出加载态。
      每个数据集到达时 applyHeavy 会立即渲染对应面板，最后 prepare 只补渲染还没完成的面板与大厅卡片。 */
   if(o.onProgress) o.onProgress("正在同步其余板块数据…");
-  await prefetchAllDatasets({ block:true });
-  if(seq !== RELOAD_SEQ) return;
+  await heavyTask;
+  if(seq !== RELOAD_SEQ) return false;
   if(o.onProgress) o.onProgress("正在整理各功能板块…");
   await trackLoad("prepare", ()=>Promise.resolve().then(prepareAllPanels)).catch(()=>{});
-  if(seq !== RELOAD_SEQ) return;
+  if(seq !== RELOAD_SEQ) return false;
   BULK_LOADING = false;
   updateShortageTabLabel();
   renderDataHealth();
@@ -4807,8 +4935,10 @@ async function reload(opts){
     /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，所有板块已就绪，直接定位到对应板块；
        没有深链时补一条 history.state，保证大厅这一条历史也能记住滚动位置 */
     if(!applyDeepLink()) saveScroll();
-    showUpdateOnce();
+    /* 后台加载先于进入完成时先记下来，等用户点「进入看板」后再弹当日更新提示，避免弹窗盖在仓库选择层下 */
+    if(UI_ENTERED) showUpdateOnce(); else PENDING_TIP = true;
   }
+  return true;
 }
 /* 上传/恢复成功后：清空全部数据集 + 服务端缓存穿透，一次性重取并重渲染所有板块，再弹成功窗 */
 async function refreshDashboard(onProgress){
