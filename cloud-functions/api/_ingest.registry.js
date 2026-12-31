@@ -14,11 +14,16 @@ const TODO = "TODO_ABILITY_CODE";
 export const INGEST_MODULES = [
   {
     key: "abc-analysis", name: "ABC分析", channel: "A", freq: "daily",
-    abilityCode: `${TODO}_abc_analysis`, path: "/api/agi/abc-analysis",
-    sheetName: "门店销售明细",
-    requiredColumns: [["门店名称"], ["商品代码", "商品名称"], ["销售数量", "销售金额"]],
-    verified: true, minRows: 10, dateField: "dataDate",
-    warnDelta: 0.3, rejectDelta: 0.6
+    /* 已用真实接入实现（lemeng-sync.js）确认：AGI 网关 https://cloud.nhsoft.cn/agi/api，
+       能力路径 /nhsoft.report.ai.abcanalysis.find，Bearer pt_ 令牌；返回 result.rows 为对象数组
+       （字段含 branch_num / branch_name / item_code / sale_money 等）。 */
+    abilityCode: "nhsoft.report.ai.abcanalysis.find",
+    path: "/nhsoft.report.ai.abcanalysis.find",
+    transport: "rest", dedicated: "/api/lemeng-sync",
+    sheetName: "ABC分析",
+    requiredColumns: [["branch_num", "branch_name"], ["item_code"]],
+    verified: true, minRows: 1000, dateField: "dataDate",
+    warnDelta: 0.4, rejectDelta: 0.75
   },
   {
     key: "dept-summary", name: "部门汇总", channel: "A", freq: "daily",

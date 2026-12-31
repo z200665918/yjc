@@ -1477,6 +1477,7 @@ async function handleIngestPull(request) {
   for (const cfg of targets) {
     const st = ingestStatusOf(cfg.key);
     if (st.status !== "ready") { results.push({ module: cfg.key, status: st.status, reason: st.reason }); continue; }
+    if (cfg.dedicated) { results.push({ module: cfg.key, status: "dedicated", endpoint: cfg.dedicated, reason: "该模块有专用同步接口，请调用 endpoint" }); continue; }
     try {
       const raw = await agiInvoke({ ability_code: cfg.abilityCode, query: { dataDate: date, warehouse: wh } });
       const shaped = extractSheets(cfg, raw);
@@ -1656,6 +1657,8 @@ export default async function onRequest(context) {
     if (pathname === "/api/ingest/pull" && method === "POST") return await handleIngestPull(request);
     if (pathname === "/api/ingest/status" && method === "GET") return await handleIngestStatus(url, request);
     if (pathname === "/api/ingest/modules" && method === "GET") return await handleIngestModules(request);
+    if (pathname === "/api/lemeng-sync")
+      return await (await import("./lemeng-sync.js")).onRequestPost({ request });
     if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
     if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);
     if (pathname === "/api/blob/upload-url" && method === "POST") return await handleBlobUploadUrl(request);

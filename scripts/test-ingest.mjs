@@ -57,7 +57,7 @@ log("0. 注册表接入状态（全部模块）", {
   modules: all.map(m => `${m.key}:${m.status}`),
   deferredDetail: all.filter(m => m.status === "deferred").map(m => `${m.key}（${m.reason}）`)
 });
-ck("初始全部未接入/暂缓，无 ready", summary.ready === 0);
+ck("仅 ABC 分析已接入，其余仍为未接入/暂缓", summary.ready === 1 && all.find(m => m.key === "abc-analysis").status === "ready");
 
 /* ---------- 1. 未接入模块：应 NOT_CONNECTED 而不是抛错 ---------- */
 const r1 = await runIngest({ payload: base({ module: "region-stock", rows: mkRows(1500) }), warehouse: "tongren", deps });
@@ -153,6 +153,41 @@ try {
   console.log("\n### 12. 鉴权（跳过：无法在当前环境加载云函数）\n" + String(e.message).slice(0, 200));
 }
 if (auth === "skip") console.log("  SKIP 鉴权（环境不支持加载 onRequest，已用代码审阅确认分支）");
+
+/* ---------- 13. 乐檬 AGI ABC：对象数组直接入库（真实接入形态） ---------- */
+const abcCfg = getIngestConfig("abc-analysis");
+const abcRows = [];
+const dist = { A: 0, B: 0, C: 0 };
+for (let i = 0; i < 1200; i++) {
+  const lv = i % 3 === 0 ? "A" : (i % 3 === 1 ? "B" : "C");
+  dist[lv]++;
+  abcRows.push({
+    branch_num: 35 + (i % 30), branch_name: `测试门店${35 + (i % 30)}`,
+    item_code: `I${String(i).padStart(5, "0")}`, item_name: `商品${i}`,
+    sale_money: 100 + i, sale_qty: 1 + (i % 9), abc_type: lv
+  });
+}
+const r13 = await runIngest({
+  payload: { warehouse: "tongren", module: "abc-analysis", dataDate: "2026-12-31", source: "lemeng-agi",
+    sheets: { "ABC分析": abcRows } },
+  warehouse: "tongren", deps
+});
+log("13. 乐檬 ABC 对象数组入库（1200 行，sheet=ABC分析）", r13);
+ck("对象数组被规范化为 header+行", r13.ok === true && r13.result === "updated", `rowCount=${r13.rowCount}`);
+const snap13 = store.snapshots[`tongren/abc-analysis/${r13.ts}`];
+const s13 = snap13 && snap13.sheets["ABC分析"];
+const h13 = s13 && s13[0];
+ck("表头取自对象键", Array.isArray(h13) && h13.includes("branch_num") && h13.includes("sale_money"), `header=${JSON.stringify(h13)}`);
+const iAbc13 = h13.indexOf("abc_type");
+const cnt13 = { A: 0, B: 0, C: 0 };
+for (let i = 1; i < s13.length; i++) { const v = s13[i][iAbc13]; if (v in cnt13) cnt13[v]++; }
+ck("ABC 分级计数与源数据一致", cnt13.A === dist.A && cnt13.B === dist.B && cnt13.C === dist.C, JSON.stringify(cnt13));
+const r13b = await runIngest({
+  payload: { warehouse: "tongren", module: "abc-analysis", dataDate: "2026-12-31", source: "lemeng-agi",
+    sheets: { "ABC分析": abcRows } },
+  warehouse: "tongren", deps
+});
+ck("同日同内容二次同步 → skipped", r13b.result === "skipped");
 
 console.log(`\n========== RESULT: ${fail === 0 ? "PASS" : "FAIL(" + fail + ")"} ==========`);
 process.exit(fail === 0 ? 0 : 1);

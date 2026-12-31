@@ -62,6 +62,13 @@ export function normalizePayload(cfg, body) {
   }
 
   if (!Array.isArray(rows) || !rows.length) throw new IngestError("BAD_PAYLOAD", "表数据为空", 400);
+  /* 乐檬 AGI 的 ABC 等接口返回的是「对象数组」（键名即列名），统一转成 header + 行数组 */
+  if (rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])) {
+    const keys = [];
+    for (const o of rows) for (const k of Object.keys(o || {})) if (!keys.includes(k)) keys.push(k);
+    if (!keys.length) throw new IngestError("BAD_PAYLOAD", "对象数组里没有任何字段", 400);
+    rows = [keys].concat(rows.map(o => keys.map(k => (o ? o[k] : ""))));
+  }
   if (!Array.isArray(rows[0])) throw new IngestError("BAD_PAYLOAD", "首行必须是表头数组（或改用 data 对象数组）", 400);
 
   const grid = rows
