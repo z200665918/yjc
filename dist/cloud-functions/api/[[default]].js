@@ -494,13 +494,34 @@ function hubSummarySignature(mf) {
   const pair = [ts("order-check"), ts("goods-summary")];
   return pair.some(Boolean) ? pair.join("|") : "";
 }
-async function warehouseDataset(wh, kind, base) {
+/* 派生数据集落盘缓存：每次请求都要解压+解析几十 MB 快照（order-check / region-stock / abc-analysis）再重算，
+   既慢（每个接口 5~12s）又容易在冷启动时内存超限返回 502，前端只能退回 12-26 的旧内置快照。
+   按「所依赖模块的当前版本号」做签名，签名一致直接读回上次算好的派生结果；任一模块上传后签名变化自动重算。 */
+function datasetCachePath(wh, kind) { return `data/store/${wh}/cache/${kind}.json`; }
+function datasetSignature(mf, keys) {
+  const m = (mf && mf.modules) || {};
+  const ts = k => (m[k] && m[k].current && m[k].current.ts) || "-";
+  return keys.map(k => `${k}:${ts(k)}`).join("|");
+}
+async function warehouseDataset(wh, kind, base, opts = {}) {
   const keys = kind === "store-analysis"
     ? [...new Set([...warehouseData.MODULE_OF["store-analysis"], ...warehouseData.MODULE_OF["dashboard"], ...warehouseData.MODULE_OF["inventory-analysis"]])]
     : (warehouseData.MODULE_OF[kind] || []);
   let mf;
   try { mf = await loadManifest(wh); }
   catch (_) { mf = blankManifest(wh); }
+  const hasAny = keys.some(k => mf.modules && mf.modules[k] && mf.modules[k].current && mf.modules[k].current.ts);
+  const sig = hasAny ? datasetSignature(mf, keys) : "";
+  /* 命中缓存：不再读取/解析任何快照，直接返回上次成功合成的结果 */
+  if (sig && !opts.fresh) {
+    try {
+      const buf = await blobReadRaw(await getDataStore(), datasetCachePath(wh, kind));
+      if (buf) {
+        const c = JSON.parse(buf.toString("utf8"));
+        if (c && c.sig === sig && c.data && c.meta) return { data: c.data, meta: { ...c.meta, cached: true } };
+      }
+    } catch (_) {}
+  }
   let bundle;
   try { bundle = await warehouseData.loadBundle(wh, keys, mf); }
   catch (e) { return { data: base, meta: { warehouse: wh, source: "builtin", error: e.message } }; }
@@ -532,6 +553,12 @@ async function warehouseDataset(wh, kind, base) {
   if (derived) {
     meta.updatedAt = derived.updatedAt || meta.updatedAt;
     meta.dataDate = derived.asOf || derived.date || meta.dataDate;
+  }
+  /* 写回落盘缓存（失败不影响本次响应）：下次任意实例直接命中，不再重走大快照解析 */
+  if (derived && sig) {
+    try {
+      await (await getDataStore()).set(datasetCachePath(wh, kind), JSON.stringify({ sig, at: stamp(), data: derived, meta }));
+    } catch (_) {}
   }
   return { data: derived || base, meta };
 }
@@ -609,7 +636,8 @@ function querySuppliers(url) {
 async function handleShortage(request) {
   const { shortageData, shortageReasons } = await import("./_shortage.generated.js");
   const wh = warehouseOf(request);
-  const { data, meta } = await warehouseDataset(wh, "shortage", requireData(shortageData, "shortage.json"));
+  const fresh = new URL((request && request.url) || "https://edgeone.local", "https://edgeone.local").searchParams.get("fresh") === "1";
+  const { data, meta } = await warehouseDataset(wh, "shortage", requireData(shortageData, "shortage.json"), { fresh });
   const result = JSON.parse(JSON.stringify(data));
   const d = result.currentDate || result.date || "";
   if (Array.isArray(result.shortageList)) {
@@ -1571,31 +1599,31 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/dashboard") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-      const { data, meta } = await warehouseDataset(wh, "dashboard", requireData(seedData, "seed.json"));
+      const { data, meta } = await warehouseDataset(wh, "dashboard", requireData(seedData, "seed.json"), { fresh: url.searchParams.get("fresh") === "1" });
       return json({ ok: true, data, ...meta }, 200, request);
     }
     if (pathname === "/api/store-analysis") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { storeAnalysisData } = await import("./_store.generated.js");
-      const { data, meta } = await warehouseDataset(wh, "store-analysis", requireData(storeAnalysisData, "store-analysis.json"));
+      const { data, meta } = await warehouseDataset(wh, "store-analysis", requireData(storeAnalysisData, "store-analysis.json"), { fresh: url.searchParams.get("fresh") === "1" });
       return json({ ok: true, data, ...meta }, 200, request);
     }
     if (pathname === "/api/shortage") return await handleShortage(request);
     if (pathname === "/api/inventory-analysis") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { inventoryData } = await import("./_inventory.generated.js");
-      const { data, meta } = await warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json"));
+      const { data, meta } = await warehouseDataset(wh, "inventory-analysis", requireData(inventoryData, "inventory-analysis.json"), { fresh: url.searchParams.get("fresh") === "1" });
       return json({ ok: true, data, ...meta }, 200, request);
     }
     if (pathname === "/api/supplier-stock") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
       const { supplierStockData } = await import("./_supplier.generated.js");
-      const { data, meta } = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"));
+      const { data, meta } = await warehouseDataset(wh, "supplier-stock", requireData(supplierStockData, "supplier-stock-plan.json"), { fresh: url.searchParams.get("fresh") === "1" });
       return json({ ok: true, data, ...meta }, 200, request);
     }
     if (pathname === "/api/product-lifecycle") {
       const wh = normalizeWarehouse(url.searchParams.get("warehouse"));
-      const { data, meta } = await warehouseDataset(wh, "product-lifecycle", null);
+      const { data, meta } = await warehouseDataset(wh, "product-lifecycle", null, { fresh: url.searchParams.get("fresh") === "1" });
       return json({ ok: true, data, ...meta }, 200, request);
     }
     /* 乐檬 AGI（Ability 查询）：令牌仅保存在服务端环境变量 LEMON_AGI_TOKEN，经 MCP 转发 */

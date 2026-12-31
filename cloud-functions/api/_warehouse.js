@@ -289,8 +289,9 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     }
     const list = keys || Object.keys(MODULE_OF).flatMap(k => MODULE_OF[k]);
     const today = result.today;
-    /* 单个模块快照损坏或读取失败时，自动沿历史版本回溯，避免整块看板退回内置数据 */
-    await Promise.all([...new Set(list)].map(async key => {
+    /* 单个模块快照损坏或读取失败时，自动沿历史版本回溯，避免整块看板退回内置数据。
+       按顺序逐个读取：多个几十 MB 快照同时解压/解析会叠加内存峰值触发云函数 OOM（线上偶发 502）。 */
+    for (const key of [...new Set(list)]) {
       const state = result.manifest?.modules?.[key];
       const versions = [];
       if (state?.current?.ts) versions.push(state.current.ts);
@@ -309,8 +310,8 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         if (!snap) {
           try {
             snap = await ghGetFile(`${storePrefix}/${wh}/${key}/${ts}.json`);
-            /* 大快照常达数十 MB，内存缓存过大会触发云函数 OOM；仅短期缓存少量对象 */
-            if (snap && snapshotCache.size < 16) {
+            /* 大快照常达数十 MB，内存缓存过大会触发云函数 OOM；仅短期缓存极少对象 */
+            if (snap && snapshotCache.size < 2) {
               snapshotCache.set(ck, snap);
               setTimeout(() => snapshotCache.delete(ck), snapshotTtlMs).unref?.();
             }
@@ -346,7 +347,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         if (!result.warnings) result.warnings = [];
         result.warnings.push(`${key}: 历史快照均不可用`);
       }
-    }));
+    }
     result.hasUploads = Object.keys(result.modules).length > 0;
     /* 全局更新时间取「所选基础文件中最新的上传时间」，而非 manifest 的写入时间，
        否则任一模块上传都会让所有板块显示同一时间戳，与实际所用文件不符 */
