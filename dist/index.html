@@ -4022,6 +4022,17 @@ function supFilteredRows(){
   const cat = $("#supCategory").value;
   return all.filter(r=>(!kw || r.supplier.toLowerCase().includes(kw)) && (!cat || r.category===cat));
 }
+/* 预渲染时面板处于隐藏状态（clientWidth=0），显示时按容器实际宽度补一次列宽适配，不重绘表格 */
+function fitSupTableWidth(){
+  const supTbl = $("#supTbl"), cg = $("#supColGroup");
+  if(!supTbl) return;
+  const supColsSum = cg ? [...cg.children].reduce((a,c)=>a+(parseFloat(c.style.width)||0),0) : 0;
+  const supWrap = supTbl.closest(".tbWrap");
+  const supAvail = Math.max(960, (supWrap && supWrap.clientWidth) || 0);
+  const w = Math.max(supColsSum, supAvail);
+  supTbl.style.width = w + "px";
+  supTbl.style.minWidth = w + "px";
+}
 function renderSupplierStock(){
   if(!$("#supTbody")) return;
   const d = SUPPLIER_STOCK;
@@ -4060,12 +4071,8 @@ function renderSupplierStock(){
   cg.innerHTML = supCols.map(w=>`<col style="width:${w}px">`).join("");
   /* 固定表格布局 + 明确总宽：列宽不再被超长内容撑开；容器更宽时列按比例铺满，更窄时横向滚动 */
   const supTbl = $("#supTbl");
-  const supColsSum = supCols.reduce((a, b) => a + b, 0);
-  const supWrap = supTbl.closest(".tbWrap");
-  const supAvail = Math.max(960, (supWrap ? supWrap.clientWidth : 0) || 0);
   supTbl.style.tableLayout = "fixed";
-  supTbl.style.width = Math.max(supColsSum, supAvail) + "px";
-  supTbl.style.minWidth = Math.max(supColsSum, supAvail) + "px";
+  fitSupTableWidth();
   const ylw = "color:#8a6300;background:#fff4c2;font-weight:700";
   $("#supTbody").innerHTML = rows.map((r,i)=>`<tr>
     <td class="mono">${i+1}</td><td class="mono">${esc(r.code)}</td><td class="mono">${barcodeCell(r.barcode)}</td>
@@ -4406,7 +4413,7 @@ function invRender(){
    收到下一阶段的真实事件才解除封顶；某阶段很快就结束时直接跳到下一阶段。
    百分比只增不减：懒加载板块加入时总权重会变大，仍与已显示值取较大者，绝不回退；
    未全部完成前最多显示 99%，全部完成后到 100% 再淡出。 */
-const LOAD_W = { core:5, store:2, hubsum:1, shortage:3, margin:2, inventory:6, supplier:3, lifecycle:2 };
+const LOAD_W = { core:5, store:2, hubsum:1, shortage:3, margin:2, inventory:6, supplier:3, lifecycle:2, prepare:2 };
 /* 单板块四阶段的权重占比与经验耗时（只用于阶段内爬升；真实事件到达即跳到该阶段起点） */
 const LOAD_STAGE = [
   { span:0.06, ms:400 },    // 发起请求
@@ -4576,16 +4583,59 @@ function updateShortageTabLabel(){
   const d = (day && (day.date || day.__fallbackDate)) || shTodayMd();
   shTab.textContent = `${d}缺货清单`;
 }
-function renderActivePanel(){
-  const active = $("#mainTabs .tabBtn.on")?.dataset.panel;
-  if(active === "shortage") shRender();
-  else if(active === "shortagelist") renderShortageList();
-  else if(active === "awshortage") awRender();
-  else if(active === "inventory") invRender();
-  else if(active === "supplier") renderSupplierStock();
-  else if(active === "productLifecycle") plRender();
-  else renderMargin();
+/* ===== 各功能板块预渲染 =====
+   每个数据集加载完立刻把用到它的板块渲染进隐藏面板；初始加载层收起前所有板块均已渲染完成，
+   之后点击页签/大厅卡片只切显示层级，不再发请求、不再出现局部骨架、不再同步渲染大表。 */
+const PANEL_DATASET = {
+  delivery:"", shortage:"shortage", shortagelist:"shortage", awshortage:"shortage",
+  inventory:"inventory", supplier:"supplier", productLifecycle:"lifecycle", agi:""
+};
+const DATA_PANELS = {
+  margin:["delivery"], shortage:["shortage","shortagelist","awshortage"],
+  inventory:["inventory"], supplier:["supplier"], lifecycle:["productLifecycle"]
+};
+const PANEL_RENDERERS = {
+  delivery:()=>{ render(); renderMargin(); },
+  shortage:()=>shRender(),
+  shortagelist:()=>renderShortageList(),
+  awshortage:()=>awRender(),
+  inventory:()=>invRender(),
+  supplier:()=>renderSupplierStock(),
+  productLifecycle:()=>plRender()
+};
+const PANEL_READY = {};
+let BULK_LOADING = false;
+function panelDataReady(panel){
+  const need = PANEL_DATASET[panel];
+  return !need || !!DATASET_AT[need];
+}
+function panelDomId(panel){ return "panel" + panel.charAt(0).toUpperCase() + panel.slice(1); }
+/* 预渲染时面板处于隐藏状态，主动补齐动态汇总行（原先只对当前可见面板补），点击切换时就无需再算一遍脚注 */
+function refreshPanelFoots(panel){
+  const el = document.getElementById(panelDomId(panel));
+  if(el) el.querySelectorAll("table").forEach(refreshTableFoot);
+}
+function renderPanel(panel, force){
+  if(!force && PANEL_READY[panel]) return true;
+  const fn = PANEL_RENDERERS[panel];
+  if(!fn) return false;
+  if(!panelDataReady(panel)){ PANEL_READY[panel] = false; return false; }
+  try{ fn(); refreshPanelFoots(panel); PANEL_READY[panel] = true; return true; }
+  catch(e){ PANEL_READY[panel] = false; console.warn("板块渲染失败", panel, e); return false; }
+}
+function prepareAllPanels(){
+  for(const panel of Object.keys(PANEL_RENDERERS)){
+    if(!PANEL_READY[panel]) renderPanel(panel, true);
+  }
   if(typeof hubRender === "function") hubRender();
+}
+function invalidatePanelsForData(key){
+  for(const p of DATA_PANELS[key] || []) delete PANEL_READY[p];
+}
+function renderActivePanel(){
+  const active = document.querySelector("#mainTabs .tabBtn.on")?.dataset.panel;
+  if(active && PANEL_RENDERERS[active]) renderPanel(active, true);
+  if(document.body.classList.contains("hub-mode") && typeof hubRender === "function") hubRender();
 }
 /* 只有会上报阶段的板块才按四阶段推进；其余（首屏并发项）保持单段爬升 */
 const LOAD_STAGED_KEYS = { inventory:1, supplier:1, lifecycle:1 };
@@ -4628,10 +4678,16 @@ function applyHeavy(key, d){
     if(key==="supplier") SUPPLIER_STOCK = d;
     if(key==="lifecycle") PL_DATA = d;
     DATASET_AT[key] = Date.now();
+    invalidatePanelsForData(key);
+    /* 数据一到就渲染对应板块（初始加载期间也做，渲染耗时摊到各次网络等待里） */
+    for(const panel of DATA_PANELS[key] || []) renderPanel(panel, true);
   }
   updateShortageTabLabel();
   if(LOAD_STATE.part && LOAD_STATE.part[key]) loadPhase(key, 3);   // 数据已就绪，进入渲染阶段
-  if(datasetFeedsActive(key)) renderActivePanel();
+  if(!BULK_LOADING){
+    if(datasetFeedsActive(key)) renderActivePanel();
+    if(document.body.classList.contains("hub-mode") && typeof hubRender === "function") hubRender();
+  }
   return d;
 }
 /* block:true = 用户等待中的加载（显示整屏进度层与分阶段百分比）；
@@ -4641,7 +4697,9 @@ function ensureHeavy(key, loader, opts){
   if(heavyPromises[key]) return heavyPromises[key];
   const silent = !o.block;
   if(!silent){ loadTaskStart(key); if(LOAD_STAGED_KEYS[key]) loadStageMode(key); }
-  heavyPromises[key] = Promise.resolve().then(()=>loader()).then(d=>applyHeavy(key, d))
+  heavyPromises[key] = Promise.resolve().then(()=>loader())
+    /* 加载失败(空结果)时不缓存这个空 promise，下一次点击/预取可重新发起请求 */
+    .then(d=>{ if(!d) delete heavyPromises[key]; return applyHeavy(key, d); })
     .catch(err=>{ delete heavyPromises[key]; if(!silent) console.warn("数据集加载失败", key, err); return null; })
     .finally(()=>{ if(!silent) loadTaskEnd(key); });
   return heavyPromises[key];
@@ -4652,7 +4710,12 @@ async function prefetchAllDatasets(opts){
   const run = ++PREFETCH_RUN;
   for(const key of PREFETCH_ORDER){
     if(run !== PREFETCH_RUN) return;
-    if(heavyPromises[key]){ await heavyPromises[key].catch(()=>null); continue; }
+    if(heavyPromises[key]){
+      await heavyPromises[key].catch(()=>null);
+      /* 该数据集可能被更早的静默调用（如点击板块）提前发起，未经过分阶段收尾，这里补记完成避免进度卡住 */
+      if(LOAD_STATE.tasks.has(key)) loadTaskEnd(key);
+      continue;
+    }
     if(DATASET_AT[key] && !o.force) continue;
     try{ await ensureHeavy(key, HEAVY_LOADERS[key], o); }catch(_){}
     await new Promise(r=>setTimeout(r, 40));   // 串行 + 让出主线程，避免多路大快照同时解析
@@ -4675,18 +4738,22 @@ function hidePanelSkeleton(panelId){
   p.querySelectorAll(".panelSkel").forEach(x=>x.remove());
 }
 
+let RELOAD_SEQ = 0;
 async function reload(opts){
   const o = opts || {};
+  const seq = ++RELOAD_SEQ;
   /* 切换仓库或重试时清空所有数据集缓存，避免仍使用上一个仓库的数据 */
   for(const k of Object.keys(heavyPromises)) delete heavyPromises[k];
   for(const k of Object.keys(DATASET_AT)) delete DATASET_AT[k];
+  for(const p of Object.keys(PANEL_READY)) delete PANEL_READY[p];
   PREFETCH_RUN += 1;                                   // 作废仍在跑的预取队列
   DATASET_DAY = beijingYmd(0);
   PL_DATA = null;
-  /* 本次会话要加载的板块一次性登记，权重从 0 开始就固定，进度不会因为后到的大数据跃迁 */
-  loadPlan(["core","store","hubsum"]);
+  BULK_LOADING = true;
+  /* 本次加载的全部板块一次性登记（含大表与收尾渲染），权重从 0 开始固定，加载层直到所有板块真正就绪才收起 */
+  loadPlan(["core","store","hubsum", ...PREFETCH_ORDER, "prepare"]);
   try{
-    /* 首屏仅并行拉取配送计划 + 门店经营分析 + 大厅摘要三个小数据源（约 200KB），尽快渲染 */
+    /* 首屏三路小数据先并行拉取，保证尽快有内容可呈现 */
     const [dash, storeA, hubSum] = await Promise.all([
       trackLoad("core", ()=>load()).catch(e => ({ __err: e })),
       trackLoad("store", ()=>loadStoreAnalysis()).catch(() => null),
@@ -4706,18 +4773,26 @@ async function reload(opts){
     $("#offlineMsg").textContent = hint;
     $("#offlineTip").style.display = "block";
   }
-  /* 首屏只渲染默认激活的「配送计划」面板；其余面板在数据到齐后按需重渲染 */
-  render();
+  if(seq !== RELOAD_SEQ) return;   // 加载途中切换了仓库/触发了新一轮加载，放弃本次旧结果
+  /* 所有板块数据在本次加载中一次取齐并预渲染完成：加载完成后切换板块不再发请求、不再出加载态。
+     每个数据集到达时 applyHeavy 会立即渲染对应面板，最后 prepare 只补渲染还没完成的面板与大厅卡片。 */
+  if(o.onProgress) o.onProgress("正在同步其余板块数据…");
+  await prefetchAllDatasets({ block:true });
+  if(seq !== RELOAD_SEQ) return;
+  if(o.onProgress) o.onProgress("正在整理各功能板块…");
+  await trackLoad("prepare", ()=>Promise.resolve().then(prepareAllPanels)).catch(()=>{});
+  if(seq !== RELOAD_SEQ) return;
+  BULK_LOADING = false;
   updateShortageTabLabel();
   renderDataHealth();
-  /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，数据到齐后直接定位到对应板块；
-     没有深链时补一条 history.state，保证大厅这一条历史也能记住滚动位置 */
-  if(!applyDeepLink()) saveScroll();
-  if(o.prefetch === false) return;
-  /* 首屏渲染完成后串行预取其余数据集；全部到齐再补弹当日更新提示 */
-  prefetchAllDatasets().finally(()=>{ renderDataHealth(); showUpdateOnce(); });
+  if(!o.keepView){
+    /* 带 #/panel/anchor 进入（分享链接、刷新、切仓）时，所有板块已就绪，直接定位到对应板块；
+       没有深链时补一条 history.state，保证大厅这一条历史也能记住滚动位置 */
+    if(!applyDeepLink()) saveScroll();
+    showUpdateOnce();
+  }
 }
-/* 上传/恢复成功后：清空全部数据集 + 服务端缓存穿透，重取一遍再弹成功窗 */
+/* 上传/恢复成功后：清空全部数据集 + 服务端缓存穿透，一次性重取并重渲染所有板块，再弹成功窗 */
 async function refreshDashboard(onProgress){
   const before = {
     dash: (DATA && DATA.updatedAt) || "",
@@ -4727,11 +4802,8 @@ async function refreshDashboard(onProgress){
   if(onProgress) onProgress("正在从云端同步最新看板数据…");
   FORCE_FRESH = 1;
   try{
-    await reload({ prefetch:false });
-    /* 全量重取（含大表），保证每个板块看到的都是本次上传后的数据 */
-    await prefetchAllDatasets({ block:true, force:true });
+    await reload({ onProgress, keepView:true });
   }finally{ FORCE_FRESH = 0; }
-  try{ renderActivePanel(); }catch(_){}
   const after = {
     dash: (DATA && DATA.updatedAt) || "",
     inv: (HUB_SUMMARY && HUB_SUMMARY.inventoryUpdatedAt) || "",
@@ -5870,8 +5942,11 @@ function hubSetMode(mode){
   scheduleFootRefresh();
 }
 function hubFlip(card, reverse, done){
+  /* 导航/切页不再等过渡动画结束：先执行 done 立即切换并渲染，ghost 动画只作视觉装饰 */
+  let fired = false;
+  const fire = ()=>{ if(fired) return; fired = true; done && done(); };
   const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion:reduce)").matches;
-  if(!card || reduce){ done && done(); return; }
+  if(!card || reduce){ fire(); return; }
   let r = card.getBoundingClientRect();
   if(reverse){
     /* 大厅仍隐藏时先以不可见布局测量原卡位，保证缩回准确 */
@@ -5879,7 +5954,7 @@ function hubFlip(card, reverse, done){
     r = card.getBoundingClientRect();
     document.body.classList.remove("hub-mode","hub-measuring");
   }
-  if(!r.width || !r.height){ done && done(); return; }
+  if(!r.width || !r.height){ fire(); return; }
   const g = document.createElement("div");
   g.className = "hubGhost";
   g.innerHTML = card.innerHTML;
@@ -5889,10 +5964,11 @@ function hubFlip(card, reverse, done){
   const small = {left:r.left+"px",top:r.top+"px",width:r.width+"px",height:r.height+"px",opacity:.85};
   const full  = {left:"0px",top:"0px",width:innerWidth+"px",height:innerHeight+"px",opacity:1};
   const a = g.animate(reverse ? [full,small] : [small,full], {
-    duration: reverse ? 320 : 420, easing:"cubic-bezier(.22,1,.36,1)", fill:"forwards"
+    duration: reverse ? 220 : 260, easing:"cubic-bezier(.22,1,.36,1)", fill:"forwards"
   });
-  const finish = ()=>{ try{g.remove();}catch(_){} done && done(); };
-  a.onfinish = finish; a.oncancel = finish;
+  const cleanup = ()=>{ try{g.remove();}catch(_){} };
+  a.onfinish = cleanup; a.oncancel = cleanup;
+  fire();
 }
 function hubEnterDetail(card){
   HUB_ORIGIN_CARD = card;
@@ -6211,43 +6287,45 @@ $("#mainTabs").addEventListener("click", async e=>{
   document.body.classList.remove("detail-mode");
   document.querySelectorAll("#mainTabs .tabBtn").forEach(x=>x.classList.toggle("on", x===b));
   document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", p.id === `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`));
-  const need = (panel === "shortage" || panel === "shortagelist" || panel === "awshortage") ? "shortage"
-    : panel === "inventory" ? "inventory" : panel === "supplier" ? "supplier"
-    : panel === "productLifecycle" ? "lifecycle" : "";
+  const need = PANEL_DATASET[panel] || "";
   const pid = `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`;
   const hasData = !need || !!DATASET_AT[need];
+  b.classList.remove("loading");
+  hidePanelSkeleton(pid);
+  /* 历史记录与锚点同步立即完成，不等待任何渲染 */
+  const pend = PENDING_ANCHOR; PENDING_ANCHOR = "";
+  const py = PENDING_SCROLL; PENDING_SCROLL = null;
+  if(pend) setSubNavActive(capPanel(panel), pend);
+  if(NAV_SILENT > 0){ NAV_SILENT -= 1; if(py === null) saveScroll(panel, pend); }   // 程序化还原：不新增历史条目
+  else pushView(panel, pend, prevY);              // 用户点击页签：写入历史（同址只替换）
+
   if(need && !hasData){
-    /* 数据还没预取到：只在该面板内显示局部骨架，不弹整屏加载层 */
+    /* 极端情况：数据尚未到（初始加载途中点击/加载失败重试）。仅在此分支等待并显示局部骨架 */
     b.classList.add("loading");
     showPanelSkeleton(pid, SKEL_TEXT[need] || "正在加载该板块数据…");
+    try{
+      if(HEAVY_LOADERS[need]) await ensureHeavy(need, HEAVY_LOADERS[need], BULK_LOADING ? { block:true } : undefined);
+    }finally{ b.classList.remove("loading"); hidePanelSkeleton(pid); }
+    if(!PANEL_READY[panel]) renderPanel(panel, true);
+  }else if(PANEL_READY[panel]){
+    /* 正常路径：面板已在加载阶段预渲染，切换只切显示层级；供应商表按可见宽度补一次列宽适配 */
+    if(panel === "supplier") fitSupTableWidth();
+  }else if(!BULK_LOADING){
+    /* 数据已在内存但该面板刚失效（例如后台静默刷新完）：先让切换落屏一帧，再补渲染 */
+    requestAnimationFrame(()=>setTimeout(()=>{
+      if(document.querySelector(`#mainTabs .tabBtn.on[data-panel="${panel}"]`)){
+        renderPanel(panel, true);
+      }
+    }, 0));
   }
-  /* 先让「面板切换 + 骨架」落屏一帧，再做加载/渲染这类重活：
-     否则（数据已在内存时）切换和整表渲染会挤在同一帧里，用户感觉像点了没反应 */
-  await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,0)));
-  try{
-    if(need && HEAVY_LOADERS[need]) await ensureHeavy(need, HEAVY_LOADERS[need]);
-  }finally{ b.classList.remove("loading"); hidePanelSkeleton(pid); }
-  if(panel === "shortage") shRender();
-  if(panel === "shortagelist") renderShortageList();
-  if(panel === "awshortage") awRender();
-  if(panel === "inventory") invRender();
-  if(panel === "supplier") renderSupplierStock();
-  if(panel === "productLifecycle") plRender();
   if(panel === "agi") agiEnsure();
   /* 内存里的数据过了 TTL 或跨天：先用旧数据渲染，再静默重取一份（不弹加载态、不轮询） */
   if(need && hasData && heavyStale(need)){
     delete heavyPromises[need];
     ensureHeavy(need, HEAVY_LOADERS[need]);
   }
-  /* 深链 / 大厅卡片带锚点进入：等本面板渲染完再定位，并同步二级导航高亮与地址栏 */
-  const pend = PENDING_ANCHOR; PENDING_ANCHOR = "";
-  const py = PENDING_SCROLL; PENDING_SCROLL = null;
-  if(pend) setSubNavActive(capPanel(panel), pend);
-  if(NAV_SILENT > 0){ NAV_SILENT -= 1; if(py === null) saveScroll(panel, pend); }   // 程序化还原：不新增历史条目
-  else pushView(panel, pend, prevY);              // 用户点击页签：写入历史（同址只替换）
   if(py !== null) setTimeout(()=>restoreScroll(py), 0);
-  else if(pend) setTimeout(()=>scrollToAnchor(pend), 90);
-  scheduleFootRefresh();
+  else if(pend) setTimeout(()=>scrollToAnchor(pend), 0);
 });
 $("#supSearch").addEventListener("input", renderSupplierStock);
 $("#supCategory").addEventListener("change", renderSupplierStock);
