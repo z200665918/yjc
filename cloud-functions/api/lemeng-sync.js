@@ -11,7 +11,7 @@
  *   - 定时：edgeone.json schedules → 同一路径（每日 08:00 Asia/Shanghai）
  *
  * 环境变量：
- *   LEMENG_TOKEN        pt_ 开头的用户个人令牌（必填，仅服务端）
+ *   LEMENG_TOKEN        pt_ 开头的用户个人令牌（必填，仅服务端；本地 .env.local 里同名变量为 LEMON_AGI_TOKEN，两者都认）
  *   INGEST_TOKEN        通道 A 入库令牌（必填，与 /api/ingest/dataset 一致）
  *   CRON_SECRET         触发鉴权串（必填；定时触发可用 ALLOW_CRON_NO_SECRET=1 免密）
  *   LEMENG_AGI_BASE     默认 https://cloud.nhsoft.cn/agi/api
@@ -27,13 +27,17 @@
 
 const AGI_BASE = process.env.LEMENG_AGI_BASE || "https://cloud.nhsoft.cn/agi/api";
 const ABC_PATH = "/nhsoft.report.ai.abcanalysis.find";
-const BRANCH_ABILITY = process.env.LEMENG_BRANCH_ABILITY || "nhsoft.base.branch.find";
+/* 门店档案能力：实测唯一可用的是 nhsoft.ama.ai.branch.find（基础资料-线下门店查询）
+   入参是 page_number / page_size（page_size 上限 100），不是 page / page_size */
+const BRANCH_ABILITY = process.env.LEMENG_BRANCH_ABILITY || "nhsoft.ama.ai.branch.find";
+const BRANCH_PAGE_SIZE = 100;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function bearer() {
-  const t = (process.env.LEMENG_TOKEN || "").trim();
-  if (!t) throw new Error("未配置 LEMENG_TOKEN（pt_ 令牌），请在环境变量中设置");
+  /* 兼容两种变量名：线上环境用 LEMENG_TOKEN，本地 .env.local 里是 LEMON_AGI_TOKEN */
+  const t = (process.env.LEMENG_TOKEN || process.env.LEMON_AGI_TOKEN || "").trim();
+  if (!t) throw new Error("未配置 LEMENG_TOKEN / LEMON_AGI_TOKEN（pt_ 令牌），请在环境变量中设置");
   return t;
 }
 function intEnv(name, def) {
@@ -63,8 +67,9 @@ function dateWindow() {
 async function callAgitype(ability, body, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const path = ability.startsWith("/") ? ability : "/" + ability;
   try {
-    const r = await fetch(`${AGI_BASE}${ability}`, {
+    const r = await fetch(`${AGI_BASE}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -102,15 +107,30 @@ async function listBranches() {
   const hardcoded = (process.env.SYNC_BRANCH_LIST || "").split(/[,\s]+/).map(Number).filter(n => n > 0);
   if (hardcoded.length) return hardcoded;
   try {
-    const r = await withRetry("拉门店清单", () => callAgitype(BRANCH_ABILITY, { page: 1, page_size: 200 }, 30000), 2);
-    if (r.json) {
-      const rows = (r.json.result && (r.json.result.rows || r.json.result.list)) || r.json.rows || [];
-      const nums = rows.map(x => Number(x.branch_num || x.branchNum || x.num || x.id)).filter(n => n > 0);
-      if (nums.length) return Array.from(new Set(nums));
+    const nums = [];
+    for (let page = 1; page <= 20; page++) {
+      const r = await withRetry("拉门店清单",
+        () => callAgitype(BRANCH_ABILITY, { page_number: page, page_size: BRANCH_PAGE_SIZE }, 30000), 2);
+      if (!r.json) throw new Error(`门店档案返回非 JSON（HTTP ${r.status}）`);
+      if (r.json.code && r.json.code !== 0) throw new Error(`门店档案业务错误 code=${r.json.code}：${r.json.msg || ""}`);
+      /* 实测该能力把数组直接放在 result 上（不是 result.rows），三种形态都兼容 */
+      const res = r.json.result;
+      const rows = Array.isArray(res) ? res : ((res && (res.rows || res.list)) || r.json.rows || []);
+      for (const x of rows) {
+        const n = Number(x.branch_num || x.branchNum || x.num || x.id);
+        if (n > 0) nums.push(n);
+      }
+      if (rows.length < BRANCH_PAGE_SIZE) break;
+    }
+    if (nums.length) {
+      const uniq = Array.from(new Set(nums));
+      console.log(`[lemeng-sync] 门店档案接口返回 ${uniq.length} 家`);
+      return uniq;
     }
   } catch (e) {
     console.warn(`[lemeng-sync] 门店档案接口不可用（${e.message}），改用兜底白名单`);
   }
+  console.warn("[lemeng-sync] 使用兜底门店白名单");
   return [35,42,49,63,70,77,82,94,97,98,107,109,124,122,118,117,115,128,127,135,137,142,143,156,157,158,160,166,170,171,177,178,180,181,183,187,188,192,197,203,213,207,218,221,236,242,245,246,259,272,274,276,275,278,285,301,303,304,311,314,316,317,320,326,335,340,341,346,347,348,363,376,666,378,382,387,386,391,398,401,409,420,423,425,441];
 }
 function excludeSet() {
