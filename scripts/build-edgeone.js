@@ -49,6 +49,25 @@ function readJson(rel) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
+/* 账号配置：默认口径（scripts/auth.default.json）为基准，本地 auth.json 仅供新增账号，不覆盖默认账号 */
+function loadAuthConfig() {
+  const def = readJson("scripts/auth.default.json");
+  const local = readJson("auth.json");
+  const users = [];
+  for (const u of (def && def.users) || []) if (u && u.username) users.push({ ...u });
+  const added = [];
+  for (const u of (local && local.users) || []) {
+    if (!u || !u.username) continue;
+    if (users.some(x => x.username === u.username)) continue;
+    users.push({ ...u });
+    added.push(u.username);
+  }
+  const enabled = users.length > 0 && !(def && def.enabled === false && !added.length);
+  if (added.length) console.log(`[auth] auth.json 追加账号：${added.join("、")}（不覆盖默认账号）`);
+  if (!users.length) console.warn("[auth] 警告：默认与本地账号配置都为空，构建产物将无任何可登录账号");
+  return { enabled, users };
+}
+
 function copyFileIfExists(from, to) {
   if (!fs.existsSync(from)) return false;
   fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -117,10 +136,13 @@ function main() {
   fs.writeFileSync(path.join(ROOT, "data", "delivery-margin.json"), JSON.stringify(marginLight, null, 2) + "\n", "utf8");
   fs.writeFileSync(path.join(ROOT, "data", "delivery-margin.js"), `window.DELIVERY_MARGIN_DATA = ${JSON.stringify(marginLight)};\n`, "utf8");
   fs.writeFileSync(path.join(CF_API, "_margin.generated.js"), jsConst("marginData", marginLight), "utf8");
-  /* 在线版账号鉴权配置：优先 auth.json，否则回退 scripts/auth.default.json（发布包不含明文凭据文件）
-     供云函数校验登录与签发会话令牌；代码更新不影响账号配置。 */
-  const auth = readJson("auth.json") || readJson("scripts/auth.default.json") || { enabled: false, users: [] };
+  /* 在线版账号鉴权配置（供云函数校验登录与签发会话令牌）
+     规则：以 scripts/auth.default.json（随仓库提交、线上口令口径）为基准，auth.json（本地凭据、.gitignore）
+     只允许「新增账号」，不允许覆盖默认账号的盐与哈希——否则本地单账号 auth.json 一旦参与构建，
+     就会把线上账号集裁成单账号、并把默认账号的口令替换成本地口令，导致全员登不进去。 */
+  const auth = loadAuthConfig();
   fs.writeFileSync(path.join(CF_API, "_auth.generated.js"), jsConst("authConfig", auth), "utf8");
+  console.log(`[auth] 线上账号集：${auth.users.map(u => `${u.username}(${u.role || "viewer"})`).join("、") || "无"}`);
 
   /* 2) 生成预导出文件与内置导出模块（仅导出云函数加载） */
   fs.writeFileSync(path.join(EXPORTS, "expiry.xlsx"), warningWorkbook(shortage, "expiry"));
