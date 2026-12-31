@@ -4737,7 +4737,7 @@ let DATASET_DAY = "";
 const HEAVY_LOADERS = { margin: ()=>loadDeliveryMargin(), shortage: ()=>loadShortage(),
   supplier: ()=>loadSupplierStock(), inventory: ()=>loadInventory(), lifecycle: ()=>loadProductLifecycle() };
 /* 预取顺序：先小后大（毛利率 12KB → 缺货 ~2MB → 备货 ~0.9MB → 库存 5MB → 新品/淘汰），串行低并发，避免同时解析大快照 */
-const PREFETCH_ORDER = ["shortage","margin","supplier","inventory","lifecycle"];
+const PREFETCH_ORDER = ["shortage","inventory","supplier","lifecycle","margin"];
 let PREFETCH_RUN = 0;
 function heavyStale(key){
   const at = DATASET_AT[key];
@@ -4804,8 +4804,8 @@ function ensureHeavy(key, loader, opts){
   heavyPromises[key] = p;
   return p;
 }
-/* 并发预取：各数据集互不依赖；派生数据已落盘缓存，允许 5 路并发同时发起，整体耗时取最慢一路而非相加 */
-const PREFETCH_CONCURRENCY = 5;
+/* 并发预取：各数据集互不依赖；派生数据已落盘缓存，允许 3 路并发（兼顾云端内存，避免大表重建时并发过高触发 5xx） */
+const PREFETCH_CONCURRENCY = 3;
 async function prefetchAllDatasets(opts){
   const o = opts || {};
   const run = ++PREFETCH_RUN;
