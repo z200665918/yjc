@@ -4737,7 +4737,7 @@ let DATASET_DAY = "";
 const HEAVY_LOADERS = { margin: ()=>loadDeliveryMargin(), shortage: ()=>loadShortage(),
   supplier: ()=>loadSupplierStock(), inventory: ()=>loadInventory(), lifecycle: ()=>loadProductLifecycle() };
 /* 预取顺序：先小后大（毛利率 12KB → 缺货 ~2MB → 备货 ~0.9MB → 库存 5MB → 新品/淘汰），串行低并发，避免同时解析大快照 */
-const PREFETCH_ORDER = ["margin","shortage","inventory","supplier","lifecycle"];
+const PREFETCH_ORDER = ["margin","shortage","inventory","lifecycle","supplier"];
 let PREFETCH_RUN = 0;
 function heavyStale(key){
   const at = DATASET_AT[key];
@@ -4768,11 +4768,13 @@ function applyHeavy(key, d){
     if(key==="lifecycle") PL_DATA = d;
     DATASET_AT[key] = Date.now();
     invalidatePanelsForData(key);
-    /* 数据一到就渲染对应板块（初始加载期间也做，渲染耗时摊到各次网络等待里）；
-       配送面板依赖主数据，主数据未到时先跳过，等 DATA 赋值后再渲染 */
-    for(const panel of DATA_PANELS[key] || []){
-      if(panel === "delivery" && !CORE_READY) continue;
-      renderPanel(panel, true);
+    /* 初始加载期间只存数据不渲染：大表同步渲染会阻塞主线程、拖慢后续请求调度；
+       全部数据到齐后在 prepareAllPanels 统一预渲染。加载完成后的刷新/切数据才即时重渲染。 */
+    if(!BULK_LOADING){
+      for(const panel of DATA_PANELS[key] || []){
+        if(panel === "delivery" && !CORE_READY) continue;
+        renderPanel(panel, true);
+      }
     }
   }
   updateShortageTabLabel();
@@ -4804,8 +4806,8 @@ function ensureHeavy(key, loader, opts){
   heavyPromises[key] = p;
   return p;
 }
-/* 并发预取：各数据集互不依赖；派生数据已落盘缓存，允许 3 路并发（兼顾云端内存，避免大表重建时并发过高触发 5xx） */
-const PREFETCH_CONCURRENCY = 3;
+/* 并发预取：各数据集互不依赖；派生数据已落盘缓存，允许 4 路并发，整体耗时由最慢一路决定 */
+const PREFETCH_CONCURRENCY = 4;
 async function prefetchAllDatasets(opts){
   const o = opts || {};
   const run = ++PREFETCH_RUN;
@@ -4912,10 +4914,9 @@ async function reload(opts){
     if(storeA) SA = storeA;
     if(hubSum) HUB_SUMMARY = hubSum;
     $("#offlineTip").style.display = "none";
-    /* 主数据到位后立刻重渲染配送板块，丢弃之前用内置快照渲染的占位结果 */
+    /* 主数据到位：作废可能用内置快照渲染过的配送面板，等 prepareAllPanels 用真实数据重渲染 */
     CORE_READY = true;
     invalidatePanelsForData("margin");
-    if(DATASET_AT.margin) renderPanel("delivery", true);
   }catch(e){
     if(e && e.status === 401){
       /* 未登录 / 会话失效：不显示离线提示、不退回内置快照，等登录成功后重新加载 */
@@ -4925,7 +4926,6 @@ async function reload(opts){
       DATA = JSON.parse(JSON.stringify(SEED));
       CORE_READY = true;
       invalidatePanelsForData("margin");
-      if(DATASET_AT.margin) renderPanel("delivery", true);
       const hint = location.protocol === "file:"
         ? "当前是 file:// 打开，无法调用在线数据接口。请通过在线部署地址访问。"
         : `未连接在线数据服务（${e.message}）。请检查网络后点击此处重试。`;
