@@ -92,7 +92,10 @@ function publicUser(u) {
   return { username: u.username, role: u.role || "viewer", displayName: u.displayName || u.username };
 }
 function verifyUser(username, password) {
-  const user = USERS.find(u => u.username === username && hashPassword(u.salt, password) === u.passwordHash);
+  /* 账号不区分大小写、密码忽略首尾空白（手机输入法/复制粘贴常带空格或自动大写） */
+  const name = String(username || "").trim().toLowerCase();
+  const pass = String(password || "").trim();
+  const user = USERS.find(u => String(u.username || "").toLowerCase() === name && hashPassword(u.salt, pass) === u.passwordHash);
   return user ? publicUser(user) : null;
 }
 function signToken(user) {
