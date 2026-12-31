@@ -1431,7 +1431,7 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
         .sort((a, b) => a.name.localeCompare(b.name, "zh"));
     };
     return {
-      updatedAt: stamp(), asOf,
+      updatedAt: src.uploadedAt || bundle.updatedAt || stamp(), asOf,
       sourceFile: snap.filename || src.filename || "",
       newProducts: { rows: np.list, fields: np.fields, missing: np.missing, categories: catOf(np.list) },
       eliminated: { rows: el.list, fields: el.fields, missing: el.missing, categories: catOf(el.list) },
