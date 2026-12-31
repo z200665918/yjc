@@ -2170,8 +2170,20 @@ thead th{position:sticky;top:0;z-index:4!important}
   .ybEta{font-size:11.5px}
 }
 
-/* ==== 面板内局部骨架（数据未到时的占位，不遮挡整屏） ==== */
-.panelSkel{display:flex;flex-direction:column;align-items:center;gap:9px;margin:0 0 14px;padding:30px 16px;
+/* ==== 自动更新（通道 A）接入状态条 ==== */
+.dcIngest{margin-bottom:14px;padding:11px 12px;border-radius:10px;background:rgba(188,156,70,.07);border:1px dashed var(--line2)}
+.dcIngestHead{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;font-weight:700;color:var(--txt);margin-bottom:8px}
+.dcIngestSum{font-weight:400;color:var(--txt3);font-size:11px}
+.dcIngestChips{display:flex;flex-wrap:wrap;gap:6px}
+.dcChip{display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:99px;font-size:11px;
+  border:1px solid var(--line2);color:var(--txt2);background:var(--surface2)}
+.dcChip i{font-style:normal;font-size:10px;padding:1px 5px;border-radius:99px;background:rgba(0,0,0,.06)}
+.dcChip.on{border-color:rgba(180,138,30,.5);color:var(--brand)}
+.dcChip.on i{background:rgba(180,138,30,.16)}
+.dcChip.hold i{background:rgba(200,160,60,.14)}
+.dcChip.off{opacity:.72}
+
+/* ==== 面板内局部骨架（数据未到时的占位，不遮挡整屏） ==== */.panelSkel{display:flex;flex-direction:column;align-items:center;gap:9px;margin:0 0 14px;padding:30px 16px;
   border:1px dashed var(--line2);border-radius:12px;background:var(--surface2);color:var(--txt3);
   font-size:11.5px;text-align:center;line-height:1.6}
 .panelSkel b{color:var(--txt);font-size:13px;font-weight:700}
@@ -2669,6 +2681,7 @@ thead th{position:sticky;top:0;z-index:4!important}
     </div>
     <div class="tip">13 个源文件独立上传、独立更新：上传一个模块只更新该模块，其余模块与历史版本不受影响；每次上传自动保存为历史版本，可随时倒查与恢复。</div>
     <div class="dcWhBar" id="dcWhBar">当前仓库：<b id="dcWhName">铜仁云聚仓</b> · 铜仁与重庆数据独立存放、互不干扰</div>
+      <div class="dcIngest" id="dcIngest" style="display:none"></div>
     <div class="dcTabs">
       <button type="button" class="dcTab on" data-dctab="upload">模块上传</button>
       <button type="button" class="dcTab" data-dctab="history">历史版本倒查</button>
@@ -6366,9 +6379,30 @@ function dcOpen(){
   const whNameEl = $("#dcWhName");
   if(whNameEl) whNameEl.textContent = warehouseName();
   dcLoadModules();
+  dcRenderIngest();
   ensureXlsx().catch(()=>{}); /* 空闲预加载解析组件，点上传时无需等待 */
 }
 function dcClose(){ $("#dataOverlay").style.display = "none"; }
+/* 通道 A 自动更新接入状态：未接入只显示灰色标签，不抛错、不影响人工上传 */
+async function dcRenderIngest(){
+  const box = $("#dcIngest"); if(!box) return;
+  try{
+    const r = await fetch(bustCache((apiBases()[0] || "") + "/api/ingest/modules"), { credentials:"same-origin", cache:"no-store" });
+    const j = await r.json();
+    if(!j || !Array.isArray(j.modules)) { box.style.display = "none"; return; }
+    const s = j.summary || {};
+    const list = j.modules.filter(m => m.channel === "A");
+    box.style.display = "block";
+    box.innerHTML =
+      `<div class="dcIngestHead"><span>自动更新（接口直取）</span>` +
+      `<span class="dcIngestSum">已接入 ${s.ready || 0} · 未接入 ${s.notConnected || 0} · 暂缓 ${s.deferred || 0}</span></div>` +
+      `<div class="dcIngestChips">` + list.map(m => {
+        const cls = m.status === "ready" ? "on" : (m.status === "deferred" ? "hold" : "off");
+        const txt = m.status === "ready" ? "已接入" : (m.status === "deferred" ? "暂缓" : "未接入");
+        return `<span class="dcChip ${cls}" title="${esc(m.reason || "")}">${esc(m.name)}<i>${txt}</i></span>`;
+      }).join("") + `</div>`;
+  }catch(_){ box.style.display = "none"; }
+}
 $("#dataCenterBtn")?.addEventListener("click", dcOpen);
 $("#dcClose")?.addEventListener("click", dcClose);
 $("#dcMigrateBtn")?.addEventListener("click", ()=>{

@@ -9,6 +9,8 @@ import { authConfig } from "./_auth.generated.js";
 import { MODULES, WAREHOUSES } from "./_modules.generated.js";
 import { createWarehouseData } from "./_warehouse.js";
 import { agiConfigured, agiSearch, agiDocument, agiInvoke } from "./_lemon-agi.js";
+import { runIngest, todayInShanghai, extractSheets } from "./_ingest.js";
+import { listIngestStatus, ingestStatusOf, readyModules, getIngestConfig } from "./_ingest.registry.js";
 
 /* ---------- 共享工具（CORS、gzip 压缩、鉴权） ---------- */
 const CORS = {
@@ -148,6 +150,9 @@ const GH_TOKEN = process.env.GITHUB_TOKEN || "";
 const GH_REPO = process.env.GITHUB_REPO || "z200665918/YJC";
 const GH_BRANCH = process.env.GITHUB_BRANCH || "main";
 const GH_API = process.env.GITHUB_API_BASE || "https://api.github.com/repos";
+/* 通道 A 自动更新：入库令牌与可选告警（未配置时功能降级，不影响看板本身） */
+const INGEST_TOKEN = process.env.INGEST_TOKEN || "";
+const FEISHU_WEBHOOK = process.env.FEISHU_WEBHOOK || "";
 const DATA_STORE_NAME = "yjc_data_store";
 const STAGING_STORE_NAME = "yjc_upload_staging";
 let DATA_STORE = null;
@@ -1334,6 +1339,162 @@ async function handleStagingStatus(url, request) {
 }
 
 /* 一次性迁移：将已上传在 GitHub 仓库中的历史数据导入 EdgeOne Blob（保留原历史版本） */
+/* ================= 通道 A：接口直取入库（ingest） =================
+   鉴权：INGEST_TOKEN（X-Ingest-Token 或 Authorization: Bearer），未配置时整体 503 降级。
+   链路：规范化 → 校验 → 幂等 → 写快照 → 切 current → 回读校验 → 运行记录 → 可选飞书告警。 */
+const INGEST_RUNS_PATH = wh => `${STORE_PREFIX}/${wh}/ingest-runs.json`;
+function ingestTokenOf(request) {
+  const h = request.headers.get("x-ingest-token");
+  if (h) return String(h).trim();
+  const m = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") || "");
+  return m ? m[1].trim() : "";
+}
+function safeEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function requireIngestToken(request) {
+  if (!INGEST_TOKEN)
+    return json({ ok: false, code: "NOT_CONFIGURED", error: "服务端未配置 INGEST_TOKEN，自动更新接口未启用" }, 503, request);
+  const tok = ingestTokenOf(request);
+  if (!tok) return json({ ok: false, code: "UNAUTHORIZED", error: "缺少 X-Ingest-Token 或 Authorization: Bearer" }, 401, request);
+  if (!safeEqual(tok, INGEST_TOKEN)) return json({ ok: false, code: "FORBIDDEN", error: "INGEST_TOKEN 不匹配" }, 403, request);
+  return null;
+}
+async function notifyFeishu(text) {
+  if (!FEISHU_WEBHOOK) return;                       // 未配置则静默降级：只写运行记录
+  try {
+    await fetch(FEISHU_WEBHOOK, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ msg_type: "text", content: { text } })
+    });
+  } catch (_) {}
+}
+async function readIngestRuns(wh) {
+  try {
+    const store = await getDataStore();
+    const buf = await blobReadRaw(store, INGEST_RUNS_PATH(wh), "strong");
+    if (!buf) return [];
+    const j = JSON.parse(buf.toString("utf8"));
+    return Array.isArray(j.runs) ? j.runs : [];
+  } catch (_) { return []; }
+}
+async function appendIngestRun(wh, rec) {
+  const runs = await readIngestRuns(wh);
+  const store = await getDataStore();
+  await store.set(INGEST_RUNS_PATH(wh), JSON.stringify({ warehouse: wh, updatedAt: stamp(), runs: [rec, ...runs].slice(0, 90) }));
+}
+/* 写快照 + 切 current + 回读校验；任一步失败回滚到上一版本 */
+async function commitIngestSnapshot(wh, key, ts, snapshot, meta) {
+  const before = await loadManifest(wh);
+  const state0 = (before.modules && before.modules[key]) || { current: null, history: [] };
+  const prevCurrent = state0.current || null;
+  const prevHistory = Array.isArray(state0.history) ? state0.history.slice() : [];
+  await commitManifest(wh, (mf) => {
+    const state = mf.modules[key] || { current: null, history: [] };
+    const history = Array.isArray(state.history) ? state.history : [];
+    const snapshotMeta = {
+      ts, filename: meta.filename, uploadedAt: stamp(), uploadedBy: meta.uploadedBy || "ingest",
+      commitSha: "", sheetNames: snapshot.sheetNames, rowCount: meta.rowCount, gzipParts: 0,
+      dataDate: meta.dataDate, contentHash: meta.contentHash, source: "ingest"
+    };
+    mf.modules[key] = { current: snapshotMeta, history: history.concat([snapshotMeta]).slice(-60) };
+    return { files: buildSnapshotFiles(wh, key, ts, snapshot), result: { ts } };
+  });
+  const verified = await verifyCurrent(wh, key, ts, 4000);
+  if (!verified) {
+    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    throw new Error("写入后当前版本切换未生效，已回滚到上一版本");
+  }
+  const readback = await verifySnapshotReadable(wh, key, ts, meta.rowCount, { strictRows: true });
+  if (!readback.ok) {
+    await rollbackSnapshot(wh, key, ts, prevCurrent, prevHistory);
+    throw new Error(`快照回读校验失败（${readback.error}），已回滚到上一版本`);
+  }
+  invalidateManifest(wh);
+  try { HUB_SUMMARY_CACHE.delete(wh); } catch (_) {}
+  return { ts, rowCount: readback.rowCount };
+}
+function ingestDeps() {
+  return {
+    getManifest: wh => loadManifest(wh),
+    commit: commitIngestSnapshot,
+    appendRun: appendIngestRun,
+    stamp, now: () => Date.now(),
+    notify: notifyFeishu
+  };
+}
+async function handleIngestDataset(request) {
+  const denied = requireIngestToken(request); if (denied) return denied;
+  let body = null;
+  try { body = await request.json(); } catch (_) {
+    return json({ ok: false, code: "BAD_JSON", error: "请求体不是合法 JSON" }, 400, request);
+  }
+  let wh;
+  try { wh = normalizeWarehouse(body && body.warehouse); } catch (e) {
+    return json({ ok: false, code: "BAD_WAREHOUSE", error: e.message }, 400, request);
+  }
+  const res = await runIngest({ payload: body, warehouse: wh, deps: ingestDeps() });
+  return json(res, res.ok ? 200 : (res.status || 500), request);
+}
+async function handleIngestStatus(url, request) {
+  let wh;
+  try { wh = normalizeWarehouse(url.searchParams.get("warehouse")); } catch (e) {
+    return json({ ok: false, error: e.message }, 400, request);
+  }
+  const limit = Math.min(90, Math.max(1, Number(url.searchParams.get("limit")) || 20));
+  const runs = (await readIngestRuns(wh)).slice(0, limit);
+  return json({ ok: true, warehouse: wh, modules: listIngestStatus(), count: runs.length, runs }, 200, request);
+}
+async function handleIngestModules(request) {
+  const modules = listIngestStatus();
+  const summary = {
+    total: modules.length,
+    ready: modules.filter(m => m.status === "ready").length,
+    notConnected: modules.filter(m => m.status === "not-connected").length,
+    deferred: modules.filter(m => m.status === "deferred").length
+  };
+  return json({ ok: true, summary, modules }, 200, request);
+}
+/* 拉取入口：注册表 ready 后可用；返回体形状不认识时明确 502，不硬猜结构 */
+async function handleIngestPull(request) {
+  const denied = requireIngestToken(request); if (denied) return denied;
+  let body = {};
+  try { body = (await request.json()) || {}; } catch (_) {}
+  let wh;
+  try { wh = normalizeWarehouse(body.warehouse); } catch (e) {
+    return json({ ok: false, code: "BAD_WAREHOUSE", error: e.message }, 400, request);
+  }
+  if (!agiConfigured())
+    return json({ ok: false, code: "NOT_CONFIGURED", error: "服务端未配置 LEMON_AGI_TOKEN" }, 503, request);
+  const date = body.date || todayInShanghai();
+  const targets = body.module ? [getIngestConfig(body.module)].filter(Boolean) : readyModules();
+  if (!targets.length)
+    return json({ ok: true, date, results: [], message: "通道 A 暂无已接入模块（注册表里 abilityCode 仍为占位）" }, 200, request);
+  const results = [];
+  for (const cfg of targets) {
+    const st = ingestStatusOf(cfg.key);
+    if (st.status !== "ready") { results.push({ module: cfg.key, status: st.status, reason: st.reason }); continue; }
+    try {
+      const raw = await agiInvoke({ ability_code: cfg.abilityCode, query: { dataDate: date, warehouse: wh } });
+      const shaped = extractSheets(cfg, raw);
+      const r = await runIngest({
+        payload: { warehouse: wh, module: cfg.key, dataDate: date, source: "agi", ...shaped },
+        warehouse: wh, deps: ingestDeps()
+      });
+      results.push({ module: cfg.key, status: r.ok ? r.result : "failed", ...r });
+    } catch (e) {
+      const code = (e && e.code) || "PULL_FAILED";
+      await appendIngestRun(wh, { channel: "A", module: cfg.key, warehouse: wh, at: stamp(), dataDate: date,
+        result: "failed", error: String((e && e.message) || e), code, durationMs: 0 }).catch(() => {});
+      results.push({ module: cfg.key, status: "failed", code, error: String((e && e.message) || e) });
+    }
+  }
+  return json({ ok: results.every(r => r.status !== "failed"), date, results }, 200, request);
+}
+
 async function handleMigrateFromGithub(request) {
   const user = requireAdmin(request);
   if (!user) return json({ ok: false, error: "仅管理员可执行数据迁移" }, 403, request);
@@ -1491,6 +1652,10 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/migrate-from-github" && method === "POST") return await handleMigrateFromGithub(request);
     if (pathname === "/api/modules" && method === "GET") return await handleModules(url, request);
+    if (pathname === "/api/ingest/dataset" && method === "POST") return await handleIngestDataset(request);
+    if (pathname === "/api/ingest/pull" && method === "POST") return await handleIngestPull(request);
+    if (pathname === "/api/ingest/status" && method === "GET") return await handleIngestStatus(url, request);
+    if (pathname === "/api/ingest/modules" && method === "GET") return await handleIngestModules(request);
     if (pathname === "/api/history" && method === "GET") return await handleHistory(url, request);
     if (pathname === "/api/snapshot" && method === "GET") return await handleSnapshot(url, request);
     if (pathname === "/api/blob/upload-url" && method === "POST") return await handleBlobUploadUrl(request);
