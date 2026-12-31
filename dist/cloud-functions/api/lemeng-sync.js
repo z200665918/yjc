@@ -202,6 +202,19 @@ async function writeToDashboard(baseUrl, warehouse, module, rows, meta) {
 export async function onRequestPost(context) {
   const { request } = context;
   const url = new URL(request.url);
+  /* 路由容灾：functions 路由配置异常时，平台可能把全部 /api/* 都落到本文件，
+     实测表现为 /api/session、/api/login、/api/health 全都返回 {"ok":false,"error":"forbidden"}，
+     整站无法登录。非本路由的请求转交主入口处理，避免单个调度配置把整站接口打挂。 */
+  if (!/^\/api\/lemeng-sync\/?$/.test(url.pathname)) {
+    try {
+      const main = await import("./[[default]].js");
+      return await main.default(context);
+    } catch (e) {
+      return new Response(JSON.stringify({
+        ok: false, error: "route_fallback_failed", path: url.pathname, detail: String(e && e.message)
+      }), { status: 500, headers: { "Content-Type": "application/json" } });
+    }
+  }
   const cronSecret = process.env.CRON_SECRET || "";
   const got = request.headers.get("x-cron-secret") || url.searchParams.get("cron_secret") || "";
   const ua = request.headers.get("user-agent") || "";

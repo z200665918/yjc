@@ -6,17 +6,7 @@
   "nodeVersion": "20.18.0",
   "cloudFunctions": {
     "nodejs": {
-      "maxDuration": 120,
-      "schedules": [
-        {
-          "name": "lemeng-sync-daily",
-          "path": "/api/lemeng-sync",
-          "cron": "0 8 * * *",
-          "timezone": "Asia/Shanghai",
-          "method": "POST",
-          "headers": { "x-edgeone-cron": "1" }
-        }
-      ]
+      "maxDuration": 120
     }
   }
 }
