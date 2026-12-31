@@ -189,7 +189,7 @@ export async function runIngest({ payload, warehouse, deps, configOverride }) {
     rec = { ...base, dataDate, rows: norm.dataRows, sheetName: norm.sheetName, contentHash: hash,
       result: "updated", durationMs: 0, error: "", warnings };
 
-    if (cur && cur.contentHash === hash && cur.dataDate === dataDate) {
+    if (cur && cur.contentHash === hash && cur.dataDate === dataDate && /^\d{8}_\d{6}(_\d+)?$/.test(String(cur.ts || ""))) {
       rec.result = "skipped";
       rec.durationMs = (deps.now ? deps.now() : Date.now()) - t0;
       await deps.appendRun(warehouse, rec).catch(() => {});
