@@ -1612,7 +1612,8 @@ export default async function onRequest(context) {
     }
     if (pathname === "/api/session") {
       const user = currentUser(request);
-      return json({ ok: true, authRequired: AUTH_ENABLED, user }, 200, request);
+      /* accountCount 只给账号数量（不含账号名/哈希），用于远程判断线上产物里的账号集是否被覆盖成单账号 */
+      return json({ ok: true, authRequired: AUTH_ENABLED, accountCount: USERS.length, user }, 200, request);
     }
     /* 数据快照健康检查：逐模块回读当前版本，精确定位「上传成功但看板仍显示内置数据」的原因 */
     if (pathname === "/api/diag") {
