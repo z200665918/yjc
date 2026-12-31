@@ -58,8 +58,8 @@ log("0. 注册表接入状态（全部模块）", {
   deferredDetail: all.filter(m => m.status === "deferred").map(m => `${m.key}（${m.reason}）`)
 });
 const readyKeys = all.filter(m => m.status === "ready").map(m => m.key).sort().join(",");
-ck("4 个模块已接入（abc-analysis / dept-summary / store-business-daily / store-goods）",
-  summary.ready === 4 && readyKeys === "abc-analysis,dept-summary,store-business-daily,store-goods", "ready=" + readyKeys);
+ck("3 个模块已接入（dept-summary / store-business-daily / store-goods）",
+  summary.ready === 3 && readyKeys === "dept-summary,store-business-daily,store-goods", "ready=" + readyKeys);
 
 /* ---------- 1. 未接入模块：应 NOT_CONNECTED 而不是抛错 ---------- */
 const r1 = await runIngest({ payload: base({ module: "region-stock", rows: mkRows(1500) }), warehouse: "tongren", deps });

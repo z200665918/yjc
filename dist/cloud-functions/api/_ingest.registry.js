@@ -16,11 +16,14 @@ export const AGI_GATEWAY = "https://cloud.nhsoft.cn/agi/api";
 export const INGEST_MODULES = [
   {
     key: "abc-analysis", name: "ABC分析", channel: "A", freq: "daily",
-    abilityCode: "nhsoft.report.ai.abcanalysis.find",
-    sheetName: "ABC分析",
+    /* 接口 nhsoft.report.ai.abcanalysis.find 实测：84 家门店全量 13.6 万行、原始响应约 120MB（34 字段/行）。
+       本地实测约 55 秒；线上云函数实测 110 秒仍未下载完（已超 120 秒上限）→ 暂不纳入自动同步，保留人工上传。
+       取数器已写好（_lemeng-sync.js fetchAbc，流式逐行解析），待平台时长/带宽允许或改为分批暂存后把 abilityCode 填回即可启用。 */
+    abilityCode: "TODO_ABC_HEAVY", sheetName: "ABC分析",
     requiredColumns: [["门店编号", "门店名称"], ["商品代码"], ["商品名称"], ["销售金额"]],
-    verified: true, minRows: 1000, dateField: "dataDate",
-    warnDelta: 0.3, rejectDelta: 0.6, headerRow: 2
+    verified: false, minRows: 1000, dateField: "dataDate",
+    warnDelta: 0.3, rejectDelta: 0.6, headerRow: 2,
+    note: "接口单次返回约 120MB（13.6 万行 × 34 字段），线上云函数 120 秒内无法完成取数入库（实测 110 秒超时），暂保留人工上传"
   },
   {
     key: "dept-summary", name: "部门汇总", channel: "A", freq: "daily",

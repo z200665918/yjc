@@ -4,7 +4,7 @@
  * 说明：
  *   1) 本脚本不直接连乐檬，乐檬令牌只存在于服务端（EdgeOne 环境变量 LEMON_AGI_TOKEN）；
  *      本脚本只持有 INGEST_TOKEN（仅能调用 /api/ingest/*）。
- *   2) 逐个模块单独请求，避免 ABC 分析（全量约 13.6 万行）等重模块把整次云函数调用拖过 120 秒上限。
+ *   2) 逐个模块单独请求，避免把大模块（门店商品汇总约 5.5 万行）与其他模块挤在同一次云函数调用里超时。
  *   3) 服务端需配置环境变量 INGEST_TOKEN；未配置时只能在网页「数据上传与历史」用管理员账号点击「从乐檬AGI同步」。
  */
 const BASE_URL = String(process.env.BASE_URL || process.env.DASHBOARD_BASE_URL || "").replace(/\/+$/, "");
@@ -47,8 +47,8 @@ async function call(path, init) {
     }
     targets = [MODULE];
   }
-  /* 轻量模块先跑，ABC 分析放最后 */
-  targets.sort((a, b) => (a === "abc-analysis" ? 1 : 0) - (b === "abc-analysis" ? 1 : 0));
+  /* 轻量模块先跑，门店商品汇总（约 5.5 万行）放最后 */
+  targets.sort((a, b) => (a === "store-goods" ? 1 : 0) - (b === "store-goods" ? 1 : 0));
 
   const results = [];
   for (const key of targets) {

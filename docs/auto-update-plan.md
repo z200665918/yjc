@@ -225,3 +225,29 @@
 - `cloud-functions/api/[[default]].js`：新增 `/api/ingest/run`、`/api/ingest/status` 两个路由，内部复用现有 upload/commit 逻辑。
 - `.github/workflows/daily-ingest.yml`（新）：cron + `workflow_dispatch`，调用部署域名上的 `/api/ingest/run`。
 - 前端：仅在「数据上传与历史」增加“最近运行记录”展示（复用 `/api/ingest/status`）。
+
+
+---
+
+## 11. 实施结果（2026-12-31，通道 A 已上线）
+
+以**服务端直连乐檬 AGI REST 网关**（`https://cloud.nhsoft.cn/agi/api/<ability_code>`，令牌 `LEMON_AGI_TOKEN`，仅授权铜仁账套）实现「取数 → 校验 → 写快照 → 切版本 → 回读校验 → 回滚保护」全链路，不需要文件形态、不需要人工上传。
+
+| 模块 | 状态 | 接口 / 说明 | 线上实测 |
+|---|---|---|---|
+| `store-business-daily` | 已接入 | `nhsoft.report.ai.itemtransfer.find`（branch+audit_date，本月 1 日~当日） | 791 行，3 秒内 |
+| `dept-summary` | 已接入 | `nhsoft.report.ai.categorydistribution.find`（department，中心 666，金额取反） | 8 行，3 秒内 |
+| `store-goods` | 已接入 | `nhsoft.report.ai.itemtransfer.find`（branch+item） | 54,692 行，约 28 秒（云端） |
+| `abc-analysis` | 仍人工上传 | `nhsoft.report.ai.abcanalysis.find` 单次返回约 120MB（13.6 万行 × 34 字段），本地 55 秒、**线上 110 秒仍未下载完**（超 120 秒函数上限）；取数器 `fetchAbc` 已保留，后续可改分批暂存后启用 | 实测超时 |
+| 其余 9 个 | 仍人工上传 | 见 `_ingest.registry.js` 各模块 `note`（库存按店分页总量过大、口径待核对或暂缓） | — |
+
+**关键实现点**
+
+- `_ingest.registry.js`：模块注册表，`headerRow: 2` 让接口快照表头落在第 2 行，sheet 名沿用「部门汇总 / 营业日汇总 / 门店商品汇总」，与 `_warehouse.js` 的 `sheetWithHeader(snap, 2, …)` 完全对齐。
+- `_lemeng-sync.js`：取数器；ABC 与门店商品汇总用流式逐行解析（不整包 `JSON.parse`），512MB 堆内可跑 ABC 全量。
+- `_ingest.js`：规范化/必填列/行数下限/日期合法性/环比阈值/幂等；版本 ts 采用 `YYYYMMDD_HHmmss`（与人工上传一致，`loadBundle` 按 ts 前 8 位识别当日版本）。
+- `[[default]].js`：`/api/ingest/{dataset,pull,status,modules}`；鉴权 `X-Ingest-Token`（`INGEST_TOKEN`）或管理员登录态；未配置 `INGEST_TOKEN` 时管理员可在面板触发。
+- 前端「数据上传与历史」新增「乐檬 AGI 自动更新」状态条与「从乐檬AGI同步」按钮（管理员可用，逐模块请求，完成后自动刷新看板）。
+- 触发：面板按钮 / `.github/workflows/daily-ingest.yml`（手动触发，cron 注释待启用）/ 本地 `node scripts/ingest-run.js`（需站点配置 `INGEST_TOKEN`）。
+- 已验证：同步后 `/api/dashboard?warehouse=tongren&fresh=1` 的 `sourceFiles` 显示 `乐檬门店营业日_2026-12-31.json / 乐檬部门汇总_2026-12-31.json`，部门合计与营业日合计均为 681.29 万，口径一致。
+- 警告：重庆账套（`chongqing`）当前令牌未授权，自动同步会明确报错并提示人工上传。
