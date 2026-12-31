@@ -4691,6 +4691,9 @@ const PANEL_RENDERERS = {
 };
 const PANEL_READY = {};
 let BULK_LOADING = false;
+/* 主数据（/api/dashboard）是否已就位：配送计划板块同时依赖它和毛利率数据，
+   并发预取时毛利率可能先到，不能在主数据还是内置演示快照时就把配送面板渲染定型。 */
+let CORE_READY = false;
 function panelDataReady(panel){
   const need = PANEL_DATASET[panel];
   return !need || !!DATASET_AT[need];
@@ -4765,8 +4768,12 @@ function applyHeavy(key, d){
     if(key==="lifecycle") PL_DATA = d;
     DATASET_AT[key] = Date.now();
     invalidatePanelsForData(key);
-    /* 数据一到就渲染对应板块（初始加载期间也做，渲染耗时摊到各次网络等待里） */
-    for(const panel of DATA_PANELS[key] || []) renderPanel(panel, true);
+    /* 数据一到就渲染对应板块（初始加载期间也做，渲染耗时摊到各次网络等待里）；
+       配送面板依赖主数据，主数据未到时先跳过，等 DATA 赋值后再渲染 */
+    for(const panel of DATA_PANELS[key] || []){
+      if(panel === "delivery" && !CORE_READY) continue;
+      renderPanel(panel, true);
+    }
   }
   updateShortageTabLabel();
   if(LOAD_STATE.part && LOAD_STATE.part[key]) loadPhase(key, 3);   // 数据已就绪，进入渲染阶段
@@ -4797,8 +4804,8 @@ function ensureHeavy(key, loader, opts){
   heavyPromises[key] = p;
   return p;
 }
-/* 并发预取：各数据集互不依赖，串行等待纯属浪费；并发限制 2 路，兼顾速度与云端内存峰值 */
-const PREFETCH_CONCURRENCY = 2;
+/* 并发预取：各数据集互不依赖；派生数据已落盘缓存，允许 5 路并发同时发起，整体耗时取最慢一路而非相加 */
+const PREFETCH_CONCURRENCY = 5;
 async function prefetchAllDatasets(opts){
   const o = opts || {};
   const run = ++PREFETCH_RUN;
@@ -4885,6 +4892,7 @@ async function reload(opts){
   PREFETCH_RUN += 1;                                   // 作废仍在跑的预取队列
   DATASET_DAY = beijingYmd(0);
   PL_DATA = null;
+  CORE_READY = false;
   BULK_LOADING = true;
   PENDING_TIP = false;
   /* 本次加载的全部板块一次性登记（含大表与收尾渲染），权重从 0 开始固定，加载层直到所有板块真正就绪才收起 */
@@ -4904,6 +4912,10 @@ async function reload(opts){
     if(storeA) SA = storeA;
     if(hubSum) HUB_SUMMARY = hubSum;
     $("#offlineTip").style.display = "none";
+    /* 主数据到位后立刻重渲染配送板块，丢弃之前用内置快照渲染的占位结果 */
+    CORE_READY = true;
+    invalidatePanelsForData("margin");
+    if(DATASET_AT.margin) renderPanel("delivery", true);
   }catch(e){
     if(e && e.status === 401){
       /* 未登录 / 会话失效：不显示离线提示、不退回内置快照，等登录成功后重新加载 */
@@ -4911,6 +4923,9 @@ async function reload(opts){
     }else{
       console.error("接口不可用，使用内置数据：", e);
       DATA = JSON.parse(JSON.stringify(SEED));
+      CORE_READY = true;
+      invalidatePanelsForData("margin");
+      if(DATASET_AT.margin) renderPanel("delivery", true);
       const hint = location.protocol === "file:"
         ? "当前是 file:// 打开，无法调用在线数据接口。请通过在线部署地址访问。"
         : `未连接在线数据服务（${e.message}）。请检查网络后点击此处重试。`;

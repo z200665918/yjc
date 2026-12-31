@@ -499,7 +499,7 @@ function hubSummarySignature(mf) {
    按「所依赖模块的当前版本号」做签名，签名一致直接读回上次算好的派生结果；任一模块上传后签名变化自动重算。 */
 function datasetCachePath(wh, kind) { return `data/store/${wh}/cache/${kind}.json`; }
 /* 派生算法或时间口径变更时递增版本号，让旧缓存自动失效 */
-const DATASET_CACHE_VERSION = "v2";
+const DATASET_CACHE_VERSION = "v3";
 function datasetSignature(mf, keys) {
   const m = (mf && mf.modules) || {};
   const ts = k => (m[k] && m[k].current && m[k].current.ts) || "-";

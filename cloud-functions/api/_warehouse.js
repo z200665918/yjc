@@ -445,6 +445,15 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
     const daily = { ...(base.daily || {}) };
     const stores = (base.stores || []).map(s => ({ ...s }));
     const storeMap = new Map(stores.map((s, i) => [`${s.date}|${s.name}`, i]));
+    /* 门店周期计划基线：新版《门店-营业日汇总》只有实际配送金额、没有计划额列，
+       源表缺计划列时必须沿用基础数据里每家门店的周期计划额。
+       旧实现把固定列号 14（调入金额）当计划额，67 家门店计划被写成几十元，
+       门店累计计划合计从 492 万掉到 41 万，达成率被算成 1600%+。 */
+    const basePlanOf = new Map();
+    for (const st of (base.stores || [])) {
+      const n = text(st.name), p = num(st.plan);
+      if (n && p > 0) basePlanOf.set(n, Math.max(basePlanOf.get(n) || 0, p));
+    }
     const dayAct = new Map(), dayPlan = new Map(), catAct = new Map(), regionOf = new Map();
 
     const areaRows = findSheet(bundle.modules["supervisor-areas"], [/片区|督导/]) || [];
@@ -458,17 +467,20 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       const sh = sheetWithHeader(daySnap, 2, [/工作表0|营业日|门店-营业日/]);
       if (sh) {
         const C = {
-          date: col(sh.header, ["日期", "营业日期"], 4),
-          store: col(sh.header, ["门店名称", "调往门店名称"], 7),
-          plan: col(sh.header, ["计划额(元)", "计划金额"], 14),
-          act: col(sh.header, ["实际额(元)", "实际金额", "销售额"], 15)
+          date: col(sh.header, ["营业日", "日期", "营业日期"], 4),
+          store: col(sh.header, ["调往门店名称", "门店名称", "配送门店名称"], 7),
+          /* 不用固定列号兜底：新版源表没有计划列，旧兜底 14 会命中"调入金额" */
+          plan: col(sh.header, ["计划额(元)", "计划金额", "计划额"], -1),
+          act: col(sh.header, ["配送金额合计", "实际额(元)", "实际金额", "销售额"], 15)
         };
         for (const r of sh.data) {
           const date = toYmd(r[C.date]), name = text(r[C.store]);
           if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !isStoreName(name)) continue;
-          const act = num(r[C.act]), plan = num(r[C.plan]);
+          const act = num(r[C.act]);
+          const rawPlan = C.plan >= 0 ? num(r[C.plan]) : 0;
+          const plan = rawPlan > 0 ? rawPlan : (basePlanOf.get(name) || 0);
           dayAct.set(date, (dayAct.get(date) || 0) + act);
-          if (plan > 0) dayPlan.set(name, Math.max(dayPlan.get(name) || 0, plan));
+          if (rawPlan > 0) dayPlan.set(name, Math.max(dayPlan.get(name) || 0, rawPlan));
           const key = `${date}|${name}`;
           if (storeMap.has(key)) {
             const rec = stores[storeMap.get(key)];
@@ -524,10 +536,18 @@ export function createWarehouseData({ ghGetFile, zipFiles, storePrefix = "data/s
       if (!regionMap.has(reg)) regionMap.set(reg, { plan: 0, act: 0 });
       regionMap.get(reg).act += (num(s.act) || 0) / 10000;
     }
-    for (const [name, plan] of dayPlan) {
-      const reg = regionOf.get(name) || "未分配";
-      if (!regionMap.has(reg)) regionMap.set(reg, { plan: 0, act: 0 });
-      regionMap.get(reg).plan = r2(regionMap.get(reg).plan + plan / 10000);
+    /* 只有源表确实带计划列时才按门店计划重算片区计划（覆盖基础值，不累加）；
+       没有计划列时沿用基础片区计划，避免把 0/调入金额叠加上去。 */
+    if (dayPlan.size) {
+      const regPlan = new Map();
+      for (const [name, plan] of dayPlan) {
+        const reg = regionOf.get(name) || "未分配";
+        regPlan.set(reg, (regPlan.get(reg) || 0) + plan / 10000);
+      }
+      for (const [reg, plan] of regPlan) {
+        if (!regionMap.has(reg)) regionMap.set(reg, { plan: 0, act: 0 });
+        regionMap.get(reg).plan = r2(plan);
+      }
     }
     const regions = [...regionMap.entries()].map(([name, v]) => ({ name, plan: r2(v.plan), act: r2(v.act) }));
     /* 配送计划的时间戳必须与其实际使用的基础文件一致：
