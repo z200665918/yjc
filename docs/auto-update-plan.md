@@ -324,11 +324,11 @@
 
 **方法**：读取 `GET /agi/api/...` 的 OpenAPI 文档（请求参数、响应字段）、线上 `/api/snapshot` 各模块表头与样例行、以及 `cloud-functions/api/_warehouse.js` 的消费逻辑；对候选接口用 2026-12 / 2027-01 日期窗口实测取数、比对商品代码交集与行数，并压测分页吞吐。
 
-**结论：1 个可接入（已启用），7 个确认不可接入**
+**结论：1 个可接入（已启用），7 个确认不可接入（另 order-check 为通道 B 人工）**
 
 | 模块 | 尝试过的接口 | 复核结论 |
 |---|---|---|
-| **abc-analysis** | `nhsoft.report.ai.abcanalysis.find` | **接入成功**。原实现串行 5 批、120s 超时；改为 `mapLimit` 并发 2（网关 >2 并发即返回 429）+ `agiStreamRows` 流式逐行解析，实测 2026-12 全月 **42.6s / 136,639 行 / 78 店**、2027-01-01 单日 **21.7s / 29,159 行**，压进云函数 120s 上限。已把 `verified` 置 true、`minRows` 设为 1，ready 由 4 → 5 |
+| **abc-analysis** | `nhsoft.report.ai.abcanalysis.find` | **接入成功**。原实现串行 5 批、120s 超时；初版 `mapLimit` 并发 2 在本地通过（42.6s），上线实测线上 PAT 并发上限更低，触发 **HTTP 429「PAT并发请求超限」** 及大响应偶发断连；改为 `mapLimit` 串行（limit=1）+ `agiStreamRows` 流式逐行解析 + 429/断连退避重试（重试前清空本批缓冲），实测 2026-12 全月 **75.2s / 136,639 行 / 78 店**、2027-01-01 单日 **35.8s / 29,473 行 / 75 店**，压进云函数 120s 上限。已把 `verified` 置 true、`minRows` 设为 1，ready 由 4 → 5 |
 | region-stock | `nhsoft.ama.ai.inventory.find` | 按店分页每页 200 条，全量 1000+ 页；网关限流严重（并发 3~5 持续 429，实测仅 **1.1~1.7 页/秒**），120s 只能取 150~200 页；商品类别还需 `base.ai.item.find` 补齐。维持人工 |
 | wholesale-orders | `whs.ai.wholesalebook.find` / `wholesaleorder.find` / `whs.ai.replenishmentorder.find` / `ama.ai.transfer.out.order.find` / `request.order.find` / `allocation.order.find` / `report.ai.wholesale.item.detail.find` | 源表《批发订单明细》来自「批发直配单据明细」**WB19691992612310001**（客户 铜仁-贵阳仓调货专用、仓库 云聚仓贵阳仓、190 行）。该单在 `wholesalebook.find`（fid + 7 天窗口 + 全部状态 + 8 种 date_type）与 `wholesaleorder.find` 均查无；12-25~31 的 28 张批发订单 / 37 张批发销售单与源表商品交集均 ≤19/190；「铜仁-贵阳仓调货专用」也不在 `whs.ai.client.find` 客户列表。疑为导出后已删除或外部系统生成，无法自动同步 |
 | guiyang-stock | `ama.ai.inventory.find` / `inventory.valid.find` / `report.ai.saleinventory.find` / `mercury.ai.*` / `wms.ai.stdinventoryln.find` | 源《贵阳可用库存》实为上述 WB 单据的**可用库存列**（4,745 SKU / 1,396,319 件）；贵阳楚聚直送仓 `196910418` 在三种库存接口下全为 0；「云聚仓贵阳仓」属 branch 99，铜仁令牌无门店权限（`base.ai.client.find` 提示 99 不在管理门店范围）。维持人工 |
@@ -342,7 +342,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `cloud-functions/api/_lemeng-sync.js` | `fetchAbc` 由串行 `for` 循环改 `mapLimit(batches, 2)` + `agiStreamRows` 流式解析；保留 `options.batchIndex` 单批调试；注释说明 429 与 120s 约束 |
+| `cloud-functions/api/_lemeng-sync.js` | `fetchAbc` 由串行 `for` 循环改 `mapLimit(batches, 1)` + `agiStreamRows` 流式解析；`agiStreamRows` 增 `retries`/`onAttemptStart` 退避重试（429/断连/超时最多重试 2 次，401/403/400 不重试）；`fetchStoreGoods` 也接入重试清零；保留 `options.batchIndex` 单批调试 |
 | `cloud-functions/api/_ingest.registry.js` | `abc-analysis` 由 `deferred` 改为 ready（`verified: true`、`minRows: 1`）；8 个 deferredReason 全部更新为 2027-01-01 实测结论 |
 | `docs/lemeng-agi-report-mapping.json` | `abc-analysis` 状态改为「已接入自动同步」，补实测耗时/行数与并发说明；`enabledStatus` 更新为 ready=5；同步其余模块复核结论 |
 | `README.md` | 「乐檬 AGI 自动更新」一节 4 → 5 个日频模块、9 → 8 个暂缓模块，列全继续人工上传的 8 个模块 |

@@ -160,7 +160,7 @@ function scanObjectEnd(s, start) {
 /* 流式读取接口结果行：ABC 分析全量约 13.6 万行 / 120MB+，整包 JSON.parse 会占用数百 MB 内存；
    这里边下载边逐行解析 rows 数组里的对象并回调 onRow，仅保留需要的字段。
    结构：{"code":0,"msg":"...","result":{"rows":[...]}} 或 {"code":0,"result":[...]}；业务错误仍按 code != 0 抛出。 */
-async function agiStreamRows(abilityCode, body, onRow, { timeoutMs = 110000 } = {}) {
+async function agiStreamRowsOnce(abilityCode, body, onRow, { timeoutMs = 110000 } = {}) {
   const token = agiToken();
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -263,6 +263,26 @@ async function agiStreamRows(abilityCode, body, onRow, { timeoutMs = 110000 } = 
   }
 }
 
+/* 流式取数的重试封装：网关对 PAT 有并发上限（HTTP 429「PAT并发请求超限」），
+   大响应也可能偶发断连；重试前由 onAttemptStart 清空本批已解析行，避免重复入库。 */
+async function agiStreamRows(abilityCode, body, onRow, { timeoutMs = 110000, retries = 2, onAttemptStart } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (onAttemptStart) onAttemptStart();
+    try {
+      return await agiStreamRowsOnce(abilityCode, body, onRow, { timeoutMs });
+    } catch (e) {
+      lastErr = e;
+      const fatal = e instanceof SyncError && (e.status === 400 || e.status === 401 || e.status === 403 || e.status === 502);
+      if (fatal || attempt >= retries) throw e;
+      const msg = String((e && e.message) || e);
+      const delay = /429|并发/.test(msg) ? 1600 * (attempt + 1) : 800 * (attempt + 1);
+      await sleep(delay);
+    }
+  }
+  throw lastErr;
+}
+
 function chunk(list, size) {
   const out = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
@@ -329,9 +349,12 @@ async function fetchAbc(ctx, win, opts = {}) {
       throw new SyncError(`options.batchIndex 超出范围（0~${batches.length - 1}）`, 400);
     batches = [batches[idx]];
   }
-  /* 全量 13.6 万行、原始响应约 120MB：分批并发 2（网关对 >2 并发返回 429），
-     每批流式逐行解析，避免整包 JSON.parse 撑爆云函数内存，同时把 5 批耗时压进 120s 上限 */
-  await mapLimit(batches, 2, async (batch) => {
+  /* 全量 13.6 万行、原始响应约 120MB：按 20 店串行分批 + 流式逐行解析。
+     线上 PAT 并发上限最低为 1（并发 2 实测 HTTP 429「PAT并发请求超限」），
+     串行 5 批实测约 75s，仍在云函数 120s 上限内；每批带 429/断连退避重试，
+     重试时清空本批缓冲，避免半截数据重复写入。 */
+  await mapLimit(batches, 1, async (batch) => {
+    const batchRows = [];
     await agiStreamRows("nhsoft.report.ai.abcanalysis.find", {
       bizday_start: win.start, bizday_end: win.end,
       summary_types: ["item"], count_types: ["sale"],
@@ -340,11 +363,12 @@ async function fetchAbc(ctx, win, opts = {}) {
       item_state_type: false, query_components: false
     }, (r) => {
       if (!r || !r.item_code) return;
-      data.push([
+      batchRows.push([
         r.branch_num, r.branch_name || "", r.item_code, r.item_name || "",
         num(r.sale_num), num(r.sale_money), r.item_department || "未分类"
       ]);
-    }, { timeoutMs: 110000 });
+    }, { timeoutMs: 110000, retries: 2, onAttemptStart: () => { batchRows.length = 0; } });
+    for (const row of batchRows) data.push(row);
     await sleep(200);
   });
   return { header, data, filename: `乐檬ABC_${win.end}.json` };
@@ -395,7 +419,7 @@ async function fetchStoreGoods(ctx, win) {
   }, (r) => {
     if (!r || !r.branch_name || !r.item_code) return;
     data.push([r.branch_num, r.branch_name, r.item_code, r.item_name || "", num(r.transfer_num), num(r.transfer_money)]);
-  }, { timeoutMs: 90000 });
+  }, { timeoutMs: 90000, onAttemptStart: () => { data.length = 0; } });
   return { header, data, filename: `乐檬门店商品汇总_${win.end}.json` };
 }
 

@@ -23,7 +23,7 @@ export const INGEST_MODULES = [
     requiredColumns: [["门店编号", "门店名称"], ["商品代码"], ["商品名称"], ["销售金额"]],
     verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6, headerRow: 2,
-    note: "nhsoft.report.ai.abcanalysis.find；20 店一批并发 2 + 流式逐行解析：实测 2026-12 全月 42.6s / 136,639 行 / 78 店，2027-01-01 单日 21.7s / 29,159 行"
+    note: "nhsoft.report.ai.abcanalysis.find；20 店一批串行 + 流式逐行解析 + 429 退避重试：实测 2026-12 全月 75.2s / 136,639 行 / 78 店，2027-01-01 单日 35.8s / 29,473 行 / 75 店"
   },
   {
     key: "dept-summary", name: "部门汇总", channel: "A", freq: "daily",

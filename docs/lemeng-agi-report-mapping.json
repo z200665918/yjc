@@ -20,8 +20,8 @@
       "key": "abc-analysis",
       "table": "ABC分析",
       "sourceSheet": "data / ABC分析（表头第 3 行）",
-      "status": "已接入自动同步（fetchAbc，20 店一批并发 2 + 流式逐行解析）",
-      "currentIngest": "2027-01-01 起 ready；本地实测 2026-12 全月 42.6s / 136,639 行 / 78 店，2027-01-01 单日 21.7s / 29,159 行",
+      "status": "已接入自动同步（fetchAbc，20 店一批串行 + 流式逐行解析 + 429 退避重试）",
+      "currentIngest": "2027-01-01 起 ready；实测 2026-12 全月 75.2s / 136,639 行 / 78 店，2027-01-01 单日 35.8s / 29,473 行 / 75 店",
       "primary": {
         "ability_code": "nhsoft.report.ai.abcanalysis.find",
         "interface_path": "/report/ai/nhsoft.report.ai.abcanalysis.find",
@@ -56,7 +56,7 @@
           "销售金额": "sale_money",
           "产品部门": "item_department"
         },
-        "note": "原串行 5 批在 120s 内跑不完；改 mapLimit 并发 2 + agiStreamRows 流式解析后压到 42.6s（网关对 >2 并发返回 429）。仍支持 options.batchIndex 只跑指定批次"
+        "note": "线上 PAT 并发上限为 1（并发 2 实测 429「PAT并发请求超限」），故改串行分批；agiStreamRows 带 429/断连重试与批次缓冲清空，保留 options.batchIndex 单批调试"
       }
     },
     {

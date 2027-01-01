@@ -158,7 +158,7 @@ git push -u origin main
 
 服务端直连乐檬 AGI REST 网关（`https://cloud.nhsoft.cn/agi/api/<ability_code>`，令牌 `LEMON_AGI_TOKEN` 仅存 EdgeOne 环境变量，当前授权铜仁账套）取数 → 规范化 → 校验 → 幂等（内容未变跳过）→ 写快照并切 current → 回读校验失败自动回滚 → 写运行记录/飞书告警。
 
-- **已接入 5 个日频模块**：`dept-summary`（部门汇总）、`store-business-daily`（门店-营业日汇总）、`store-goods`（门店商品汇总）、`goods-summary`（商品汇总，配送毛利 `transferprofit.find`，`unit_type=基本单位`）、`abc-analysis`（ABC分析，`abcanalysis.find`，20 店一批并发 2 + 流式解析，实测 12 月全月 42.6s / 13.7 万行）。
+- **已接入 5 个日频模块**：`dept-summary`（部门汇总）、`store-business-daily`（门店-营业日汇总）、`store-goods`（门店商品汇总）、`goods-summary`（商品汇总，配送毛利 `transferprofit.find`，`unit_type=基本单位`）、`abc-analysis`（ABC分析，`abcanalysis.find`，20 店一批串行 + 流式解析 + 429 退避重试，实测 12 月全月 75s / 13.7 万行）。
 - **其余 8 个模块**取数器已实现但暂缓自动同步（网关限流超时 / 无数据 / 口径待确认 / 无权限 / 凭证不在账套），逐项原因见 `cloud-functions/api/_ingest.registry.js` 与 `docs/lemeng-agi-report-mapping.json`；`order-check`、`guiyang-audit`、`ande-warning`、`store-sales-plan`、`supervisor-areas`、`guiyang-stock`、`wholesale-orders`、`region-stock` 继续人工上传。
 - **每日定时**：`.github/workflows/daily-ingest.yml` 已启用 cron，每日北京时间 08:30 / 13:30 自动同步；也可在仓库 Actions 页面手动触发（支持 `module` / `force` / `dry_run`）。触发前需在 GitHub 仓库 Secrets 配置下列之一：
   - `INGEST_TOKEN`（推荐，需与 EdgeOne 环境变量 `INGEST_TOKEN` 一致）；
