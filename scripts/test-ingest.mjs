@@ -181,6 +181,25 @@ log("11e. 月内骤降（700 → 100，-85%）", rDrop);
 ck("月内骤降仍拒绝 ROW_DELTA_REJECT", rDrop.ok === false && rDrop.code === "ROW_DELTA_REJECT");
 ck("骤降后当前版本未变", cur("region-stock").rowCount === 700);
 
+/* ---------- 11f. 上一版为人工上传、缺 dataDate 元数据：跨月首日应按 ts 推断旧周期，跳过环比而不是误拒 ---------- */
+{
+  const c = store.manifest.modules["region-stock"].current;
+  delete c.dataDate;
+  c.ts = "20261231_135514"; // 模拟线上 12-31 人工上传的「1231商品汇总.xlsx」版本元数据
+}
+const rNoDate = await runIngest({ payload: base({ module: "region-stock", dataDate: "2027-01-01", rows: mkRows(120, "M4") }), warehouse: "tongren", deps, configOverride: looseCfg });
+log("11f. 上一版缺 dataDate（ts=20261231_135514）跨月同步", { result: rNoDate.result, code: rNoDate.code, warnings: rNoDate.warnings });
+ck("缺 dataDate 时按 ts 推断跨月，不误拒", rNoDate.ok && rNoDate.result === "updated", rNoDate.error || "");
+ck("给出跨月跳过环比告警", Array.isArray(rNoDate.warnings) && rNoDate.warnings.some(w => /跨月/.test(w)));
+{
+  const c = store.manifest.modules["region-stock"].current;
+  delete c.dataDate; c.ts = ""; delete c.uploadedAt; // 连 ts 都没有：无法判断周期 → 跳过并告警
+}
+const rUnknown = await runIngest({ payload: base({ module: "region-stock", dataDate: "2027-01-01", rows: mkRows(100, "M5") }), warehouse: "tongren", deps, configOverride: looseCfg });
+log("11g. 上一版完全无日期线索", { result: rUnknown.result, code: rUnknown.code, warnings: rUnknown.warnings });
+ck("无日期线索时跳过环比并告警", rUnknown.ok && rUnknown.result === "updated"
+  && Array.isArray(rUnknown.warnings) && rUnknown.warnings.some(w => /缺少数据日期/.test(w)), rUnknown.error || "");
+
 /* ---------- 12. 路由层鉴权（直接调用真实 onRequest） ---------- */
 process.env.INGEST_TOKEN = "test-token-123";
 let auth = "skip";

@@ -87,6 +87,17 @@ export function normalizePayload(cfg, body) {
 }
 
 /* 校验：必填列（多选一）、行数下限、日期合法、环比阈值（与上一版比） */
+/* 版本所属数据日期：优先 dataDate 元数据；人工上传的历史版本没有该字段，按 ts(YYYYMMDD_HHmmss) 或 uploadedAt 推断月份 */
+export function inferVersionDate(cur) {
+  if (!cur) return "";
+  if (cur.dataDate) return String(cur.dataDate);
+  const ts = String(cur.ts || "").match(/^(\d{4})(\d{2})(\d{2})/);
+  if (ts) return `${ts[1]}-${ts[2]}-${ts[3]}`;
+  const up = String(cur.uploadedAt || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (up) return `${up[1]}-${up[2]}-${up[3]}`;
+  return "";
+}
+
 export function validateDataset(cfg, norm, ctx) {
   const warnings = [];
   const { dataDate, prevRowCount, nowMs } = ctx || {};
@@ -123,14 +134,18 @@ export function validateDataset(cfg, norm, ctx) {
   /* 环比闸门只对「同一统计周期」生效（日频为本月累计，跨月后行数会回到月初水平，不能拿上月全月做基数）：
      - 同一自然月内：行数骤降超过 rejectDelta 判定为取数不完整 → 拒绝切版本；
        行数增长（月累计随日期递增）或小幅下降只告警，不拦截。
-     - 跨月：跳过行数环比，仅告警提示新周期。 */
+     - 跨月：跳过行数环比，仅告警提示新周期。
+     - 上一版缺少数据日期（历史人工上传未带 dataDate）：无法判断周期，跳过环比并告警，
+       避免月末人工版本在跨月首日被误判同月而拒绝自动同步。 */
   const prev = Number(prevRowCount) || 0;
   const curPeriod = String(dataDate || "").slice(0, 7);
   const prevDataDate = ctx.previous && ctx.previous.dataDate ? ctx.previous.dataDate : ctx.prevDataDate;
   const prevPeriod = String(prevDataDate || "").slice(0, 7);
   const newPeriod = !!prevPeriod && prevPeriod !== curPeriod;
   if (prev >= (cfg.minRows || 1)) {
-    if (newPeriod) {
+    if (!prevPeriod) {
+      warnings.push(`上一版缺少数据日期，无法判断统计周期，跳过行数环比（上一版 ${prev} 行 → 本次 ${norm.dataRows} 行）`);
+    } else if (newPeriod) {
       warnings.push(`跨月新周期（上一版 ${prevDataDate} → 本版 ${dataDate}），跳过行数环比`);
     } else {
       const diff = norm.dataRows - prev;
@@ -197,7 +212,7 @@ export async function runIngest({ payload, warehouse, deps, configOverride }) {
     const mf = await deps.getManifest(warehouse);
     const cur = (mf && mf.modules && mf.modules[moduleKey] && mf.modules[moduleKey].current) || null;
     const { warnings } = validateDataset(cfg, norm, {
-      dataDate, prevRowCount: cur ? cur.rowCount : 0, prevDataDate: cur ? cur.dataDate : "", nowMs: t0
+      dataDate, prevRowCount: cur ? cur.rowCount : 0, prevDataDate: cur ? inferVersionDate(cur) : "", nowMs: t0
     });
 
     rec = { ...base, dataDate, rows: norm.dataRows, sheetName: norm.sheetName, contentHash: hash,
