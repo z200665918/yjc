@@ -9,6 +9,10 @@ const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
 const r2 = n => Math.round(num(n) * 100) / 100;
 const r1 = n => Math.round(num(n) * 10) / 10;
 const pct = (a, b) => b > 0 ? r1(a / b * 100) : 0;
+/* 乐檬各报表接口的比率字段口径不统一：itemprofitanalysis/businesssalesstatistics/
+   itemdistribution 返回小数（0.2033 = 20.33%），suppliersaleanalysis 返回百分数（28.21）。
+   |v|<=1.5 视为小数并 ×100，否则视为已是百分数（毛利率正常范围 ±150%）。 */
+const ratePct = v => { const n = num(v); return Math.abs(n) <= 1.5 ? r1(n * 100) : r1(n); };
 const sum = (rows, f) => rows.reduce((a, r) => a + num(f(r)), 0);
 const str = v => (v === null || v === undefined ? "" : String(v).trim());
 
@@ -51,7 +55,7 @@ export const LIVE_SECTIONS = [
           sale_money: r2(num(r.sale_money) || num(s.sale_money)),
           sale_cost: r2(num(r.sale_cost) || num(s.cost_money)),
           profit_money: r2(num(r.profit_money) || num(s.item_sale_profit)),
-          profit_rate: num(r.profit_rate) || num(s.item_sale_profit_rate),
+          profit_rate: ratePct(num(r.profit_rate) || num(s.item_sale_profit_rate)),
           sale_num: r2(r.sale_num), sale_count: Math.round(num(r.sale_count))
         };
       });
@@ -157,8 +161,8 @@ export const LIVE_SECTIONS = [
       const rows = rowsOf(raw, "itemdistribution").map(r => ({
         branch_name: str(r.branch_name), transfer_qty: r2(r.transfer_qty),
         transfer_money: r2(r.transfer_money), sale_money: r2(r.sale_money),
-        sale_profit: r2(r.sale_profit), sale_profit_rate: num(r.sale_profit_rate),
-        business_rate: num(r.business_rate)
+        sale_profit: r2(r.sale_profit), sale_profit_rate: ratePct(r.sale_profit_rate),
+        business_rate: ratePct(r.business_rate)
       }));
       return {
         rows: topN(rows, "transfer_money", 100),
@@ -299,7 +303,7 @@ export const LIVE_SECTIONS = [
       const rows = rowsOf(raw, "suppliersaleanalysis").map(r => ({
         supplier_name: str(r.supplier_name), item_name: itemNameMap.get(Number(r.item_num)) || `#${r.item_num}`,
         sale_qty: r2(r.sale_qty), sale_money: r2(r.sale_money),
-        sale_profit: r2(r.sale_profit), sale_profit_rate: num(r.sale_profit_rate)
+        sale_profit: r2(r.sale_profit), sale_profit_rate: ratePct(r.sale_profit_rate)
       }));
       return {
         rows: topN(rows, "sale_money", 60), total: rows.length,
