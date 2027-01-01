@@ -140,6 +140,22 @@ const server = http.createServer(async (req, res) => {
         });
         return json(res, { ok: true, data });
       }
+      /* 通道 C：实时经营看板本地联调（写入 scripts/.tmp，不触碰线上） */
+      if (kind === "live/reports") {
+        const f = path.join(ROOT, "scripts/.tmp/live-bundle-test.json");
+        return json(res, { ok: true, warehouse: wh, data: fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, "utf8")) : null });
+      }
+      if (kind === "live/pull" && req.method === "POST") {
+        let raw = "";
+        for await (const chunk of req) raw += chunk;
+        let body = {};
+        try { body = JSON.parse(raw || "{}"); } catch (_) {}
+        const { fetchLiveBundle } = await import("../cloud-functions/api/_live-reports.js");
+        const bundle = await fetchLiveBundle({ warehouse: body.warehouse || wh, date: body.date || "", days: body.days || 1 });
+        fs.writeFileSync(path.join(ROOT, "scripts/.tmp/live-bundle-test.json"), JSON.stringify(bundle), "utf8");
+        return json(res, { ok: true, durationMs: bundle.durationMs, dataDate: bundle.dataDate, errors: bundle.errors,
+          sections: Object.fromEntries(Object.entries(bundle.sections).map(([k, s]) => [k, { rows: s.rows.length, total: s.total, ms: s.ms }])) });
+      }
       if (kind === "delivery-margin") return json(res, { ok: true, data: readJson("data/delivery-margin.json") });
       if (kind === "hub-summary") {
         const [inv, sup] = await Promise.all([dataset(wh, "inventory-analysis"), dataset(wh, "supplier-stock")]);

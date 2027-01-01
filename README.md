@@ -151,6 +151,8 @@ git push -u origin main
 | `POST /api/ingest/pull` | 触发乐檬 AGI 自动取数入库（`{warehouse, module, date, force, dryRun}`；`X-Ingest-Token` 或管理员登录态） |
 | `GET /api/ingest/status` | 自动更新运行记录与各模块最近一次结果（`warehouse`、`limit`；登录后或 `X-Ingest-Token`） |
 | `POST /api/ingest/dataset` | 直接推送结构化数据入库（`X-Ingest-Token`，供外部脚本调用） |
+| `GET /api/live/reports` | 读取「实时经营看板」通道 C 报表（`warehouse`） |
+| `POST /api/live/pull` | 触发通道 C 实时经营报表刷新（`{warehouse, date, days, sections, dryRun}`；鉴权同 `/api/ingest/pull`） |
 
 > 参数错误返回 `400`，资源不存在返回 `404`，权限不足返回 `403`，云端异常返回 `500`。
 
@@ -167,6 +169,15 @@ git push -u origin main
 - **页面**：「数据上传与历史 → 乐檬 AGI 自动更新」显示各模块接入状态、最近自动更新记录（成功/跳过/失败与耗时），管理员可点击「从乐檬AGI同步」立即触发并自动刷新看板。
 - **校验防呆**：缺必填列 / 行数低于下限 / 日期非法 / 月内行数骤降超阈值 → 拒绝切版本并保留旧版；跨月新周期与月内累计增长只告警不拒绝（月累计数据行数在月初天然小于上月全月）。
 - **本地试用**：`node scripts/test-ingest.mjs`（入库链路单测）、`node scripts/ingest-run.js`（对站点触发一次同步，需 `BASE_URL` + `INGEST_TOKEN` 或管理员账号）。重庆账套当前令牌未授权，自动同步会明确报错并提示人工上传。
+
+## 实时经营看板（通道 C）
+
+与通道 A 的 13 张上传源表快照完全隔离，`cloud-functions/api/_live-reports.js` 串行直调当前令牌已实测可用的乐檬 AGI 报表接口，结果写入独立 `data/store/<wh>/live-report.json`（约 140KB / 15~20s），前端「实时经营」标签页展示，管理员可点「立即拉取」刷新。
+
+- **9 个板块**：门店营业与毛利、日销与会员经营、零售商品销售排行（含退货异常 TOP20）、单品配销与经营率、客单与会员消费、促销让利效果、要货-发货履约跟踪（含发货异常明细）、供应商商品销售、批发订单实时明细。
+- **定时刷新**：随 `daily-ingest.yml` 每次全量运行后自动刷新；手动触发时将 `live_only` 设为 `true` 可只刷新通道 C（不改动通道 A 的任何模块版本）。
+- **口径说明**：当日实时口径，要货「未全部发货」包含待发与在途；批发订单明细为新口径参考，不替代人工上传的源《批发订单明细》。
+- 能力盘点与无法直接获取的 8 个源表清单见 `docs/realtime-capability-summary.md`、`docs/deferred-modules-checklist.md`。
 
 ## 数据维护
 

@@ -6,8 +6,9 @@ name: 乐檬 AGI 自动更新（每日定时 + 手动补跑）
 #       B) DASHBOARD_USER + DASHBOARD_PASS：管理员账号（如 yjccg）；站点未配置 INGEST_TOKEN 时可用它登录换取令牌触发
 #     另需（可选）DASHBOARD_BASE_URL，留空默认 https://yjc.bot.cd。
 #   - 目前仅铜仁账套接入（LEMON_AGI_TOKEN 授权范围），chongqing 会返回 400 提示人工上传。
-#   - 已接入模块（每日自动）：dept-summary、store-business-daily、store-goods、goods-summary（配送毛利 transferprofit.find）。
-#   - 其余 9 个模块取数器已实现但暂缓自动同步；可在手动触发时填 module + 勾选 force 按需试取，详见 docs/lemeng-agi-report-mapping.json。
+#   - 已接入模块（每日自动）：abc-analysis、dept-summary、store-business-daily、store-goods、goods-summary。
+#   - 通道 C「实时经营看板」独立于上述 13 张源表快照，随每次全量运行刷新（约 15~20s）；手动触发可将 live_only 设为 true 只刷新它。
+#   - 其余 8 个模块取数器已实现但暂缓自动同步；可在手动触发时填 module + 勾选 force 按需试取，详见 docs/deferred-modules-checklist.md。
 #   - 定时：每日北京时间 08:30 / 13:30（UTC 00:30 / 05:30）；服务端有幂等（内容未变自动 skipped），重复跑不会产生多余版本。
 on:
   workflow_dispatch:
@@ -30,6 +31,10 @@ on:
         default: "false"
       dry_run:
         description: "只校验不写入（true/false）"
+        required: false
+        default: "false"
+      live_only:
+        description: "只刷新「实时经营看板」（通道 C，true/false）"
         required: false
         default: "false"
   schedule:
@@ -64,4 +69,5 @@ jobs:
           MODULE: ${{ github.event.inputs.module }}
           FORCE: ${{ github.event.inputs.force }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          LIVE_ONLY: ${{ github.event.inputs.live_only }}
         run: node scripts/ingest-run.js

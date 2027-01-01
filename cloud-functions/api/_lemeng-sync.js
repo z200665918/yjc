@@ -69,7 +69,7 @@ export function monthWindow(dateStr, options = {}) {
   return { start, end };
 }
 
-async function agiPost(abilityCode, body, { timeoutMs = 60000, retries = 2 } = {}) {
+export async function agiPost(abilityCode, body, { timeoutMs = 60000, retries = 2 } = {}) {
   const token = agiToken();
   let lastErr = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -110,7 +110,7 @@ async function agiPost(abilityCode, body, { timeoutMs = 60000, retries = 2 } = {
   throw lastErr;
 }
 
-function rowsOf(data, code) {
+export function rowsOf(data, code) {
   const res = data && data.result;
   if (Array.isArray(res)) return res;
   if (res && Array.isArray(res.rows)) return res.rows;
@@ -289,7 +289,7 @@ function chunk(list, size) {
   return out;
 }
 
-async function branchContext() {
+export async function branchContext() {
   const now = Date.now();
   if (branchCache && now - branchCache.at < 5 * 60 * 1000) return branchCache;
   const all = [];

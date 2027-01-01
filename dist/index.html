@@ -2334,6 +2334,33 @@ thead th{position:sticky;top:0;z-index:4!important}
   #panelAgi .agiLayout{grid-template-columns:1fr}
   #panelAgi .agiList{max-height:46vh}
 }
+/* 实时经营看板（通道 C：乐檬 AGI 报表直取，与 13 张源表快照隔离） */
+#panelLive .lvCtrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#panelLive .lvCtrl h3{margin:0}
+#panelLive .lvMeta{font-size:11.5px;color:var(--txt3);margin-left:auto}
+#panelLive .lvPills{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0}
+#panelLive .lvPill{font-family:inherit;font-size:12px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--txt2);cursor:pointer}
+#panelLive .lvPill.on{background:var(--brand);color:#fff;border-color:transparent;font-weight:600}
+#panelLive .lvKpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:10px;margin-bottom:14px}
+#panelLive .lvKpi{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+#panelLive .lvKpi .k{font-size:11px;color:var(--txt3)}
+#panelLive .lvKpi .v{font-size:21px;font-weight:700;color:var(--ink);margin-top:4px;font-variant-numeric:tabular-nums}
+#panelLive .lvSec{margin-bottom:14px}
+#panelLive .lvSecHead{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#panelLive .lvSecHead h3{margin:0;font-size:15px;color:var(--ink)}
+#panelLive .lvSecHead small{font-size:11.5px;color:var(--txt3)}
+#panelLive .lvSum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+#panelLive .lvSum span{font-size:11.5px;color:var(--txt2);background:var(--headBg);border:1px solid var(--line2);border-radius:7px;padding:4px 9px}
+#panelLive .lvSum b{color:var(--ink);font-variant-numeric:tabular-nums}
+#panelLive .lvTable{max-height:420px;overflow:auto;border:1px solid var(--line2);border-radius:10px}
+#panelLive table{width:100%;border-collapse:collapse;font-size:12px}
+#panelLive th{position:sticky;top:0;background:var(--headBg);color:var(--txt2);font-weight:600;text-align:right;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+#panelLive td{padding:7px 10px;border-bottom:1px dashed var(--line2);text-align:right;color:var(--ink);white-space:nowrap;font-variant-numeric:tabular-nums}
+#panelLive th:first-child,#panelLive td:first-child,#panelLive th:nth-child(2),#panelLive td:nth-child(2){text-align:left}
+#panelLive tbody tr:hover{background:rgba(180,138,30,.06)}
+#panelLive .lvEmpty{padding:26px;text-align:center;color:var(--txt3);font-size:13px}
+#panelLive .lvErr{color:var(--danger);font-size:12px;padding:8px 12px;background:rgba(200,60,40,.06);border-radius:8px;margin-bottom:8px}
+#panelLive .lvNote{font-size:11.5px;color:var(--txt3);margin-top:8px;line-height:1.6}
 </style>
 </head>
 <body class="hub-mode">
@@ -2408,6 +2435,7 @@ thead th{position:sticky;top:0;z-index:4!important}
   <button type="button" class="tabBtn" data-panel="inventory">库存结构分析</button>
   <button type="button" class="tabBtn" data-panel="supplier">供应商备货计划</button>
   <button type="button" class="tabBtn" data-panel="productLifecycle">新品/淘汰</button>
+  <button type="button" class="tabBtn" data-panel="live" id="liveTab">实时经营</button>
   <button type="button" class="tabBtn" data-panel="agi" id="agiTab">乐檬数据</button>
 </div>
 
@@ -3030,6 +3058,22 @@ thead th{position:sticky;top:0;z-index:4!important}
       <tbody id="plElimBody"></tbody>
     </table></div>
   </section>
+</div>
+
+<!-- 实时经营看板（通道 C：乐檬 AGI 报表直取，与 13 张源表快照隔离） -->
+<div class="tabPanel" id="panelLive">
+  <div class="card">
+    <div class="lvCtrl">
+      <h3><i></i>实时经营看板<small id="lvMeta">正在读取…</small></h3>
+      <button type="button" class="ghost exportOnly" id="lvRefreshBtn">立即拉取</button>
+      <button type="button" class="ghost exportOnly" id="lvCsvBtn">导出当前板块 CSV</button>
+      <span class="lvMeta" id="lvStatus"></span>
+    </div>
+    <div class="lvNote">数据由乐檬 AGI 报表接口直取（通道 C），与配送计划/缺货预警等 13 张上传源表快照完全隔离；当日口径下要货「未全部发货」包含待发与在途。</div>
+  </div>
+  <div class="lvPills" id="lvPills"></div>
+  <div class="lvKpis" id="lvKpis"></div>
+  <div id="lvBody"><div class="card lvEmpty">尚未生成实时经营数据，点击「立即拉取」从乐檬 AGI 获取。</div></div>
 </div>
 
 <!-- 乐檬 AGI · 业务能力查询：搜索 Ability → 读取 OpenAPI 文档 → 填参调用 → 展示结果 -->
@@ -6462,13 +6506,14 @@ $("#mainTabs").addEventListener("click", async e=>{
   const panel = b.dataset.panel;
   const prevY = Math.round(window.scrollY || 0);   // 切换前的高度，写回上一条历史条目
   if(panel === "hub"){
-    const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier",agi:"agi"};
+    const map = {delivery:"delivery",shortage:"shortage",shortagelist:"shortage",awshortage:"awshortage",inventory:"inventory",supplier:"supplier",live:"live",agi:"agi"};
     const c = document.querySelector(`.bentoCard[data-card="${map[HUB_ACTIVE_PANEL]||"delivery"}"]`);
     if(c) HUB_ORIGIN_CARD = c;
     pushView("hub", "", prevY);
     hubBackToHall(); return;
   }
   HUB_ACTIVE_PANEL = panel;
+  if(panel === "live") loadLiveReports();
   document.body.classList.remove("detail-mode");
   document.querySelectorAll("#mainTabs .tabBtn").forEach(x=>x.classList.toggle("on", x===b));
   document.querySelectorAll(".tabPanel").forEach(p=>p.classList.toggle("on", p.id === `panel${panel.charAt(0).toUpperCase()+panel.slice(1)}`));
@@ -8011,6 +8056,110 @@ function agiEnsure(){
   agiLoadStatus();
 }
 
+/* ================= 实时经营看板（通道 C：乐檬 AGI 报表直取） ================= */
+let LIVE_BUNDLE = null, LIVE_ACTIVE = "all", LIVE_LOADING = false;
+const lvFmt = (v, t) => {
+  const n = Number(v) || 0;
+  if(t === "money") return "¥" + fmt2(n);
+  if(t === "pct") return fmt(n) + "%";
+  if(t === "num") return fmt2(n);
+  if(t === "int") return fmt0(n);
+  return esc(v);
+};
+function lvTable(cols, rows){
+  if(!rows || !rows.length) return '<div class="lvEmpty">暂无数据</div>';
+  return '<div class="lvTable"><table><thead><tr>' + cols.map(c=>'<th>'+esc(c[0])+'</th>').join("") +
+    '</tr></thead><tbody>' + rows.map(r=>'<tr>' + cols.map(c=>'<td title="'+esc(r[c[1]])+'">'+lvFmt(r[c[1]], c[2])+'</td>').join("") +
+    '</tr>').join("") + '</tbody></table></div>';
+}
+function renderLiveBundle(b){
+  LIVE_BUNDLE = b;
+  const keys = Object.keys(b.sections || {});
+  const meta = $("#lvMeta"), status = $("#lvStatus"), pills = $("#lvPills"), kpis = $("#lvKpis"), body = $("#lvBody");
+  if(meta) meta.textContent = `数据 ${b.dataDate || "--"} · 更新 ${b.updatedAt || "--"} · 耗时 ${((b.durationMs||0)/1000).toFixed(1)}s`;
+  if(status) status.textContent = `${keys.length - (b.errors||[]).length}/${keys.length} 板块成功`;
+  if(pills){
+    pills.innerHTML = ['<button type="button" class="lvPill'+(LIVE_ACTIVE==="all"?" on":"")+'" data-lv="all">全部</button>']
+      .concat(keys.map(k=>'<button type="button" class="lvPill'+(LIVE_ACTIVE===k?" on":"")+'" data-lv="'+esc(k)+'">'+esc(b.sections[k].title)+'</button>')).join("");
+  }
+  const sp = b.sections || {};
+  const cards = [
+    ["营业额", lvFmt(b.kpi && b.kpi.saleMoney, "money")],
+    ["营业毛利", lvFmt(b.kpi && b.kpi.profitMoney, "money")],
+    ["毛利率", lvFmt(b.kpi && b.kpi.profitRate, "pct")],
+    ["会员占比", lvFmt(sp.dailySales && sp.dailySales.summary["会员占比"], "pct")],
+    ["客单价", lvFmt(sp.customer && sp.customer.summary["客单价"], "money")],
+    ["客单数", lvFmt(b.kpi && b.kpi.customerCount, "int")],
+    ["要货发货完成率", lvFmt(b.kpi && b.kpi.fullRate, "pct")],
+    ["动销SKU", lvFmt(b.kpi && b.kpi.skuCount, "int")]
+  ];
+  if(kpis) kpis.innerHTML = cards.map(c=>'<div class="lvKpi"><div class="k">'+esc(c[0])+'</div><div class="v">'+c[1]+'</div></div>').join("");
+  if(!body) return;
+  const shown = LIVE_ACTIVE === "all" ? keys : keys.filter(k=>k===LIVE_ACTIVE);
+  body.innerHTML = shown.map(k=>{
+    const s = sp[k]; if(!s) return "";
+    const sumHtml = Object.entries(s.summary||{}).map(([n,v])=>'<span>'+esc(n)+' <b>'+esc(v)+'</b></span>').join("");
+    const errHtml = s.error ? '<div class="lvErr">'+esc(s.error)+'</div>' : "";
+    const extraHtml = s.extraRows && s.extraRows.length
+      ? '<div style="margin-top:10px;font-size:12px;color:var(--txt2);font-weight:600">'+esc(s.extraTitle||"补充明细")+'</div>' + lvTable(s.extraColumns || s.columns, s.extraRows)
+      : "";
+    return '<section class="card lvSec"><div class="lvSecHead"><h3>'+esc(s.title)+'</h3><small>'+esc(s.desc||"")+' · '+esc(((s.ms||0)/1000).toFixed(1))+'s</small></div>' +
+      (sumHtml ? '<div class="lvSum">'+sumHtml+'</div>' : "") + errHtml + lvTable(s.columns||[], s.rows||[]) + extraHtml + '</section>';
+  }).join("") || '<div class="card lvEmpty">暂无板块数据</div>';
+}
+async function loadLiveReports(){
+  try{
+    const j = await api(`/api/live/reports?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 30000 });
+    if(j && j.data && j.data.sections && Object.keys(j.data.sections).length){ renderLiveBundle(j.data); return; }
+    const el = $("#lvBody");
+    if(el) el.innerHTML = '<div class="card lvEmpty">尚未生成实时经营数据。管理员可点击上方「立即拉取」从乐檬 AGI 获取，或在服务端调用 POST /api/live/pull。</div>';
+    const meta = $("#lvMeta"); if(meta) meta.textContent = "暂无实时报表";
+  }catch(e){
+    const el = $("#lvBody");
+    if(el) el.innerHTML = '<div class="card lvEmpty">实时经营数据读取失败：'+esc(e.message||e)+'</div>';
+  }
+}
+async function pullLiveReports(){
+  const btn = $("#lvRefreshBtn"); if(!btn || LIVE_LOADING) return;
+  LIVE_LOADING = true; btn.disabled = true; btn.textContent = "拉取中…";
+  try{
+    const j = await api("/api/live/pull", { method:"POST", timeout: 180000,
+      body: JSON.stringify({ warehouse: CURRENT_WAREHOUSE, days: 1 }) });
+    if(!j.ok) throw new Error(j.error || "拉取失败");
+    await loadLiveReports();
+    const st = $("#lvStatus");
+    if(st) st.textContent = `已刷新 · ${((j.durationMs||0)/1000).toFixed(1)}s` + (j.errors && j.errors.length ? ` · ${j.errors.length} 个板块失败` : " · 全部成功");
+  }catch(e){
+    const st = $("#lvStatus"); if(st) st.textContent = "拉取失败：" + String(e.message||e).slice(0,120);
+  }finally{
+    LIVE_LOADING = false; btn.disabled = false; btn.textContent = "立即拉取";
+  }
+}
+function lvExportCsv(){
+  const b = LIVE_BUNDLE; if(!b) return;
+  const keys = LIVE_ACTIVE === "all" ? Object.keys(b.sections||{}) : [LIVE_ACTIVE];
+  const lines = keys.map(k=>{
+    const s = b.sections[k]; if(!s) return "";
+    const q = v => { const s = String(v===undefined||v===null?"":v); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
+    const head = (s.columns||[]).map(c=>q(c[0]));
+    const rows = (s.rows||[]).map(r=>(s.columns||[]).map(c=>q(r[c[1]])));
+    return [q(s.title), head.join(",")].concat(rows.map(r=>r.join(","))).join("\n");
+  }).filter(Boolean).join("\n\n");
+  const blob = new Blob(["\ufeff" + lines], { type:"text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `实时经营_${b.dataDate||"latest"}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(a.href);
+}
+(function lvBind(){
+  const pills = $("#lvPills");
+  if(pills) pills.addEventListener("click", e=>{
+    const b = e.target.closest("button[data-lv]"); if(!b) return;
+    LIVE_ACTIVE = b.dataset.lv;
+    if(LIVE_BUNDLE) renderLiveBundle(LIVE_BUNDLE);
+  });
+  const rf = $("#lvRefreshBtn"); if(rf) rf.onclick = pullLiveReports;
+  const cs = $("#lvCsvBtn"); if(cs) cs.onclick = lvExportCsv;
+})();
 </script>
 </body>
 </html>

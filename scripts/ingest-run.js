@@ -21,6 +21,8 @@ const DATE = String(process.env.DATE || "").trim();
 const MODULE = String(process.env.MODULE || "").trim();
 const FORCE = /^(1|true|yes)$/i.test(String(process.env.FORCE || "").trim());
 const DRY_RUN = /^(1|true|yes)$/i.test(String(process.env.DRY_RUN || "").trim());
+const LIVE_ONLY = /^(1|true|yes)$/i.test(String(process.env.LIVE_ONLY || "").trim());
+const LIVE = String(process.env.LIVE || "1").trim() !== "0";
 const RETRIES = Math.max(0, Math.min(3, Number(process.env.RETRIES != null ? process.env.RETRIES : 1)));
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -100,6 +102,33 @@ async function pullModule(key) {
   return last;
 }
 
+/* 通道 C：实时经营报表刷新（独立于 13 张源表快照） */
+async function pullLive() {
+  const payload = { warehouse: WAREHOUSE };
+  if (DATE) payload.date = DATE;
+  if (DRY_RUN) payload.dryRun = true;
+  const t0 = Date.now();
+  let last = null;
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    const run = await call("/api/live/pull", { method: "POST", body: JSON.stringify(payload) }, 200000);
+    const b = (run.body && typeof run.body === "object") ? run.body : {};
+    last = {
+      module: "live-reports",
+      http: run.status,
+      status: run.status === 200 && b.ok !== false ? "updated" : "failed",
+      rows: b.sections ? Object.values(b.sections).reduce((a, s) => a + (Number(s.rows) || 0), 0) : undefined,
+      dataDate: b.dataDate,
+      code: b.code,
+      error: b.error || (Array.isArray(b.errors) && b.errors.length ? b.errors.map(e => `${e.key}:${e.error}`).join("；") : ""),
+      ms: Date.now() - t0
+    };
+    if (last.status !== "failed" || !retryable(run) || attempt === RETRIES) break;
+    console.log(`  live-reports 第 ${attempt + 1} 次失败（${last.error || last.http}），${5 * (attempt + 1)}s 后重试…`);
+    await sleep(5000 * (attempt + 1));
+  }
+  return last;
+}
+
 async function writeSummary(rows, authMode) {
   const out = process.env.GITHUB_STEP_SUMMARY;
   if (!out) return;
@@ -121,6 +150,14 @@ async function writeSummary(rows, authMode) {
 (async () => {
   const authMode = await authenticate();
   console.log(`站点 ${BASE_URL} · 仓库 ${WAREHOUSE} · 鉴权 ${authMode}`);
+
+  if (LIVE_ONLY) {
+    const r = await pullLive();
+    await writeSummary([r], authMode);
+    console.log(JSON.stringify(r));
+    if (r.status === "failed") { console.error(`实时经营报表刷新失败：${r.code || ""} ${r.error || ""}`); process.exit(1); }
+    process.exit(0);
+  }
 
   const st = await call("/api/ingest/modules", {}, 30000);
   if (st.status !== 200 || !st.body || !st.body.ok) {
@@ -152,6 +189,11 @@ async function writeSummary(rows, authMode) {
   const results = [];
   for (const key of targets) {
     const line = await pullModule(key);
+    results.push(line);
+    console.log(JSON.stringify(line));
+  }
+  if (!MODULE && LIVE) {
+    const line = await pullLive();
     results.push(line);
     console.log(JSON.stringify(line));
   }

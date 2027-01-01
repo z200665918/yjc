@@ -1517,6 +1517,43 @@ async function handleIngestModules(request) {
   };
   return json({ ok: true, summary, modules }, 200, request);
 }
+
+/* 通道 C：实时经营报表（独立于 13 张源表快照，避免污染现有看板派生） */
+const LIVE_REPORT_PATH = wh => `${STORE_PREFIX}/${wh}/live-report.json`;
+async function handleLiveReports(url, request) {
+  let wh;
+  try { wh = normalizeWarehouse(url.searchParams.get("warehouse")); } catch (e) {
+    return json({ ok: false, code: "BAD_WAREHOUSE", error: e.message }, 400, request);
+  }
+  const data = await ghGetRawJson(LIVE_REPORT_PATH(wh)).catch(() => null);
+  return json({ ok: true, warehouse: wh, data: data || null }, 200, request);
+}
+async function handleLivePull(request) {
+  const denied = requireIngestAuth(request); if (denied) return denied;
+  let body = {};
+  try { body = (await request.json()) || {}; } catch (_) {}
+  let wh;
+  try { wh = normalizeWarehouse(body.warehouse); } catch (e) {
+    return json({ ok: false, code: "BAD_WAREHOUSE", error: e.message }, 400, request);
+  }
+  if (!agiConfigured())
+    return json({ ok: false, code: "NOT_CONFIGURED", error: "服务端未配置 LEMON_AGI_TOKEN" }, 503, request);
+  const { fetchLiveBundle, listLiveSections } = await import("./_live-reports.js");
+  const t0 = Date.now();
+  try {
+    const bundle = await fetchLiveBundle({ warehouse: wh, date: body.date || "", days: body.days || 1, sections: body.sections || [] });
+    if (!body.dryRun) {
+      const store = await getDataStore();
+      await store.set(LIVE_REPORT_PATH(wh), JSON.stringify(bundle));
+    }
+    return json({ ok: true, dryRun: !!body.dryRun, warehouse: wh, durationMs: Date.now() - t0,
+      okAll: bundle.ok, dataDate: bundle.dataDate, errors: bundle.errors, kpi: bundle.kpi,
+      sections: Object.fromEntries(Object.entries(bundle.sections).map(([k, s]) => [k, { rows: s.rows.length, total: s.total, ms: s.ms, error: s.error || "" }])) }, 200, request);
+  } catch (e) {
+    return json({ ok: false, code: "LIVE_PULL_FAILED", error: String((e && e.message) || e).slice(0, 400),
+      durationMs: Date.now() - t0, availableSections: listLiveSections().map(s => s.key) }, 502, request);
+  }
+}
 /* 拉取入口：对已接入模块调用乐檬 AGI REST 网关取数并走通道 A 入库。
    一次只跑一个模块（传 module）可避免云函数 120 秒超时；不传则串行跑全部已接入模块。 */
 async function handleIngestPull(request) {
@@ -1741,6 +1778,8 @@ export default async function onRequest(context) {
     if (pathname === "/api/ingest/pull" && method === "POST") return await handleIngestPull(request);
     if (pathname === "/api/ingest/status" && method === "GET") return await handleIngestStatus(url, request);
     if (pathname === "/api/ingest/modules" && method === "GET") return await handleIngestModules(request);
+    if (pathname === "/api/live/reports" && method === "GET") return await handleLiveReports(url, request);
+    if (pathname === "/api/live/pull" && method === "POST") return await handleLivePull(request);
 
     if (pathname === "/api/delivery-margin") {
       const { marginData } = await import("./_margin.generated.js");

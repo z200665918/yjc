@@ -46,6 +46,9 @@ _*.js
 !dist/cloud-functions/api/_ingest.registry.js
 !cloud-functions/api/_lemeng-sync.js
 !dist/cloud-functions/api/_lemeng-sync.js
+# 通道 C 实时经营报表取数器为手写源文件，需随仓库提交
+!cloud-functions/api/_live-reports.js
+!dist/cloud-functions/api/_live-reports.js
 *.import.*.tmp.xlsx
 build-out.txt
 
