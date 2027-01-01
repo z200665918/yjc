@@ -89,6 +89,8 @@ git push -u origin main
 | `AUTH_SECRET` | 可选 | 会话令牌签名密钥；不填时由账号哈希派生，多实例冷启动一致。建议设为一个固定随机串 |
 | `LEMON_AGI_TOKEN` | 可选 | 乐檬 AGI 个人访问令牌（`pt_` 开头，乐檬零售后台 → 档案 → 用户中心 → 用户 → 用户令牌管理）。配置后看板「乐檬数据」页签可搜索 Ability、读取 OpenAPI 文档并在线调用；本地预览写入项目根目录 `.env.local`（已 gitignore），线上配在本表环境变量，切勿写入仓库或前端代码 |
 | `LEMON_AGI_MCP_URL` | 可选 | 乐檬 AGI MCP 地址，默认 `https://cloud.nhsoft.cn/agi/mcp` |
+| `INGEST_TOKEN` | 可选 | 通道 A 自动更新服务间令牌（`X-Ingest-Token`）；配置后 GitHub Actions / 脚本可用令牌触发，不再依赖管理员登录态。不配置时管理员登录后仍可在面板或通过账号登录触发 |
+| `FEISHU_WEBHOOK` | 可选 | 飞书机器人 Webhook，自动更新失败时推送告警（成功/失败明细同时写入运行记录与页面「最近自动更新记录」） |
 
 保存后触发一次重新部署（或等待 Git 推送自动部署）。
 
@@ -153,8 +155,26 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 | `GET /api/agi/abilities` | 搜索乐檬 AGI Ability（`keyword`、`app_code`、`method`、`tag_path`、`page`、`size`，登录后） |
 | `GET /api/agi/ability` | 读取指定 Ability 的 OpenAPI 文档（`ability_code`、`version`，登录后） |
 | `POST /api/agi/call` | 调用 Ability（`{ability_code, method, query, body}`，仅 GET/POST；登录后） |
+| `GET /api/ingest/modules` | 通道 A 各模块接入状态（ready / deferred / not-connected） |
+| `POST /api/ingest/pull` | 触发乐檬 AGI 自动取数入库（`{warehouse, module, date, force, dryRun}`；`X-Ingest-Token` 或管理员登录态） |
+| `GET /api/ingest/status` | 自动更新运行记录与各模块最近一次结果（`warehouse`、`limit`；登录后或 `X-Ingest-Token`） |
+| `POST /api/ingest/dataset` | 直接推送结构化数据入库（`X-Ingest-Token`，供外部脚本调用） |
 
 > 参数错误返回 `400`，资源不存在返回 `404`，权限不足返回 `403`，云端异常返回 `500`。
+
+## 乐檬 AGI 自动更新（通道 A）
+
+服务端直连乐檬 AGI REST 网关（`https://cloud.nhsoft.cn/agi/api/<ability_code>`，令牌 `LEMON_AGI_TOKEN` 仅存 EdgeOne 环境变量，当前授权铜仁账套）取数 → 规范化 → 校验 → 幂等（内容未变跳过）→ 写快照并切 current → 回读校验失败自动回滚 → 写运行记录/飞书告警。
+
+- **已接入 4 个日频模块**：`dept-summary`（部门汇总）、`store-business-daily`（门店-营业日汇总）、`store-goods`（门店商品汇总）、`goods-summary`（商品汇总，配送毛利 `transferprofit.find`，`unit_type=基本单位`）。
+- **其余 9 个模块**取数器已实现但暂缓自动同步（超时 / 无数据 / 口径待确认 / 问题凭证），逐项原因见 `cloud-functions/api/_ingest.registry.js` 与 `docs/lemeng-agi-report-mapping.json`；`order-check`、`guiyang-audit`、`ande-warning`、`store-sales-plan`、`supervisor-areas` 继续人工上传。
+- **每日定时**：`.github/workflows/daily-ingest.yml` 已启用 cron，每日北京时间 08:30 / 13:30 自动同步；也可在仓库 Actions 页面手动触发（支持 `module` / `force` / `dry_run`）。触发前需在 GitHub 仓库 Secrets 配置下列之一：
+  - `INGEST_TOKEN`（推荐，需与 EdgeOne 环境变量 `INGEST_TOKEN` 一致）；
+  - `DASHBOARD_USER` + `DASHBOARD_PASS`（管理员账号，站点未配置 `INGEST_TOKEN` 时走登录换取令牌，效果等同页面「从乐檬AGI同步」）。
+  - 可选 `DASHBOARD_BASE_URL`（默认 `https://yjc.bot.cd`）。
+- **页面**：「数据上传与历史 → 乐檬 AGI 自动更新」显示各模块接入状态、最近自动更新记录（成功/跳过/失败与耗时），管理员可点击「从乐檬AGI同步」立即触发并自动刷新看板。
+- **校验防呆**：缺必填列 / 行数低于下限 / 日期非法 / 月内行数骤降超阈值 → 拒绝切版本并保留旧版；跨月新周期与月内累计增长只告警不拒绝（月累计数据行数在月初天然小于上月全月）。
+- **本地试用**：`node scripts/test-ingest.mjs`（入库链路单测）、`node scripts/ingest-run.js`（对站点触发一次同步，需 `BASE_URL` + `INGEST_TOKEN` 或管理员账号）。重庆账套当前令牌未授权，自动同步会明确报错并提示人工上传。
 
 ## 数据维护
 

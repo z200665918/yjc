@@ -1,11 +1,14 @@
-name: 通道A 自动更新（手动触发 / 可启用每日定时）
+name: 乐檬 AGI 自动更新（每日定时 + 手动补跑）
 
 # 说明：
-#   - 触发前需在仓库 Secrets 配置 DASHBOARD_BASE_URL（如 https://yjc.bot.cd）与 INGEST_TOKEN（与 EdgeOne 环境变量一致）。
+#   - 触发前需在 GitHub 仓库 Settings → Secrets and variables → Actions 配置以下之一：
+#       A) INGEST_TOKEN：与 EdgeOne 环境变量 INGEST_TOKEN 一致（推荐；需同时在 EdgeOne 线上配置）
+#       B) DASHBOARD_USER + DASHBOARD_PASS：管理员账号（如 yjccg）；站点未配置 INGEST_TOKEN 时可用它登录换取令牌触发
+#     另需（可选）DASHBOARD_BASE_URL，留空默认 https://yjc.bot.cd。
 #   - 目前仅铜仁账套接入（LEMON_AGI_TOKEN 授权范围），chongqing 会返回 400 提示人工上传。
-#   - 已接入模块：store-business-daily、dept-summary、store-goods、goods-summary（配送毛利 transferprofit.find，与源表口径一致）。
-#   - 其余 9 个模块取数器已实现但暂缓自动同步；可在本工作流用 module 指定 + 接口 force/options 按需试取，详见 docs/lemeng-agi-report-mapping.json。
-#   - 确认连续验证通过后，取消下面 schedule 的注释即可启用每日定时（北京时间 08:30 / 13:30）。
+#   - 已接入模块（每日自动）：dept-summary、store-business-daily、store-goods、goods-summary（配送毛利 transferprofit.find）。
+#   - 其余 9 个模块取数器已实现但暂缓自动同步；可在手动触发时填 module + 勾选 force 按需试取，详见 docs/lemeng-agi-report-mapping.json。
+#   - 定时：每日北京时间 08:30 / 13:30（UTC 00:30 / 05:30）；服务端有幂等（内容未变自动 skipped），重复跑不会产生多余版本。
 on:
   workflow_dispatch:
     inputs:
@@ -21,10 +24,20 @@ on:
         description: "只跑单个模块（留空=全部已接入模块）"
         required: false
         default: ""
-  # schedule:
-  #   # 北京时间 08:30 / 13:30（UTC 00:30 / 05:30）
-  #   - cron: "30 0 * * *"
-  #   - cron: "30 5 * * *"
+      force:
+        description: "强制试取暂缓模块（仅配合 module 使用）"
+        required: false
+        default: "false"
+      dry_run:
+        description: "只校验不写入（true/false）"
+        required: false
+        default: "false"
+  schedule:
+    # 北京时间 08:30 / 13:30（UTC 00:30 / 05:30）
+    - cron: "30 0 * * *"
+    - cron: "30 5 * * *"
+    # 月频模块启用后可追加（每月 1 日与 15 日 09:00 北京时间 = UTC 01:00）：
+    # - cron: "0 1 1,15 * *"
 
 # 同一仓库同一时间只允许一个入库任务，避免并发写 manifest
 concurrency:
@@ -34,7 +47,7 @@ concurrency:
 jobs:
   ingest:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -44,7 +57,11 @@ jobs:
         env:
           BASE_URL: ${{ secrets.DASHBOARD_BASE_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_USER: ${{ secrets.DASHBOARD_USER }}
+          INGEST_PASS: ${{ secrets.DASHBOARD_PASS }}
           WAREHOUSE: ${{ github.event.inputs.warehouse || 'tongren' }}
           DATE: ${{ github.event.inputs.date }}
           MODULE: ${{ github.event.inputs.module }}
+          FORCE: ${{ github.event.inputs.force }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
         run: node scripts/ingest-run.js

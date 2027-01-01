@@ -37,7 +37,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.itemtransfer.find",
     sheetName: "营业日汇总", headerRow: 2,
     requiredColumns: [["营业日"], ["调往门店名称", "门店名称"], ["配送金额合计"]],
-    verified: true, minRows: 100, dateField: "dataDate",
+    verified: true, minRows: 10, dateField: "dataDate",
     warnDelta: 0.35, rejectDelta: 0.7
   },
   {
@@ -45,7 +45,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.itemtransfer.find",
     sheetName: "门店商品汇总", headerRow: 2,
     requiredColumns: [["调往门店名称", "门店名称"], ["商品代码"], ["配送数量"], ["配送金额"]],
-    verified: true, minRows: 1000, dateField: "dataDate",
+    verified: true, minRows: 200, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6
   },
   {
@@ -63,7 +63,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.transferprofit.find",
     sheetName: "商品汇总", headerRow: 2,
     requiredColumns: [["商品代码"], ["商品名称"], ["商品类别"], ["基本数量"], ["配送金额"], ["毛利"]],
-    verified: true, minRows: 1000, dateField: "dataDate",
+    verified: true, minRows: 200, dateField: "dataDate",
     warnDelta: 0.25, rejectDelta: 0.5,
     note: "配送毛利 query_type=summary + summary_types=['item']，与源《商品汇总》毛利率/配送金额逐项一致（4518 行 vs 源表 4428）；商品条码需另补"
   },
@@ -75,7 +75,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 10, dateField: "dataDate",
     warnDelta: 0.4, rejectDelta: 0.75,
     deferred: true,
-    deferredReason: "取数器 fetchWholesaleOrders 已实现（7 天分段 + options.clientFids/storehouseNums/stateCodes 过滤），但全公司批发明细约 9000 行/月、比源表 503 行大 18 倍，直接接入会让缺货看板「36小时到货」几乎全命中；需你确认过滤口径后再启用",
+    deferredReason: "取数器 fetchWholesaleOrders 已实现（7 天分段 + options.clientFids/storehouseNums/stateCodes 过滤），但源表是「批发直配单据明细」（WB 批发订单/贵阳仓调货），AGI 批发销售单接口返回口径不一致（全公司约 9000 行/月、比源表大 18 倍，且源单号在当前授权账套查不到）；需你确认客户/仓库/状态过滤口径后再启用",
     note: "按 7 天一段切开审核时间窗口（接口限制 ≤7 天），展开 wholesale_order_details[]"
   },
   {
@@ -85,7 +85,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 10, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6,
     deferred: true,
-    deferredReason: "取数器 fetchGuiyangStock 已实现（storehouse.find 定位 196910418 贵阳楚聚直送仓 + inventory.valid.find），但当前账套该仓库存全为 0，贸然自动同步会把缺货预警全部写为 0，暂保留人工上传",
+    deferredReason: "取数器 fetchGuiyangStock 已实现（storehouse.find 定位 196910418 贵阳楚聚直送仓 + inventory.valid.find），但 2027-01-01 复核该仓全部商品可用库存仍为 0（inventory.find 按 storehouse_nums 也返回 0 行），贸然自动同步会把缺货预警全部写为 0，暂保留人工上传",
     note: "缺配送系数 / 供应商 / 总部畅销商品 ABC，解析时回退 order-check 底表"
   },
   {

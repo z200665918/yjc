@@ -146,6 +146,12 @@ h1{font-size:27px;letter-spacing:2px;font-weight:700;background:linear-gradient(
 .dcStatusBar .dcStatChip.up{background:rgba(184,150,60,.14);color:var(--green);border-color:rgba(184,150,60,.4)}
 .dcStatusBar .dcStatChip.stale{background:rgba(223,174,79,.12);color:var(--amber);border-color:rgba(223,174,79,.4)}
 .dcStatusBar .dcStatChip.none{background:rgba(201,106,90,.1);color:var(--red);border-color:rgba(201,106,90,.35)}
+.dcIngestRun{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--txt2);line-height:1.55}
+.dcIngestRun .dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--txt3)}
+.dcIngestRun.ok .dot{background:var(--green)}
+.dcIngestRun.skip .dot{background:var(--amber)}
+.dcIngestRun.fail .dot{background:var(--red)}
+.dcIngestRun .err{color:var(--red);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dcFollow{padding:11px 13px;border-radius:11px;background:linear-gradient(120deg,rgba(15,157,138,.10),rgba(240,169,48,.10));border:1px solid rgba(15,157,138,.30);margin-bottom:12px}
 .dcFollowTop{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--txt2)}
 .dcFollowTop b{font-size:13.5px;color:var(--teal);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -2687,6 +2693,13 @@ thead th{position:sticky;top:0;z-index:4!important}
         </div>
         <div id="dcIngestChips" style="display:flex;gap:6px;flex-wrap:wrap"></div>
         <div id="dcIngestTip" style="font-size:11px;color:var(--txt3);line-height:1.6"></div>
+        <div id="dcIngestRuns" style="display:none;border-top:1px dashed rgba(188,156,70,.35);padding-top:6px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <span style="font-size:10.5px;color:var(--txt3);font-weight:600">最近自动更新记录</span>
+            <span id="dcIngestRunsMeta" style="font-size:10.5px;color:var(--txt3)"></span>
+          </div>
+          <div id="dcIngestRunsList" style="display:flex;flex-direction:column;gap:2px;margin-top:4px"></div>
+        </div>
       </div>
       <div class="dcSecHead">
         <div class="dcSecTitle">每日更新（11 项）<span class="dcDoneChip" id="dcDailyDone">当日 0/11</span></div>
@@ -6650,12 +6663,45 @@ async function dcLoadIngest(){
     if(sum) sum.textContent = `已接入 ${ready.length} / ${mods.length} 个模块` + (whOk ? "" : " · 当前仓库需人工上传");
     const tip = $("#dcIngestTip");
     if(tip) tip.textContent = whOk
-      ? "自动同步由服务端直连乐檬 AGI 取数并写入当前版本（保留历史版本，可回退）；每个模块单独请求、约 3~30 秒；未接入模块仍请人工上传。"
+      ? "已接入模块支持每日定时自动同步（北京时间 08:30 / 13:30），也可点「从乐檬AGI同步」立即触发；每个模块单独请求、约 1~30 秒，写入当前版本并保留历史可回退；暂缓或人工上传模块请继续上传源文件。"
       : "乐檬 AGI 令牌仅授权铜仁账套；重庆账套请继续人工上传源文件。";
     box.style.display = "";
+    await dcLoadIngestRuns();
   }catch(e){
     box.style.display = "";
     const sum = $("#dcIngestSummary"); if(sum) sum.textContent = `接入状态读取失败：${e.message}`;
+  }
+}
+async function dcLoadIngestRuns(){
+  const box = $("#dcIngestRuns"); if(!box) return;
+  try{
+    const j = await api(`/api/ingest/status?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}&limit=6`, { timeout: 30000 });
+    const runs = j.runs || [];
+    const nameOf = Object.fromEntries((DC_INGEST.modules || []).map(m => [m.key, m.name]));
+    const meta = $("#dcIngestRunsMeta");
+    if(meta) meta.textContent = j.lastSuccessAt ? `最近成功更新：${String(j.lastSuccessAt).replace(/^\d{4}-/, "")}` : "暂无成功更新记录";
+    const list = $("#dcIngestRunsList");
+    if(list){
+      if(!runs.length){
+        list.innerHTML = `<div class="dcIngestRun"><span class="dot"></span><span>还没有自动同步记录，可点击「从乐檬AGI同步」手动触发</span></div>`;
+      } else {
+        list.innerHTML = runs.map(r => {
+          const cls = r.result === "failed" ? "fail" : (r.result === "skipped" ? "skip" : "ok");
+          const label = r.result === "updated" ? `已更新 ${fmt0(r.rows || 0)} 行`
+            : (r.result === "skipped" ? "内容未变，已跳过" : (r.result === "dry-run" ? "试运行通过" : "失败"));
+          const nm = nameOf[r.module] || r.module || "未知模块";
+          const at = String(r.at || "").replace(/^\d{4}-/, "");
+          const extra = r.result === "failed" && r.error
+            ? `<span class="err" title="${esc(r.error)}">${esc(r.error)}</span>`
+            : (r.durationMs ? `<span style="color:var(--txt3)">${Math.max(1, Math.round(r.durationMs / 1000))}s</span>` : "");
+          return `<div class="dcIngestRun ${cls}"><span class="dot"></span><span>${esc(at)}</span><span>·</span><span>${esc(nm)}</span><span>·</span><span>${esc(label)}</span>${extra}</div>`;
+        }).join("");
+      }
+    }
+    box.style.display = "";
+  }catch(e){
+    /* 运行记录读取失败不阻塞模块接入状态展示 */
+    box.style.display = "none";
   }
 }
 async function dcRunIngest(){

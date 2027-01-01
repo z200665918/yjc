@@ -217,6 +217,7 @@
           "date_start": "YYYY-MM-DD",
           "date_end": "YYYY-MM-DD（最长 31 天）",
           "date_type": "audit_date",
+          "unit_type": "基本单位（必须传；默认配送单位=箱/件，数量会相差数倍）",
           "branch_nums": "84 家授权门店（≤100）",
           "center_branch_nums": [
             666
@@ -239,7 +240,7 @@
           "零售金额": "sale_money",
           "零售毛利": "sale_profit"
         },
-        "verified": "实测 2026-12 全月 4,518 行（源表 4,428 行）；0501367 毛利率 18.56% / 零售毛利率 30.47% 与源表逐项一致，本地取数 90 秒"
+        "verified": "实测 2026-12 全月 4,518 行（源表 4,490 条有效行，相差为导出时点不同）；unit_type=基本单位 后总数量 1,633,028 vs 源表 1,615,418（+1.1%）、配送金额 685.13 万 vs 679.09 万（+0.9%）、毛利 47.99 万 vs 47.71 万（+0.6%），口径一致；0501367 毛利率 18.56% / 零售毛利率 30.47% 与源表逐项一致"
       },
       "alternatives": [
         {
@@ -257,6 +258,7 @@
       "table": "批发订单明细",
       "sourceSheet": "批发订单明细（表头第 3 行；看板取商品代码列匹配「36小时到货」）",
       "status": "取数器已实现，暂缓自动同步（口径待确认）",
+      "reconNote": "2027-01-01 复核：源《批发订单明细》实际来自「批发直配单据明细」（单据号 WB19691992612310001，客户『铜仁-贵阳仓调货专用』，1 单 191 行）；AGI 查 2026-12-25~31 批发订单接口（wholesalebook.find / wholesaleorder.find）无该单号，全公司口径 28 单单据量远大于源表，直接接入会改变缺货看板「36小时到货」判定，故继续暂缓",
       "primary": {
         "ability_code": "nhsoft.whs.ai.wholesaleorder.find",
         "interface_path": "/whs/ai/nhsoft.whs.ai.wholesaleorder.find",
@@ -305,6 +307,7 @@
       "table": "贵阳可用库存",
       "sourceSheet": "贵阳可用库存（表头第 1 行）",
       "status": "取数器已实现（fetchGuiyangStock），暂缓自动同步（当前贵阳仓库存全为 0）",
+      "reconNote": "2027-01-01 复核：贵阳楚聚直送仓 storehouse_num=196910418（branch 666）在 inventory.valid.find 与 inventory.find(storehouse_nums) 下均返回 0 库存；源《贵阳可用库存》实为「批发直配单据明细」导出的可用库存快照，与 AGI 库存接口不是同一口径",
       "primary": {
         "ability_code": "nhsoft.ama.ai.inventory.valid.find",
         "interface_path": "/inner/nhsoft.ama.ai.inventory.valid.find",

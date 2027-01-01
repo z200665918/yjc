@@ -120,15 +120,28 @@ export function validateDataset(cfg, norm, ctx) {
     if (ageDays > 10) throw new IngestError("BAD_DATE", `数据日期过旧：${dataDate}（距今 ${ageDays} 天）`, 422);
   }
 
+  /* 环比闸门只对「同一统计周期」生效（日频为本月累计，跨月后行数会回到月初水平，不能拿上月全月做基数）：
+     - 同一自然月内：行数骤降超过 rejectDelta 判定为取数不完整 → 拒绝切版本；
+       行数增长（月累计随日期递增）或小幅下降只告警，不拦截。
+     - 跨月：跳过行数环比，仅告警提示新周期。 */
   const prev = Number(prevRowCount) || 0;
+  const curPeriod = String(dataDate || "").slice(0, 7);
+  const prevDataDate = ctx.previous && ctx.previous.dataDate ? ctx.previous.dataDate : ctx.prevDataDate;
+  const prevPeriod = String(prevDataDate || "").slice(0, 7);
+  const newPeriod = !!prevPeriod && prevPeriod !== curPeriod;
   if (prev >= (cfg.minRows || 1)) {
-    const ratio = Math.abs(norm.dataRows - prev) / prev;
-    if (ratio > (cfg.rejectDelta || 0.6))
-      throw new IngestError("ROW_DELTA_REJECT",
-        `行数突变过大：上一版 ${prev} → 本次 ${norm.dataRows}（${(ratio * 100).toFixed(1)}% > ${Math.round((cfg.rejectDelta || 0.6) * 100)}%），已拒绝切版本`, 422,
-        { prevRowCount: prev, rowCount: norm.dataRows, ratio });
-    if (ratio > (cfg.warnDelta || 0.3))
-      warnings.push(`行数变化 ${(ratio * 100).toFixed(1)}%：${prev} → ${norm.dataRows}`);
+    if (newPeriod) {
+      warnings.push(`跨月新周期（上一版 ${prevDataDate} → 本版 ${dataDate}），跳过行数环比`);
+    } else {
+      const diff = norm.dataRows - prev;
+      const ratio = Math.abs(diff) / prev;
+      if (diff < 0 && ratio > (cfg.rejectDelta || 0.6))
+        throw new IngestError("ROW_DELTA_REJECT",
+          `数据行数骤降：上一版 ${prev} → 本次 ${norm.dataRows}（-${(ratio * 100).toFixed(1)}% > ${Math.round((cfg.rejectDelta || 0.6) * 100)}%），已拒绝切版本`,
+          422, { prevRowCount: prev, rowCount: norm.dataRows, ratio });
+      if (ratio > (cfg.warnDelta || 0.3))
+        warnings.push(`行数变化 ${diff >= 0 ? "+" : "-"}${(ratio * 100).toFixed(1)}%：${prev} → ${norm.dataRows}${diff > 0 ? "（月累计增长，允许入库）" : ""}`);
+    }
   }
   return { warnings, today };
 }
@@ -184,7 +197,7 @@ export async function runIngest({ payload, warehouse, deps, configOverride }) {
     const mf = await deps.getManifest(warehouse);
     const cur = (mf && mf.modules && mf.modules[moduleKey] && mf.modules[moduleKey].current) || null;
     const { warnings } = validateDataset(cfg, norm, {
-      dataDate, prevRowCount: cur ? cur.rowCount : 0, nowMs: t0
+      dataDate, prevRowCount: cur ? cur.rowCount : 0, prevDataDate: cur ? cur.dataDate : "", nowMs: t0
     });
 
     rec = { ...base, dataDate, rows: norm.dataRows, sheetName: norm.sheetName, contentHash: hash,

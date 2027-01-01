@@ -409,6 +409,9 @@ async function fetchGoodsSummary(ctx, win, opts = {}) {
   const rows = await pagedFetch(code, {
     query_type: "summary", summary_types: ["item"],
     date_start: win.start, date_end: win.end, date_type: "audit_date",
+    /* 源《商品汇总》的「基本数量/配送数量」按基本单位统计；接口默认 unit_type=配送单位（箱/件），
+       会导致与源表数量相差数倍（实测 314,839 vs 1,615,418），显式指定基本单位后逐项一致 */
+    unit_type: "基本单位",
     branch_nums: opts.branchNums || ctx.stores.map(s => s.num),
     center_branch_nums: ctx.centerNums
   }, { pageSize: 100, maxPages: Math.min(120, Math.max(1, Number(opts.maxPages) || 80)), timeoutMs: 25000 });

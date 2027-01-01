@@ -1483,14 +1483,29 @@ async function handleIngestDataset(request) {
   return json(res, res.ok ? 200 : (res.status || 500), request);
 }
 async function handleIngestStatus(url, request) {
-  const denied = requireIngestAuth(request); if (denied) return denied;
+  /* 运行记录只读：登录用户（含只读账号）或 INGEST_TOKEN 均可查看；写操作仍由 /api/ingest/pull 单独鉴权 */
+  const tok = ingestTokenOf(request);
+  const viaToken = !!(tok && INGEST_TOKEN && safeEqual(tok, INGEST_TOKEN));
+  if (!viaToken && !requireUser(request))
+    return json({ ok: false, code: "UNAUTHORIZED", error: "请先登录" }, 401, request);
   let wh;
   try { wh = normalizeWarehouse(url.searchParams.get("warehouse")); } catch (e) {
     return json({ ok: false, error: e.message }, 400, request);
   }
   const limit = Math.min(90, Math.max(1, Number(url.searchParams.get("limit")) || 20));
-  const runs = (await readIngestRuns(wh)).slice(0, limit);
-  return json({ ok: true, warehouse: wh, modules: listIngestStatus(), count: runs.length, runs }, 200, request);
+  const all = await readIngestRuns(wh);
+  const runs = all.slice(0, limit);
+  /* 各模块最近一次运行记录（新在前）：便于面板/定时任务判断今天是否已同步、上次失败原因 */
+  const lastByModule = {};
+  for (const r of all) {
+    if (!r || !r.module || lastByModule[r.module]) continue;
+    lastByModule[r.module] = { at: r.at, result: r.result, rows: r.rows, dataDate: r.dataDate,
+      code: r.code || "", error: r.error || "", ts: r.ts || "", durationMs: r.durationMs };
+  }
+  let lastSuccessAt = "";
+  for (const r of all) if (r && r.result === "updated") { lastSuccessAt = r.at || ""; break; }
+  return json({ ok: true, warehouse: wh, modules: listIngestStatus(), count: all.length,
+    lastRunAt: all[0] ? all[0].at : "", lastSuccessAt, runs, lastByModule }, 200, request);
 }
 async function handleIngestModules(request) {
   const modules = listIngestStatus();

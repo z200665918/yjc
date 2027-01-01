@@ -163,6 +163,24 @@ const forced = await runIngest({ payload: base({ module: "guiyang-audit", force:
   header: ["商品代码", "商品名称"], rows: [["P0001", "测试商品"]] }), warehouse: "tongren", deps });
 ck("暂缓模块 force + dryRun 只校验不切版本", forced.ok && forced.result === "dry-run", forced.error || "");
 
+/* ---------- 11c. 跨月新周期：月初行数天然小于上月全月，应跳过环比并允许入库 ---------- */
+nowMs = Date.parse("2027-01-01T02:00:00Z"); // 北京时间 2027-01-01 10:00
+const prevDec = cur("region-stock");        // 上一版仍为 2026-12-31 的 ~1050 行
+const rCross = await runIngest({ payload: base({ module: "region-stock", dataDate: "2027-01-01", rows: mkRows(200, "M") }), warehouse: "tongren", deps, configOverride: looseCfg });
+log("11c. 跨月（2026-12-31 → 2027-01-01，行数骤降 83%）", { result: rCross.result, code: rCross.code, warnings: rCross.warnings });
+ck("跨月不因行数骤降被拒", rCross.ok && rCross.result === "updated", rCross.error || "");
+ck("跨月给出跳过环比告警", Array.isArray(rCross.warnings) && rCross.warnings.some(w => /跨月/.test(w)));
+ck("版本已切换", cur("region-stock").ts !== prevDec.ts && cur("region-stock").dataDate === "2027-01-01");
+
+/* ---------- 11d. 月内累计增长：行数增长属正常，只告警不拒绝；月内骤降仍拒绝 ---------- */
+const rGrow = await runIngest({ payload: base({ module: "region-stock", dataDate: "2027-01-01", rows: mkRows(700, "M2") }), warehouse: "tongren", deps, configOverride: looseCfg });
+log("11d. 月内累计增长（200 → 700，+250%）", { result: rGrow.result, code: rGrow.code, warnings: rGrow.warnings });
+ck("月内增长允许入库并告警", rGrow.ok && rGrow.result === "updated" && rGrow.warnings.some(w => /行数变化/.test(w)), rGrow.error || "");
+const rDrop = await runIngest({ payload: base({ module: "region-stock", dataDate: "2027-01-01", rows: mkRows(100, "M3") }), warehouse: "tongren", deps, configOverride: looseCfg });
+log("11e. 月内骤降（700 → 100，-85%）", rDrop);
+ck("月内骤降仍拒绝 ROW_DELTA_REJECT", rDrop.ok === false && rDrop.code === "ROW_DELTA_REJECT");
+ck("骤降后当前版本未变", cur("region-stock").rowCount === 700);
+
 /* ---------- 12. 路由层鉴权（直接调用真实 onRequest） ---------- */
 process.env.INGEST_TOKEN = "test-token-123";
 let auth = "skip";

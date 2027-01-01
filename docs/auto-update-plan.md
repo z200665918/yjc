@@ -271,3 +271,47 @@
 - `_ingest.registry.js`：13 个模块全部填入实际 `ability_code`，并校正 `sheetName` / `headerRow` 与 `_warehouse.js` 的 `sheetWithHeader` 正则完全一致（如 `region-stock` 用「库存查询」@2、`goods-summary` 用「商品汇总」@2、`wholesale-orders` 用「批发订单明细」@2）。
 - `_ingest.js`：`force` 允许授权调用方按需试取已实现取数器的暂缓模块，仍受必填列 / 行数下限 / 日期 / 环比闸门保护。
 - `[[default]].js`：`POST /api/ingest/pull` 支持 `{ module, date, force, dryRun, options }`。
+
+---
+
+## 13. 实施结果（2027-01-01 下午，自动更新闭环加固 + 待部署）
+
+**看板当前状态（分析结论）**
+
+- 线上 `yjc.bot.cd` 运行 `12591da`：通道 A `ready=3`（dept-summary / store-business-daily / store-goods），`goods-summary` 仍为 12-31 13:55 人工上传版本；本地 `8500115` 已补全 12 个取数器并让 `goods-summary` 进入 ready（`ready=4`），但 `github.com` 出网仍不通（代理 502 / 直连超时，`api.github.com` 正常），**本地领先 origin 1 个提交，未部署**。
+- 线上 13 模块现状：9 个有当前版本（其中 3 个由 AGI 自动同步、6 个人工上传），4 个从未上传（ande-warning、store-sales-plan、supervisor-areas + 空）→ 见下表。
+- 已排查的自动更新隐患（本次修复）：① 跨月/月内累计增长行数环比会误拒（store-business-daily 单日仅 13~44 行、月累计 791 行，minRows=100 导致每月 1~4 日必失败）；② goods-summary 未传 `unit_type` 默认按配送单位（箱）统计，与源表「基本数量」相差约 5 倍。
+
+**本次改动**
+
+| 文件 | 内容 |
+|---|---|
+| `cloud-functions/api/_ingest.js` | 环比校验改为「同自然月内只拦骤降（>rejectDelta 拒绝），增长/小降只告警」；跨月跳过行数环比并告警（`prevDataDate` 传入校验） |
+| `cloud-functions/api/_ingest.registry.js` | `store-business-daily` minRows 100→10、`store-goods` 1000→200、`goods-summary` 1000→200（按单日下限取值，避免月初误拒）；更新 wholesale-orders / guiyang-stock 的 deferredReason 复核结论 |
+| `cloud-functions/api/_lemeng-sync.js` | `fetchGoodsSummary` 增加 `unit_type: "基本单位"`（实测总数量 1,633,028 vs 源表 1,615,418，金额 685.13 万 vs 679.09 万，差异来自导出时点，口径一致） |
+| `cloud-functions/api/[[default]].js` | `GET /api/ingest/status` 改为登录用户（含只读）或 INGEST_TOKEN 可读；返回 `lastRunAt / lastSuccessAt / lastByModule` |
+| `index.html` | 数据面板「乐檬 AGI 自动更新」新增「最近自动更新记录」（时间/模块/结果/行数/耗时/失败原因）与最近成功时间；提示文案说明每日定时同步 |
+| `.github/workflows/daily-ingest.yml` | **启用 cron**：每日 08:30 / 13:30（北京时间），保留 workflow_dispatch 并新增 `force` / `dry_run` 输入 |
+| `scripts/ingest-run.js` | 支持 `INGEST_TOKEN` 或 `INGEST_USER/INGEST_PASS` 管理员登录取 Bearer；单模块失败重试 1 次（5s 退避）；默认站点 https://yjc.bot.cd；写入 GitHub Step Summary 运行表 |
+| `scripts/test-ingest.mjs` | 新增跨月跳过节距、月内增长允许、月内骤降仍拒绝 3 组用例 |
+| `docs/lemeng-agi-report-mapping.json` | 补 `unit_type` 与复核结论 |
+
+**13 模块对照复核（2027-01-01）**
+
+| 模块 | 状态 | 复核结论 |
+|---|---|---|
+| dept-summary / store-business-daily / store-goods | 自动同步 | 在线运行正常（最近 12-31 17:41~17:48 updated/skipped） |
+| goods-summary | 自动同步（待部署 8500115+本次） | 本地实测 4,518 行 / 94.8s；`unit_type=基本单位` 后数量、金额、毛利与源表误差 <1.1%（导出时点差） |
+| region-stock | 暂缓 | 全区库存 19.9 万行（源表）→ 接口 1700+ 页，120s 内不可取全 |
+| wholesale-orders | 暂缓 | 源表实为「批发直配单据明细」WB19691992612310001（客户 铜仁-贵阳仓调货专用，1 单 191 行）；AGI 批发订单/批发销售单接口在 12-25~31 查无此单号，全公司口径 28 单远大于源表；继续人工上传 |
+| guiyang-stock | 暂缓 | 贵阳楚聚直送仓 196910418 在 inventory.valid.find 与 inventory.find(storehouse_nums) 均为 0 库存；源表是「批发直配单据明细」的可用库存列 |
+| guiyang-audit | 暂缓 | 线上该模块当前版本上传的是「贵阳可用库存」同款文件（误传），AGI 用断货分析替代口径实测 0 行 |
+| store-sales-plan / supervisor-areas / ande-warning | 暂缓/未上传 | 线上从未上传；目标值全 0 / 接口 403 / 无安得标记 |
+| order-check | 人工上传 | 通道 B 二次加工表 |
+
+**验证**
+
+- `node scripts/test-ingest.mjs`：全部 PASS（含新增跨月/月内增长/骤降用例）。
+- `node --check` 云函数入口与 `scripts/ingest-run.js` 通过；`index.html` 内联脚本语法检查通过。
+- `npm run build:edgeone` 通过，`index.html` 与 `dist/index.html` 一致。
+- **遗留**：GitHub 出网恢复后需推送本地提交（8500115 + 本次），EdgeOne 自动部署后线上才生效；定时任务运行前需在 GitHub 仓库 Secrets 配置 `INGEST_TOKEN`（与 EdgeOne 一致）或 `DASHBOARD_USER` / `DASHBOARD_PASS`。
