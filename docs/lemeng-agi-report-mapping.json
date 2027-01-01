@@ -6,7 +6,7 @@
     "cloud-functions/api/_lemeng-sync.js（12 个取数器 + options 自定义窗口/分页/过滤）",
     "cloud-functions/api/[[default]].js（/api/ingest/pull 支持 force / dryRun / options）"
   ],
-  "enabledStatus": "ready=dept-summary,store-business-daily,store-goods,goods-summary；其余 9 个取数器已就绪但 deferred（超 120s / 口径待确认 / 无权限 / 通道 B 人工）",
+  "enabledStatus": "ready=abc-analysis,dept-summary,store-business-daily,store-goods,goods-summary（5 个）；其余 8 个 deferred（限流超时 / 口径不符 / 无权限 / 通道 B 人工）",
   "gateway": "https://cloud.nhsoft.cn/agi/api/<ability_code>",
   "auth": "Authorization: Bearer <LEMON_AGI_TOKEN>（服务端环境变量，当前授权铜仁账套 company_id=19691，仅 666 及 84 家门店）",
   "resultConvention": {
@@ -20,8 +20,8 @@
       "key": "abc-analysis",
       "table": "ABC分析",
       "sourceSheet": "data / ABC分析（表头第 3 行）",
-      "status": "取数器已实现（fetchAbc，支持 options.batchIndex 分批），暂缓自动同步（线上 120s 超时）",
-      "currentIngest": "fetchAbc 已实现，线上 120s 超时",
+      "status": "已接入自动同步（fetchAbc，20 店一批并发 2 + 流式逐行解析）",
+      "currentIngest": "2027-01-01 起 ready；本地实测 2026-12 全月 42.6s / 136,639 行 / 78 店，2027-01-01 单日 21.7s / 29,159 行",
       "primary": {
         "ability_code": "nhsoft.report.ai.abcanalysis.find",
         "interface_path": "/report/ai/nhsoft.report.ai.abcanalysis.find",
@@ -56,7 +56,7 @@
           "销售金额": "sale_money",
           "产品部门": "item_department"
         },
-        "note": "84 店全量约 13.6 万行 / 120MB+，线上云函数 120 秒上限内无法完成；需按门店分批暂存或放宽函数时长后启用"
+        "note": "原串行 5 批在 120s 内跑不完；改 mapLimit 并发 2 + agiStreamRows 流式解析后压到 42.6s（网关对 >2 并发返回 429）。仍支持 options.batchIndex 只跑指定批次"
       }
     },
     {
@@ -157,7 +157,7 @@
       "key": "region-stock",
       "table": "全区库存查询-商品库存",
       "sourceSheet": "库存查询 / 工作表0（表头第 3 行）",
-      "status": "取数器已实现（fetchRegionStock，支持 options.maxPages 控页数），暂缓自动同步（全区 4 万+行 / 1700+ 页）",
+      "status": "暂缓自动同步（2027-01-01 复核：按店分页 1000+ 页，网关 429 限流仅 1.1~1.7 页/秒，120s 内取不全）",
       "primary": {
         "ability_code": "nhsoft.ama.ai.inventory.find",
         "interface_path": "/inner/nhsoft.ama.ai.inventory.find",
@@ -257,7 +257,7 @@
       "key": "wholesale-orders",
       "table": "批发订单明细",
       "sourceSheet": "批发订单明细（表头第 3 行；看板取商品代码列匹配「36小时到货」）",
-      "status": "取数器已实现，暂缓自动同步（口径待确认）",
+      "status": "暂缓自动同步（2027-01-01 复核：源单 WB19691992612310001 在 AGI 查无，疑为导出后删除或外部系统生成）",
       "reconNote": "2027-01-01 复核：源《批发订单明细》实际来自「批发直配单据明细」（单据号 WB19691992612310001，客户『铜仁-贵阳仓调货专用』，1 单 191 行）；AGI 查 2026-12-25~31 批发订单接口（wholesalebook.find / wholesaleorder.find）无该单号，全公司口径 28 单单据量远大于源表，直接接入会改变缺货看板「36小时到货」判定，故继续暂缓",
       "primary": {
         "ability_code": "nhsoft.whs.ai.wholesaleorder.find",
@@ -306,7 +306,7 @@
       "key": "guiyang-stock",
       "table": "贵阳可用库存",
       "sourceSheet": "贵阳可用库存（表头第 1 行）",
-      "status": "取数器已实现（fetchGuiyangStock），暂缓自动同步（当前贵阳仓库存全为 0）",
+      "status": "暂缓自动同步（2027-01-01 复核：源表为 WB19691992612310001 可用库存列，贵阳仓属 branch 99 无权限）",
       "reconNote": "2027-01-01 复核：贵阳楚聚直送仓 storehouse_num=196910418（branch 666）在 inventory.valid.find 与 inventory.find(storehouse_nums) 下均返回 0 库存；源《贵阳可用库存》实为「批发直配单据明细」导出的可用库存快照，与 AGI 库存接口不是同一口径",
       "primary": {
         "ability_code": "nhsoft.ama.ai.inventory.valid.find",
@@ -347,7 +347,7 @@
       "key": "guiyang-audit",
       "table": "贵阳日期审核淘汰",
       "sourceSheet": "日期审核淘汰（表头第 1 行；看板取商品代码列）",
-      "status": "替代口径取数器已实现（fetchGuiyangAudit），暂缓自动同步（实测 0 行，需确认替代口径）",
+      "status": "暂缓自动同步（2027-01-01 复核：线上误传贵阳库存文件；AGI 无日期审核淘汰清单）",
       "primary": null,
       "note": "AGI 563 个能力中无「日期审核淘汰」清单（按关键词 淘汰 检索仅 4 个相关能力）",
       "alternatives": [
@@ -369,7 +369,7 @@
       "key": "store-sales-plan",
       "table": "门店销售计划",
       "sourceSheet": "门店销售计划（月频）",
-      "status": "取数器已实现（fetchStoreSalesPlan），暂缓自动同步（当前账套目标值全为 0）",
+      "status": "暂缓自动同步（2027-01-01 复核：branchtransfergoal/branchindicator 目标值全 0，categorysalestarget 403）",
       "primary": {
         "ability_code": "nhsoft.report.ai.branchtransfergoal.find",
         "interface_path": "/report/ai/nhsoft.report.ai.branchtransfergoal.find",
@@ -400,7 +400,7 @@
       "key": "supervisor-areas",
       "table": "督导片区划分对照表",
       "sourceSheet": "督导片区（月频；看板用门店名称/督导/片区）",
-      "status": "取数器已实现（fetchSupervisorAreas），暂缓自动同步（403 无权限）",
+      "status": "暂缓自动同步（2027-01-01 复核：门店分组/标签/区域/员工接口 403，ama.branch.find tags 全空）",
       "primary": null,
       "note": "AGI 检索「督导」「片区」均为 0；nhsoft.user.ai.branch.group.find / label.find / region.find 与 nhsoft.user.ai.employee.find 当前令牌均 HTTP 403 无访问权限",
       "alternatives": [
@@ -488,7 +488,7 @@
       "key": "ande-warning",
       "table": "安得预警",
       "sourceSheet": "取 F 列「货品69码」，用于判定临期商品「安得是否预警」",
-      "status": "临期口径取数器已实现（fetchAndeWarning），暂缓自动同步（缺安得标记，需确认替代口径）",
+      "status": "暂缓自动同步（2027-01-01 复核：临期「预警」标签 153 个条码 vs 内置安得 36 个，口径过宽）",
       "primary": null,
       "alternatives": [
         {

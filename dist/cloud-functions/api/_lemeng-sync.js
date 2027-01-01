@@ -329,12 +329,13 @@ async function fetchAbc(ctx, win, opts = {}) {
       throw new SyncError(`options.batchIndex 超出范围（0~${batches.length - 1}）`, 400);
     batches = [batches[idx]];
   }
-  for (let i = 0; i < batches.length; i++) {
-    /* 全量 13.6 万行、原始响应 120MB+：流式逐行解析，避免整包 JSON.parse 撑爆云函数内存 */
+  /* 全量 13.6 万行、原始响应约 120MB：分批并发 2（网关对 >2 并发返回 429），
+     每批流式逐行解析，避免整包 JSON.parse 撑爆云函数内存，同时把 5 批耗时压进 120s 上限 */
+  await mapLimit(batches, 2, async (batch) => {
     await agiStreamRows("nhsoft.report.ai.abcanalysis.find", {
       bizday_start: win.start, bizday_end: win.end,
       summary_types: ["item"], count_types: ["sale"],
-      branch_nums: batches[i], group_by_branch: true, group_by_category: false,
+      branch_nums: batch, group_by_branch: true, group_by_category: false,
       category_depth: -1, unit_type: "基本单位", sum_rate_a: 70, sum_rate_b: 90,
       item_state_type: false, query_components: false
     }, (r) => {
@@ -344,8 +345,8 @@ async function fetchAbc(ctx, win, opts = {}) {
         num(r.sale_num), num(r.sale_money), r.item_department || "未分类"
       ]);
     }, { timeoutMs: 110000 });
-    if (i < batches.length - 1) await sleep(250);
-  }
+    await sleep(200);
+  });
   return { header, data, filename: `乐檬ABC_${win.end}.json` };
 }
 

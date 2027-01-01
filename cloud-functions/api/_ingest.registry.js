@@ -14,18 +14,16 @@
 export const AGI_GATEWAY = "https://cloud.nhsoft.cn/agi/api";
 
 export const INGEST_MODULES = [
-  /* 注意：ready 的 4 个模块都是「本月 1 日~当日」累计口径，月初（尤其节假日，如 2027-01-01 实测
-     部门汇总 6 行 / 营业日 5 行 / 门店商品 175 行 / 商品汇总 175 行）行数天然很少，
+  /* 注意：ready 的 5 个模块都是「本月 1 日~当日」累计口径，月初（尤其节假日，如 2027-01-01 实测
+     部门汇总 6 行 / 营业日 5 行 / 门店商品 175 行 / 商品汇总 175 行 / ABC分析 29,159 行）行数天然很少，
      因此 minRows 只能作为「至少 1 行」的底线；空数据由取数器直接报错，行数骤降由同月环比闸门拦截。 */
   {
     key: "abc-analysis", name: "ABC分析", channel: "A", freq: "daily",
     abilityCode: "nhsoft.report.ai.abcanalysis.find", sheetName: "ABC分析",
     requiredColumns: [["门店编号", "门店名称"], ["商品代码"], ["商品名称"], ["销售金额"]],
-    verified: false, minRows: 1000, dateField: "dataDate",
+    verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6, headerRow: 2,
-    deferred: true,
-    deferredReason: "取数器 fetchAbc 已实现（支持 options.batchIndex 分批），但全量 84 店约 13.6 万行 / 120MB，线上云函数 120 秒内无法完成，暂保留人工上传",
-    note: "nhsoft.report.ai.abcanalysis.find；建议按 options.batchIndex 分批暂存后启用"
+    note: "nhsoft.report.ai.abcanalysis.find；20 店一批并发 2 + 流式逐行解析：实测 2026-12 全月 42.6s / 136,639 行 / 78 店，2027-01-01 单日 21.7s / 29,159 行"
   },
   {
     key: "dept-summary", name: "部门汇总", channel: "A", freq: "daily",
@@ -58,7 +56,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 1000, dateField: "dataDate",
     warnDelta: 0.25, rejectDelta: 0.5,
     deferred: true,
-    deferredReason: "取数器 fetchRegionStock 已实现（options.maxPages 控页数），但全区逐店库存超过 4 万行/1700+ 页，单次云函数无法取全，暂保留人工上传",
+    deferredReason: "2027-01-01 复核：nhsoft.ama.ai.inventory.find 按店分页每页 200 条，全量约 1000+ 页；网关限流严重（并发 3~5 持续 429，实测仅 1.1~1.7 页/秒），单次 120 秒只能取 150~200 页，无法取全；商品类别还需 base.ai.item.find 补齐，继续人工上传",
     note: "nhsoft.ama.ai.inventory.find；商品类别来自 base.ai.item.find / item_category 关联；仅适合按需 force 小批量试取"
   },
   {
@@ -78,7 +76,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 10, dateField: "dataDate",
     warnDelta: 0.4, rejectDelta: 0.75,
     deferred: true,
-    deferredReason: "取数器 fetchWholesaleOrders 已实现（7 天分段 + options.clientFids/storehouseNums/stateCodes 过滤），但源表是「批发直配单据明细」（WB 批发订单/贵阳仓调货），AGI 批发销售单接口返回口径不一致（全公司约 9000 行/月、比源表大 18 倍，且源单号在当前授权账套查不到）；需你确认客户/仓库/状态过滤口径后再启用",
+    deferredReason: "2027-01-01 复核：源表《批发订单明细》来自「批发直配单据明细」WB19691992612310001（客户 铜仁-贵阳仓调货专用/仓库 云聚仓贵阳仓，190 行）；该单在 wholesalebook.find（fid+7 天窗口+全部状态）与 wholesaleorder.find 均查无；12-25~31 的 28 张批发订单/37 张批发销售单与源表商品交集均 ≤19/190，铜仁-贵阳仓调货专用客户也不在批发客户列表中。该单疑为导出后已删除或外部系统生成，无法自动同步",
     note: "按 7 天一段切开审核时间窗口（接口限制 ≤7 天），展开 wholesale_order_details[]"
   },
   {
@@ -88,7 +86,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 10, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6,
     deferred: true,
-    deferredReason: "取数器 fetchGuiyangStock 已实现（storehouse.find 定位 196910418 贵阳楚聚直送仓 + inventory.valid.find），但 2027-01-01 复核该仓全部商品可用库存仍为 0（inventory.find 按 storehouse_nums 也返回 0 行），贸然自动同步会把缺货预警全部写为 0，暂保留人工上传",
+    deferredReason: "2027-01-01 复核：源《贵阳可用库存》实为「批发直配单据明细」WB19691992612310001 的可用库存列（4,745 SKU/1,396,319 件）；贵阳楚聚直送仓 196910418 在 inventory.find/valid.find/saleinventory.find 下库存全为 0；云聚仓贵阳仓属 branch 99，当前铜仁令牌无门店权限（base.ai.client.find 提示 99 不在管理门店范围），无法自动同步",
     note: "缺配送系数 / 供应商 / 总部畅销商品 ABC，解析时回退 order-check 底表"
   },
   {
@@ -98,7 +96,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 1, dateField: "dataDate",
     warnDelta: 0.5, rejectDelta: 0.8,
     deferred: true,
-    deferredReason: "取数器 fetchGuiyangAudit 已实现（show_type:'only' + find_weed_out:true 口径替代），但当前账套按该条件实测 0 行，不能替代人工《日期审核淘汰》，需你确认替代口径",
+    deferredReason: "2027-01-01 复核：线上当前版本误传为《贵阳可用库存》同款文件；AGI 无「日期审核淘汰」清单，inventorylost.find(find_weed_out) 实测 0 行，branchitemmatrix.find 仅能取 666 门店静态淘汰商品、无日期/贵阳口径，需明确数据源或替代规则",
     note: "AGI 563 个能力中无「日期审核淘汰」同名清单"
   },
   {
@@ -108,7 +106,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 5, dateField: "month",
     warnDelta: 0.5, rejectDelta: 0.85,
     deferred: true,
-    deferredReason: "取数器 fetchStoreSalesPlan 已实现，但当前账套 2026-12 各门店 branch_transfer_value / branch_transfer_sale_value 实测均为 0，需确认销售计划实际维护入口后再启用",
+    deferredReason: "2027-01-01 复核：branchtransfergoal.find 2026-11/12 与 2027-01 共 85 店（月/季/年）目标值全为 0；branchindicator.find 的 target_value 也全为 0；categorysalestarget.find 返回 403。目标值未在乐檬维护或当前令牌无权限，需确认录入入口/开放权限",
     note: "对应 Web「门店考核→目标设置→门店配销目标」"
   },
   {
@@ -118,7 +116,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 5, dateField: "month",
     warnDelta: 0.5, rejectDelta: 0.85,
     deferred: true,
-    deferredReason: "AGI 检索「督导」「片区」均为 0；门店分组/标签/区域/员工档案接口当前令牌均 HTTP 403；需开权限并定义督导对应关系后才可启用",
+    deferredReason: "2027-01-01 复核：user.ai.branch.group/label/region/employee.find 与 base.ai.item.apply.find 均 HTTP 403；ama.branch.find 返回 85 店但 tags 全为空，无「督导」字段可读。可在乐檬给门店维护标签/分组并开放查询权限后重试，否则继续人工维护",
     note: "user.ai.branch.group.find / label.find / region.find / employee.find 均 403"
   },
   {
@@ -136,7 +134,7 @@ export const INGEST_MODULES = [
     verified: false, minRows: 1, dateField: "dataDate",
     warnDelta: 0.5, rejectDelta: 0.8,
     deferred: true,
-    deferredReason: "取数器 fetchAndeWarning 已实现（保质期临期/预警标签的条码集合作替代），但 AGI 无「安得是否预警」标记，用临期口径会把预警项全标『是』，需你确认替代规则后再启用",
+    deferredReason: "2027-01-01 复核：itemexpiration.pos.find 标签「预警」实测 800 行已去重出 153 个条码（内置安得预警仅 36 个），口径明显更宽；base.ai.item.tag.find 无「安得/预警」标签；AGI 无安得 WMS 预警标记，继续人工上传",
     note: "解析器仅取 F 列「货品69码」用于判定临期商品是否安得预警"
   }
 ];

@@ -58,8 +58,8 @@ log("0. 注册表接入状态（全部模块）", {
   deferredDetail: all.filter(m => m.status === "deferred").map(m => `${m.key}（${m.reason}）`)
 });
 const readyKeys = all.filter(m => m.status === "ready").map(m => m.key).sort().join(",");
-ck("4 个模块已接入（dept-summary / store-business-daily / store-goods / goods-summary）",
-  summary.ready === 4 && readyKeys === "dept-summary,goods-summary,store-business-daily,store-goods", "ready=" + readyKeys);
+ck("5 个模块已接入（abc-analysis / dept-summary / store-business-daily / store-goods / goods-summary）",
+  summary.ready === 5 && readyKeys === "abc-analysis,dept-summary,goods-summary,store-business-daily,store-goods", "ready=" + readyKeys);
 
 /* ---------- 1. 暂缓模块：应 DEFERRED 而不是抛错；force 才放行 ---------- */
 const r1 = await runIngest({ payload: base({ module: "region-stock", rows: mkRows(1500) }), warehouse: "tongren", deps });
