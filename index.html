@@ -6663,7 +6663,7 @@ async function dcLoadIngest(){
     if(sum) sum.textContent = `已接入 ${ready.length} / ${mods.length} 个模块` + (whOk ? "" : " · 当前仓库需人工上传");
     const tip = $("#dcIngestTip");
     if(tip) tip.textContent = whOk
-      ? "已接入模块支持每日定时自动同步（北京时间 08:30 / 13:30），也可点「从乐檬AGI同步」立即触发；每个模块单独请求、约 1~30 秒，写入当前版本并保留历史可回退；暂缓或人工上传模块请继续上传源文件。"
+      ? "已接入模块支持每日定时自动同步（北京时间 08:30 / 13:30），也可点「从乐檬AGI同步」立即触发；每个模块单独请求、约 1~60 秒（ABC分析月末全量约 50~80 秒），写入当前版本并保留历史可回退；暂缓或人工上传模块请继续上传源文件。"
       : "乐檬 AGI 令牌仅授权铜仁账套；重庆账套请继续人工上传源文件。";
     box.style.display = "";
     await dcLoadIngestRuns();
