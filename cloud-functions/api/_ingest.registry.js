@@ -14,6 +14,9 @@
 export const AGI_GATEWAY = "https://cloud.nhsoft.cn/agi/api";
 
 export const INGEST_MODULES = [
+  /* 注意：ready 的 4 个模块都是「本月 1 日~当日」累计口径，月初（尤其节假日，如 2027-01-01 实测
+     部门汇总 6 行 / 营业日 5 行 / 门店商品 175 行 / 商品汇总 175 行）行数天然很少，
+     因此 minRows 只能作为「至少 1 行」的底线；空数据由取数器直接报错，行数骤降由同月环比闸门拦截。 */
   {
     key: "abc-analysis", name: "ABC分析", channel: "A", freq: "daily",
     abilityCode: "nhsoft.report.ai.abcanalysis.find", sheetName: "ABC分析",
@@ -29,7 +32,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.categorydistribution.find",
     sheetName: "部门汇总", headerRow: 2,
     requiredColumns: [["部门"], ["配送金额合计"]],
-    verified: true, minRows: 5, dateField: "dataDate",
+    verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6
   },
   {
@@ -37,7 +40,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.itemtransfer.find",
     sheetName: "营业日汇总", headerRow: 2,
     requiredColumns: [["营业日"], ["调往门店名称", "门店名称"], ["配送金额合计"]],
-    verified: true, minRows: 10, dateField: "dataDate",
+    verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.35, rejectDelta: 0.7
   },
   {
@@ -45,7 +48,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.itemtransfer.find",
     sheetName: "门店商品汇总", headerRow: 2,
     requiredColumns: [["调往门店名称", "门店名称"], ["商品代码"], ["配送数量"], ["配送金额"]],
-    verified: true, minRows: 200, dateField: "dataDate",
+    verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.3, rejectDelta: 0.6
   },
   {
@@ -63,7 +66,7 @@ export const INGEST_MODULES = [
     abilityCode: "nhsoft.report.ai.transferprofit.find",
     sheetName: "商品汇总", headerRow: 2,
     requiredColumns: [["商品代码"], ["商品名称"], ["商品类别"], ["基本数量"], ["配送金额"], ["毛利"]],
-    verified: true, minRows: 200, dateField: "dataDate",
+    verified: true, minRows: 1, dateField: "dataDate",
     warnDelta: 0.25, rejectDelta: 0.5,
     note: "配送毛利 query_type=summary + summary_types=['item']，与源《商品汇总》毛利率/配送金额逐项一致（4518 行 vs 源表 4428）；商品条码需另补"
   },

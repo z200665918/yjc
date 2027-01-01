@@ -280,14 +280,14 @@
 
 - 线上 `yjc.bot.cd` 运行 `12591da`：通道 A `ready=3`（dept-summary / store-business-daily / store-goods），`goods-summary` 仍为 12-31 13:55 人工上传版本；本地 `8500115` 已补全 12 个取数器并让 `goods-summary` 进入 ready（`ready=4`），但 `github.com` 出网仍不通（代理 502 / 直连超时，`api.github.com` 正常），**本地领先 origin 1 个提交，未部署**。
 - 线上 13 模块现状：9 个有当前版本（其中 3 个由 AGI 自动同步、6 个人工上传），4 个从未上传（ande-warning、store-sales-plan、supervisor-areas + 空）→ 见下表。
-- 已排查的自动更新隐患（本次修复）：① 跨月/月内累计增长行数环比会误拒（store-business-daily 单日仅 13~44 行、月累计 791 行，minRows=100 导致每月 1~4 日必失败）；② goods-summary 未传 `unit_type` 默认按配送单位（箱）统计，与源表「基本数量」相差约 5 倍。
+- 已排查的自动更新隐患（本次修复）：① 跨月/月内累计增长行数环比会误拒（store-business-daily 单日仅 13~44 行、月累计 791 行，minRows=100 导致每月 1~4 日必失败；**2027-01-01 实测接口仅返回 部门汇总 6 行 / 营业日 5 行 / 门店商品 175 行 / 商品汇总 175 行**，故 ready 模块 minRows 统一降到 1，空数据由取数器报错拦截，行数骤降由同月环比闸门拦截）；② goods-summary 未传 `unit_type` 默认按配送单位（箱）统计，与源表「基本数量」相差约 5 倍。
 
 **本次改动**
 
 | 文件 | 内容 |
 |---|---|
 | `cloud-functions/api/_ingest.js` | 环比校验改为「同自然月内只拦骤降（>rejectDelta 拒绝），增长/小降只告警」；跨月跳过行数环比并告警（`prevDataDate` 传入校验） |
-| `cloud-functions/api/_ingest.registry.js` | `store-business-daily` minRows 100→10、`store-goods` 1000→200、`goods-summary` 1000→200（按单日下限取值，避免月初误拒）；更新 wholesale-orders / guiyang-stock 的 deferredReason 复核结论 |
+| `cloud-functions/api/_ingest.registry.js` | 4 个 ready 模块 minRows 统一设为 1（月初/节假日实测仅 5~175 行，原 100/1000/200 会误拒）；更新 wholesale-orders / guiyang-stock 的 deferredReason 复核结论 |
 | `cloud-functions/api/_lemeng-sync.js` | `fetchGoodsSummary` 增加 `unit_type: "基本单位"`（实测总数量 1,633,028 vs 源表 1,615,418，金额 685.13 万 vs 679.09 万，差异来自导出时点，口径一致） |
 | `cloud-functions/api/[[default]].js` | `GET /api/ingest/status` 改为登录用户（含只读）或 INGEST_TOKEN 可读；返回 `lastRunAt / lastSuccessAt / lastByModule` |
 | `index.html` | 数据面板「乐檬 AGI 自动更新」新增「最近自动更新记录」（时间/模块/结果/行数/耗时/失败原因）与最近成功时间；提示文案说明每日定时同步 |
