@@ -102,19 +102,11 @@ git push -u origin main
 4. 点击右上角「数据上传与历史」→ 选择某模块上传一个 Excel → 确认提示“历史版本已自动保存”→ 页面自动同步看板数据；切到「历史版本倒查」可查看/预览/恢复。如需保留此前 GitHub 中的历史数据，先配置 `GITHUB_TOKEN` 并点击「迁移旧数据」。
 5. 用 `yjc / 12346`（只读）登录，确认上传/恢复按钮不可用，仅可查看与导出。
 
-### 备选方式：GitHub Actions 自动部署
+### 部署方式说明
 
-若不使用 EdgeOne Git 集成，可在 GitHub 仓库 `Settings → Secrets and variables → Actions` 添加 `EDGEONE_API_TOKEN`（腾讯云 EdgeOne CLI Token），推送到 `main`/`master` 后 `.github/workflows/deploy-edgeone.yml` 会执行：
+线上部署统一走 **EdgeOne Pages 自带的 GitHub 集成**：推送到 `main` 后约 1~2 分钟自动构建并发布，无需额外配置。
 
-```bash
-npm install
-npm run build:edgeone
-npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t "$EDGEONE_API_TOKEN"
-```
-
-也可在本地手动部署：`npm install && npm run build:edgeone && npm run deploy:edgeone`。
-
-> Git 集成与 GitHub Actions 二选一，不要同时启用，避免重复发布。
+原 `.github/workflows/deploy-edgeone.yml`（用 `edgeone pages deploy` 做 CLI 直传部署）已移除：本项目为 Git 关联型项目，CLI 上传（Provider=Upload）创建的部署会被 EdgeOne 判定为 `Failed`（日志中 `CreatePagesDeployment` 成功但 `DeployStatus` 最终 Failed），与 EdgeOne 自带构建重复且无法成功。本地如需手动预览构建产物，可用 `npm run build:edgeone`。
 
 ### 常见问题
 
@@ -183,7 +175,8 @@ npx edgeone pages deploy ./dist -n tongren-yunjucang-dashboard -e production -t 
 ## GitHub Actions
 
 - `.github/workflows/validate.yml`：校验数据、JSON↔JS 一致性、云函数语法与构建产物。
-- `.github/workflows/deploy-edgeone.yml`：构建并部署到 EdgeOne Pages（需要 `EDGEONE_API_TOKEN`）。
+- `.github/workflows/daily-ingest.yml`：每日 08:30 / 13:30（北京时间）调用 `/api/ingest/pull` 自动同步乐檬 AGI 数据（可用 `INGEST_TOKEN` 或 `DASHBOARD_USER/PASS`）。
+- 部署不需要 Actions：推送到 `main` 后由 EdgeOne Pages 的 GitHub 集成自动构建发布。
 
 ## 目录说明
 
