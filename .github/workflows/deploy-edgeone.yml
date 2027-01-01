@@ -13,7 +13,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20.18.0'
+          # EdgeOne CLI 依赖（undici 8 / tar 8）要求 Node >= 22，20.x 下会报 EBADENGINE 并部署失败
+          node-version: '22'
 
       - name: Install dependencies
         run: npm install
