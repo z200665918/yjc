@@ -1515,21 +1515,26 @@ async function handleIngestPull(request) {
   if (!agiConfigured())
     return json({ ok: false, code: "NOT_CONFIGURED", error: "服务端未配置 LEMON_AGI_TOKEN" }, 503, request);
   const date = body.date || "";
-  const targets = body.module ? [getIngestConfig(body.module)].filter(Boolean) : readyModules();
+  const targetKey = body.module ? String(body.module).trim() : "";
+  const force = !!body.force && !!targetKey;
+  const options = body.options && typeof body.options === "object" && !Array.isArray(body.options) ? body.options : {};
+  const targets = targetKey ? [getIngestConfig(targetKey)].filter(Boolean) : readyModules();
   if (!targets.length)
-    return json({ ok: true, allOk: true, date, results: [], message: body.module ? `未登记的模块：${body.module}` : "通道 A 暂无已接入模块" }, 200, request);
-  const { fetchModuleDataset } = await import("./_lemeng-sync.js");
+    return json({ ok: true, allOk: true, date, results: [], message: targetKey ? `未登记的模块：${targetKey}` : "通道 A 暂无已接入模块" }, 200, request);
+  const { fetchModuleDataset, supportsModule } = await import("./_lemeng-sync.js");
   const results = [];
   for (const cfg of targets) {
     const st = ingestStatusOf(cfg.key);
-    if (st.status !== "ready") { results.push({ module: cfg.key, name: cfg.name, status: st.status, reason: st.reason }); continue; }
+    const allowed = st.status === "ready" || (force && st.status === "deferred" && supportsModule(cfg.key));
+    if (!allowed) { results.push({ module: cfg.key, name: cfg.name, status: st.status, reason: st.reason }); continue; }
     const t0 = Date.now();
     let dataDate = date || todayInShanghai();
     try {
-      const ds = await fetchModuleDataset(cfg.key, { warehouse: wh, date });
+      const ds = await fetchModuleDataset(cfg.key, { warehouse: wh, date, options });
       dataDate = ds.dataDate || dataDate;
       const r = await runIngest({
-        payload: { warehouse: wh, module: cfg.key, dataDate, source: "lemeng-agi",
+        payload: { warehouse: wh, module: cfg.key, dataDate, source: "lemeng-agi", force,
+          dryRun: !!body.dryRun,
           filename: ds.filename, header: ds.header, rows: ds.rows, preamble: ds.preamble },
         warehouse: wh, deps: ingestDeps()
       });

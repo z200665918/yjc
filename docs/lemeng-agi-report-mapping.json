@@ -1,0 +1,515 @@
+{
+  "generatedAt": "2027-01-01",
+  "source": "乐檬 AGI Ability 目录（agi.lemengcloud.com，线上最新 563 个能力）+ 本地/线上 REST 网关实测",
+  "implementedIn": [
+    "cloud-functions/api/_ingest.registry.js（13 个模块 ability_code / sheetName / headerRow / 启用状态）",
+    "cloud-functions/api/_lemeng-sync.js（12 个取数器 + options 自定义窗口/分页/过滤）",
+    "cloud-functions/api/[[default]].js（/api/ingest/pull 支持 force / dryRun / options）"
+  ],
+  "enabledStatus": "ready=dept-summary,store-business-daily,store-goods,goods-summary；其余 9 个取数器已就绪但 deferred（超 120s / 口径待确认 / 无权限 / 通道 B 人工）",
+  "gateway": "https://cloud.nhsoft.cn/agi/api/<ability_code>",
+  "auth": "Authorization: Bearer <LEMON_AGI_TOKEN>（服务端环境变量，当前授权铜仁账套 company_id=19691，仅 666 及 84 家门店）",
+  "resultConvention": {
+    "AMAREPORT": "响应体 {code,msg,result:{total_count,matched_count,rows[],summary}}，报表行在 result.rows",
+    "AMA": "响应体 {code,msg,result:[...]}，result 直接为数组（部分分页接口在 result.content）",
+    "WHS": "wholesaleorder.find 为 result[]，明细在 result[].wholesale_order_details[]；wholesalebook.find 为 {count,content[],summary}",
+    "BASE": "响应体 {code,msg,result:{content:[...]}}"
+  },
+  "modules": [
+    {
+      "key": "abc-analysis",
+      "table": "ABC分析",
+      "sourceSheet": "data / ABC分析（表头第 3 行）",
+      "status": "取数器已实现（fetchAbc，支持 options.batchIndex 分批），暂缓自动同步（线上 120s 超时）",
+      "currentIngest": "fetchAbc 已实现，线上 120s 超时",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.abcanalysis.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.abcanalysis.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.abcanalysis.find",
+        "json_path": "result.rows[]",
+        "request": {
+          "bizday_start": "YYYY-MM-DD",
+          "bizday_end": "YYYY-MM-DD",
+          "summary_types": [
+            "item"
+          ],
+          "count_types": [
+            "sale"
+          ],
+          "branch_nums": "授权门店编号数组",
+          "group_by_branch": true,
+          "group_by_category": false,
+          "category_depth": -1,
+          "unit_type": "基本单位",
+          "sum_rate_a": 70,
+          "sum_rate_b": 90,
+          "item_state_type": false,
+          "query_components": false
+        },
+        "fieldMapping": {
+          "门店编号": "branch_num",
+          "门店名称": "branch_name",
+          "商品代码": "item_code",
+          "商品名称": "item_name",
+          "销售数量": "sale_num",
+          "销售金额": "sale_money",
+          "产品部门": "item_department"
+        },
+        "note": "84 店全量约 13.6 万行 / 120MB+，线上云函数 120 秒上限内无法完成；需按门店分批暂存或放宽函数时长后启用"
+      }
+    },
+    {
+      "key": "dept-summary",
+      "table": "部门汇总",
+      "sourceSheet": "部门汇总（表头第 3 行）",
+      "status": "已接入自动同步",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.categorydistribution.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.categorydistribution.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.categorydistribution.find",
+        "json_path": "result.rows[]",
+        "request": {
+          "date_start": "YYYY-MM-DD",
+          "date_end": "YYYY-MM-DD",
+          "summary_types": [
+            "department"
+          ],
+          "branch_nums": [
+            666
+          ]
+        },
+        "fieldMapping": {
+          "部门": "department",
+          "配送金额合计": "-transfer_money（配送中心视角为负，取反还原源表口径）"
+        },
+        "verified": "实测 8 行，合计 681.29 万，与营业日汇总一致"
+      }
+    },
+    {
+      "key": "store-business-daily",
+      "table": "门店-营业日汇总",
+      "sourceSheet": "营业日汇总 / 工作表0（表头第 3 行）",
+      "status": "已接入自动同步",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.itemtransfer.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.itemtransfer.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.itemtransfer.find",
+        "json_path": "result.rows[]",
+        "request": {
+          "audit_date_start": "YYYY-MM-DD",
+          "audit_date_end": "YYYY-MM-DD（最长 31 天）",
+          "summary_types": [
+            "branch",
+            "audit_date"
+          ],
+          "center_branch_nums": [
+            666
+          ],
+          "branch_nums": "84 家门店"
+        },
+        "fieldMapping": {
+          "营业日": "audit_date",
+          "调往门店编号": "branch_num",
+          "调往门店名称": "branch_name",
+          "配送金额合计": "transfer_money"
+        },
+        "verified": "实测 791 行，3 秒内"
+      }
+    },
+    {
+      "key": "store-goods",
+      "table": "门店商品汇总",
+      "sourceSheet": "门店商品汇总 / 工作表0（表头第 3 行）",
+      "status": "已接入自动同步",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.itemtransfer.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.itemtransfer.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.itemtransfer.find",
+        "json_path": "result.rows[]",
+        "request": {
+          "audit_date_start": "YYYY-MM-DD",
+          "audit_date_end": "YYYY-MM-DD",
+          "summary_types": [
+            "branch",
+            "item"
+          ],
+          "center_branch_nums": [
+            666
+          ],
+          "branch_nums": "84 家门店"
+        },
+        "fieldMapping": {
+          "调往门店编号": "branch_num",
+          "调往门店名称": "branch_name",
+          "商品代码": "item_code",
+          "商品名称": "item_name",
+          "配送数量": "transfer_num",
+          "配送金额": "transfer_money"
+        },
+        "verified": "实测 54,692 行，云端约 28 秒"
+      }
+    },
+    {
+      "key": "region-stock",
+      "table": "全区库存查询-商品库存",
+      "sourceSheet": "库存查询 / 工作表0（表头第 3 行）",
+      "status": "取数器已实现（fetchRegionStock，支持 options.maxPages 控页数），暂缓自动同步（全区 4 万+行 / 1700+ 页）",
+      "primary": {
+        "ability_code": "nhsoft.ama.ai.inventory.find",
+        "interface_path": "/inner/nhsoft.ama.ai.inventory.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.ama.ai.inventory.find",
+        "json_path": "result[]（直接数组）",
+        "request": {
+          "page_number": "从 1 开始",
+          "page_size": "1~200",
+          "branch_nums": "授权门店（可省略=全部）",
+          "exclude_zero_inventory": true,
+          "storehouse_nums": "可选"
+        },
+        "fieldMapping": {
+          "门店编号": "branch_num",
+          "门店名称": "branch_name",
+          "商品代码": "item_code",
+          "商品名称": "item_name",
+          "商品条码": "item_barcode",
+          "库存数量": "inventory_amount",
+          "含税库存金额": "inventory_money",
+          "商品类别": "无，需关联 saleinventory.find 或 base.ai.item.find 补齐"
+        },
+        "note": "分页 200 条/页，全量约 34 万行，需分批分页抓取；批次明细在 inventory_ln_details / inventory_batch_details"
+      },
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.ama.ai.inventory.snapshot.find",
+          "note": "按营业日库存快照 bizday，实测 2026-12-30 返回 0 行"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.saleinventory.find",
+          "note": "销售库存分析-左表，item_category/inventory_qty/inventory_money/sale_ave_qty 齐全，但无逐店维度"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.branchinventorysummary.find",
+          "note": "销售库存分析-右表，按 item_num + branch_nums 返回逐店库存，需按单品多次调用"
+        }
+      ]
+    },
+    {
+      "key": "goods-summary",
+      "table": "商品汇总",
+      "sourceSheet": "工作表0（表头第 3 行，快照 sheet 名「商品汇总」）",
+      "status": "已接入自动同步（fetchGoodsSummary）",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.transferprofit.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.transferprofit.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.transferprofit.find",
+        "json_path": "result.rows[]（+ result.summary）",
+        "request": {
+          "query_type": "summary",
+          "summary_types": [
+            "item"
+          ],
+          "date_start": "YYYY-MM-DD",
+          "date_end": "YYYY-MM-DD（最长 31 天）",
+          "date_type": "audit_date",
+          "branch_nums": "84 家授权门店（≤100）",
+          "center_branch_nums": [
+            666
+          ],
+          "page_number": "从 1 开始，双并发",
+          "page_size": "≤100"
+        },
+        "fieldMapping": {
+          "商品代码": "item_code",
+          "商品名称": "item_name",
+          "顶级类别名称": "department",
+          "商品类别": "category_name",
+          "品牌": "item_brand",
+          "基本数量/配送数量": "transfer_qty",
+          "配送金额": "transfer_money",
+          "配送门店名称": "center_branch_name",
+          "毛利": "transfer_profit",
+          "毛利率": "transfer_profit_rate",
+          "配送成本": "transfer_cost",
+          "零售金额": "sale_money",
+          "零售毛利": "sale_profit"
+        },
+        "verified": "实测 2026-12 全月 4,518 行（源表 4,428 行）；0501367 毛利率 18.56% / 零售毛利率 30.47% 与源表逐项一致，本地取数 90 秒"
+      },
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.report.ai.inventorychange.find",
+          "note": "进销存变动统计 101 字段 / 4,655 行；pos_profit 对 666 全为 0，无法提供配送毛利，故改以 transferprofit.find 为主"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.saleinventory.find",
+          "note": "含 item_category、inventory_qty、inventory_money、sale_qty、sale_ave_qty、eliminative_flag；实测单店 30 天 18,279 行"
+        }
+      ]
+    },
+    {
+      "key": "wholesale-orders",
+      "table": "批发订单明细",
+      "sourceSheet": "批发订单明细（表头第 3 行；看板取商品代码列匹配「36小时到货」）",
+      "status": "取数器已实现，暂缓自动同步（口径待确认）",
+      "primary": {
+        "ability_code": "nhsoft.whs.ai.wholesaleorder.find",
+        "interface_path": "/whs/ai/nhsoft.whs.ai.wholesaleorder.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.whs.ai.wholesaleorder.find",
+        "json_path": "result[].wholesale_order_details[]",
+        "request": {
+          "date_start": "yyyy-MM-dd HH:mm:ss",
+          "date_end": "yyyy-MM-dd HH:mm:ss（区间不超过 7 天）",
+          "date_type": "审核时间 / 制单时间 / 销售日期",
+          "branch_nums": [
+            666
+          ],
+          "paging": true,
+          "offset": 0,
+          "limit": "≤200",
+          "with_details": true
+        },
+        "fieldMapping": {
+          "单据号": "wholesale_order_fid",
+          "商品代码": "order_detail_item_code",
+          "商品名称": "order_detail_item_name",
+          "数量": "order_detail_qty",
+          "金额": "order_detail_money",
+          "生产日期": "order_detail_producting_date"
+        },
+        "note": "取数器 fetchWholesaleOrders 已实现（7 天分段 + options.clientFids/storehouseNums/stateCodes 过滤）。实测全公司 7 天 37 单 / 2,027 明细，推算整月约 9,000 行，比源《批发订单明细》503 行大 18 倍；直接接入会让缺货看板「36小时到货」几乎全命中，需先确认源表的客户/仓库/状态过滤口径"
+      },
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.whs.ai.wholesalebook.find",
+          "note": "查询批发订单，result.content[].wholesale_book_details[]，同样限 7 天窗口"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.wholesale.item.detail.find",
+          "note": "批发销售统计-商品明细（54 字段，最像报表），但当前令牌 HTTP 403 无该接口权限"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.itemwholesale.find",
+          "note": "商品批发分析，返回 item_code/wholesale_num/wholesale_money，按商品汇总无明细；实测 1,963 行"
+        }
+      ]
+    },
+    {
+      "key": "guiyang-stock",
+      "table": "贵阳可用库存",
+      "sourceSheet": "贵阳可用库存（表头第 1 行）",
+      "status": "取数器已实现（fetchGuiyangStock），暂缓自动同步（当前贵阳仓库存全为 0）",
+      "primary": {
+        "ability_code": "nhsoft.ama.ai.inventory.valid.find",
+        "interface_path": "/inner/nhsoft.ama.ai.inventory.valid.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.ama.ai.inventory.valid.find",
+        "json_path": "result[]",
+        "request": {
+          "branch_num": "门店内部编号（必填）",
+          "storehouse_num": "仓库内部编号（必填，先由 storehouse.find 获取）",
+          "item_nums": "商品内部编号数组，1~200（必填）",
+          "unit_type": "默认基本单位"
+        },
+        "fieldMapping": {
+          "可用库存": "inventory_valid_amount（常用单位 inventory_valid_use_amount）",
+          "库存数量": "inventory_amount",
+          "锁定库存": "inventory_lock_amount"
+        },
+        "note": "仅返回 item_num + 库存数，不含商品代码/条码/名称/供应商/配送系数/总部畅销商品ABC"
+      },
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.ama.ai.inventory.find",
+          "note": "配合 storehouse_nums 可按仓库取 item_code/item_name/item_barcode/inventory_amount/inventory_money"
+        },
+        {
+          "ability_code": "nhsoft.mercury.ai.branchinventory.find",
+          "note": "商城门店库存，含 product_code、useful_amount、amount、lock_amount"
+        }
+      ],
+      "missingFields": [
+        "配送系数",
+        "供应商（需关联档案/商品属性）",
+        "总部畅销商品/贵阳ABC分类"
+      ]
+    },
+    {
+      "key": "guiyang-audit",
+      "table": "贵阳日期审核淘汰",
+      "sourceSheet": "日期审核淘汰（表头第 1 行；看板取商品代码列）",
+      "status": "替代口径取数器已实现（fetchGuiyangAudit），暂缓自动同步（实测 0 行，需确认替代口径）",
+      "primary": null,
+      "note": "AGI 563 个能力中无「日期审核淘汰」清单（按关键词 淘汰 检索仅 4 个相关能力）",
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.report.ai.inventorylost.find",
+          "note": "断货分析 find_weed_out:true + show_type:'only'，可筛出淘汰商品 item_code；实测 show_type 需传小写 exclude/only"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.branchitemmatrix.find",
+          "note": "门店商品属性 find_weed_out:true，返回淘汰标记与 item_code；实测可用"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.saleinventory.find",
+          "note": "item_filter:['不显示淘汰商品'] 或响应 eliminative_flag"
+        }
+      ]
+    },
+    {
+      "key": "store-sales-plan",
+      "table": "门店销售计划",
+      "sourceSheet": "门店销售计划（月频）",
+      "status": "取数器已实现（fetchStoreSalesPlan），暂缓自动同步（当前账套目标值全为 0）",
+      "primary": {
+        "ability_code": "nhsoft.report.ai.branchtransfergoal.find",
+        "interface_path": "/report/ai/nhsoft.report.ai.branchtransfergoal.find",
+        "method": "POST",
+        "doc_url": "https://agi.lemengcloud.com/ability/nhsoft.report.ai.branchtransfergoal.find",
+        "json_path": "result.rows[]",
+        "request": {
+          "date_type": "month",
+          "date_start": "YYYY-MM-01",
+          "date_end": "YYYY-MM-末日",
+          "branch_nums": "授权门店（≤100）"
+        },
+        "fieldMapping": {
+          "门店名称": "branch_name",
+          "计划额(元)": "branch_transfer_value（配送额目标）或 branch_transfer_sale_value（销售额目标）",
+          "片区": "branch_region_name"
+        },
+        "note": "对应 Web「门店考核→目标设置→门店配销目标」；实测有行但当前账套目标值多为 0，需确认门店销售计划实际维护在哪个模块"
+      },
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.report.ai.categorysalestarget.find",
+          "note": "类别销售目标查询（按类别而非门店）"
+        }
+      ]
+    },
+    {
+      "key": "supervisor-areas",
+      "table": "督导片区划分对照表",
+      "sourceSheet": "督导片区（月频；看板用门店名称/督导/片区）",
+      "status": "取数器已实现（fetchSupervisorAreas），暂缓自动同步（403 无权限）",
+      "primary": null,
+      "note": "AGI 检索「督导」「片区」均为 0；nhsoft.user.ai.branch.group.find / label.find / region.find 与 nhsoft.user.ai.employee.find 当前令牌均 HTTP 403 无访问权限",
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.user.ai.branch.group.find",
+          "note": "门店分组 → branch_nums，开通权限后可作片区替代"
+        },
+        {
+          "ability_code": "nhsoft.user.ai.branch.label.find",
+          "note": "门店标签 → label_name + branch_nums，若督导以标签维护可替代"
+        },
+        {
+          "ability_code": "nhsoft.user.ai.branch.region.find",
+          "note": "门店区域（id/name/parent_id）",
+          "plus": "nhsoft.user.ai.branch.find 返回 region_id"
+        }
+      ]
+    },
+    {
+      "key": "order-check",
+      "table": "铜仁云聚仓订货数据日常核验",
+      "sourceSheet": "1、自动订货表-底表 + 商品档案表 + 基础数据-当日库存表-日更新 + 新品/淘汰明细 + 滞销促销 + 日均配送量（表头第 2 行）",
+      "status": "维持人工上传（通道 B 二次加工表，无等价 JSON）",
+      "primary": null,
+      "compositeSources": [
+        {
+          "ability_code": "nhsoft.base.ai.item.find",
+          "json_path": "result.content[]",
+          "provides": "item_num, item_code, bar_code, item_name, spec, item_department, item_brand"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.branchitemmatrix.find",
+          "json_path": "result[]",
+          "provides": "item_code, item_barcode, item_department, store_matrix_sale_cease_flag（停售）, store_matrix_sleep_flag（休眠）"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.inventory.find",
+          "json_path": "result[]",
+          "provides": "inventory_amount, inventory_money, inventory_ln_details(producing_date, expiration_date, shelf_life_days)"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.saleinventory.find",
+          "json_path": "result.rows[]",
+          "provides": "sale_qty, sale_ave_qty, inventory_qty, request_amount, suggest_amount, eliminative_flag, supplier"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.abcanalysis.find",
+          "json_path": "result.rows[]",
+          "provides": "sale_abc_type, state, inventory_state, sale_money"
+        },
+        {
+          "ability_code": "nhsoft.report.ai.inventorylost.find",
+          "json_path": "result.rows[]",
+          "provides": "lost_day（断货天数）, lost_count"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.replenishment.reference.find",
+          "json_path": "result[]",
+          "provides": "supplier_code, supplier_name, last_28_days_sale_qty, purchase_rate, store_upper_qty, order_base, request_qty"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.request.order.find",
+          "json_path": "result[].items[]",
+          "provides": "要货单明细，date_type 传中文「审核时间」/「制单时间」"
+        },
+        {
+          "ability_code": "nhsoft.base.ai.item.apply.find",
+          "json_path": "result.content[]",
+          "provides": "新品申请 item_code/item_name/bar_code/state_name（当前令牌 403，需开通权限）"
+        }
+      ],
+      "missingFields": [
+        "贵铜配ABC（两位码 XX/AA 等）",
+        "是否新品",
+        "配送系数",
+        "采购系数",
+        "月度配送量",
+        "批发端月配送量",
+        "理论大仓库存数量",
+        "促销库存控制上限"
+      ],
+      "note": "核验表是二次加工产物，且是库存结构/供应商备货/新品淘汰/缺货 4 条派生链路的核心输入；建议保留人工上传或待你定义加工口径后再自动化"
+    },
+    {
+      "key": "ande-warning",
+      "table": "安得预警",
+      "sourceSheet": "取 F 列「货品69码」，用于判定临期商品「安得是否预警」",
+      "status": "临期口径取数器已实现（fetchAndeWarning），暂缓自动同步（缺安得标记，需确认替代口径）",
+      "primary": null,
+      "alternatives": [
+        {
+          "ability_code": "nhsoft.ama.ai.itemexpiration.pos.find",
+          "json_path": "result[]",
+          "request": "item_expiration_labels:['临期','预警']、date_type/start_date/end_date、page_number/page_size",
+          "provides": "item_code, item_barcode, item_name, item_producing_date（生产日期）, item_expiration_date（过期日期）, item_valid_period（保质期天数）, remainder_valid_days（剩余天数）, state"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.inventory.find",
+          "json_path": "result[].inventory_ln_details[]",
+          "provides": "lot_number（批号）, producing_date, expiration_date, shelf_life_days"
+        },
+        {
+          "ability_code": "nhsoft.ama.ai.itemexpiration.param.find",
+          "json_path": "result",
+          "provides": "remind_day（预警提前天数）, alert_rate, check_period"
+        }
+      ],
+      "missingFields": [
+        "安得是否预警（安得 WMS 侧标记）",
+        "货品69码（可用 item_barcode 对照）"
+      ],
+      "note": "实测 itemexpiration.pos.find 可用并返回完整生产/到期/剩余天数；是否用保质期临期口径替代安得预警需你确认"
+    }
+  ]
+}

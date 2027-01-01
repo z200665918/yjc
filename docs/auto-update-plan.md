@@ -251,3 +251,23 @@
 - 触发：面板按钮 / `.github/workflows/daily-ingest.yml`（手动触发，cron 注释待启用）/ 本地 `node scripts/ingest-run.js`（需站点配置 `INGEST_TOKEN`）。
 - 已验证：同步后 `/api/dashboard?warehouse=tongren&fresh=1` 的 `sourceFiles` 显示 `乐檬门店营业日_2026-12-31.json / 乐檬部门汇总_2026-12-31.json`，部门合计与营业日合计均为 681.29 万，口径一致。
 - 警告：重庆账套（`chongqing`）当前令牌未授权，自动同步会明确报错并提示人工上传。
+
+---
+
+## 12. 实施结果（2027-01-01，按映射补全全部取数器）
+
+以 `docs/lemeng-agi-report-mapping.json` 为准，从线上 AGI 563 个 Ability 中逐接口实测并补全取数器。
+
+| 模块 | 状态 | 接口 / 说明 |
+|---|---|---|
+| `dept-summary` / `store-business-daily` / `store-goods` | 已接入 | 沿用 `categorydistribution.find` / `itemtransfer.find` |
+| `goods-summary` | **新增已接入** | `nhsoft.report.ai.transferprofit.find`（`query_type=summary, summary_types=["item"]`），与源《商品汇总》毛利率/配送金额逐项一致；4,518 行，双并发分页 |
+| `abc-analysis` / `region-stock` / `guiyang-stock` / `guiyang-audit` / `wholesale-orders` / `store-sales-plan` / `supervisor-areas` / `ande-warning` | 取数器已实现、暂缓自动同步 | 逐项原因见 `_ingest.registry.js` 的 `deferredReason` 与映射清单（超时 / 数据量为源表 18 倍 / 当前账套 0 行 / 403 无权限 / 缺安得标记） |
+| `order-check` | 人工上传 | 通道 B 二次加工表，无单一等价 JSON |
+
+**新增能力**
+
+- `_lemeng-sync.js`：12 个取数器，统一 `{ header, data, filename }`；`pagedFetch` 双并发分页（网关 >2 并发返回 429）；`monthWindow` 支持 `options.days` / `options.start,end` 自定义窗口；`options.batchIndex / maxPages / clientFids / storehouseNums / stateCodes` 用于按需试取暂缓模块。
+- `_ingest.registry.js`：13 个模块全部填入实际 `ability_code`，并校正 `sheetName` / `headerRow` 与 `_warehouse.js` 的 `sheetWithHeader` 正则完全一致（如 `region-stock` 用「库存查询」@2、`goods-summary` 用「商品汇总」@2、`wholesale-orders` 用「批发订单明细」@2）。
+- `_ingest.js`：`force` 允许授权调用方按需试取已实现取数器的暂缓模块，仍受必填列 / 行数下限 / 日期 / 环比闸门保护。
+- `[[default]].js`：`POST /api/ingest/pull` 支持 `{ module, date, force, dryRun, options }`。

@@ -171,8 +171,9 @@ export async function runIngest({ payload, warehouse, deps, configOverride }) {
     if (!cfg) throw new IngestError("UNKNOWN_MODULE", `未登记的数据模块：${moduleKey}`, 404);
     if (!configOverride) {
       const st = ingestStatusOf(moduleKey);
-      if (st.status === "deferred") throw new IngestError("DEFERRED", `${cfg.name} 本轮不接入：${st.reason}`, 409);
-      if (st.status !== "ready") throw new IngestError("NOT_CONNECTED", `${cfg.name} 尚未接入：${st.reason}`, 409);
+      /* force 仅用于授权调用方按需试取已实现取数器的暂缓模块；仍受必填列/行数/日期/环比闸门保护 */
+      if (st.status === "deferred" && !b.force) throw new IngestError("DEFERRED", `${cfg.name} 本轮不接入：${st.reason}`, 409);
+      if (st.status !== "ready" && st.status !== "deferred") throw new IngestError("NOT_CONNECTED", `${cfg.name} 尚未接入：${st.reason}`, 409);
     }
     if (b.warehouse && b.warehouse !== warehouse) throw new IngestError("BAD_WAREHOUSE", "请求体与查询参数的仓库不一致", 400);
 

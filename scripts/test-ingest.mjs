@@ -58,13 +58,13 @@ log("0. 注册表接入状态（全部模块）", {
   deferredDetail: all.filter(m => m.status === "deferred").map(m => `${m.key}（${m.reason}）`)
 });
 const readyKeys = all.filter(m => m.status === "ready").map(m => m.key).sort().join(",");
-ck("3 个模块已接入（dept-summary / store-business-daily / store-goods）",
-  summary.ready === 3 && readyKeys === "dept-summary,store-business-daily,store-goods", "ready=" + readyKeys);
+ck("4 个模块已接入（dept-summary / store-business-daily / store-goods / goods-summary）",
+  summary.ready === 4 && readyKeys === "dept-summary,goods-summary,store-business-daily,store-goods", "ready=" + readyKeys);
 
-/* ---------- 1. 未接入模块：应 NOT_CONNECTED 而不是抛错 ---------- */
+/* ---------- 1. 暂缓模块：应 DEFERRED 而不是抛错；force 才放行 ---------- */
 const r1 = await runIngest({ payload: base({ module: "region-stock", rows: mkRows(1500) }), warehouse: "tongren", deps });
-log("1. 未接入模块入库（占位未填）", r1);
-ck("返回 409 NOT_CONNECTED", r1.ok === false && r1.code === "NOT_CONNECTED" && r1.status === 409);
+log("1. 暂缓模块入库（未 force）", r1);
+ck("返回 409 DEFERRED", r1.ok === false && r1.code === "DEFERRED" && r1.status === 409);
 ck("未产生任何提交", store.commits === 0);
 
 /* ---------- 2. 注入「已接入」配置 → 正常入库 ---------- */
@@ -144,6 +144,24 @@ ck("dry-run 且版本未变", r10.result === "dry-run" && cur("region-stock").ts
 log("11. 运行记录（最近 6 条）", store.runs.slice(0, 6).map(r => ({ result: r.result, module: r.module, dataDate: r.dataDate, rows: r.rows, code: r.code || "", error: r.error || "" })));
 ck("失败也写入了运行记录", store.runs.some(r => r.result === "failed"));
 ck("失败时触发告警回调", store.alerts.length > 0, `alerts=${store.alerts.length}`);
+
+/* ---------- 11b. 新接入模块的 sheetName/headerRow 与 _warehouse.js 解析器对齐，force 可按需试取暂缓模块 ---------- */
+const shippers = {
+  "goods-summary": { name: "商品汇总", header: ["商品代码", "商品条码", "商品名称", "顶级类别名称", "商品类别", "品牌", "基本数量", "配送金额", "配送门店名称", "毛利", "库存数量", "库存金额"], regex: /工作表0|商品汇总/, row: 2 },
+  "wholesale-orders": { name: "批发订单明细", header: ["单据号", "商品代码", "商品名称", "规格", "单位", "数量"], regex: /批发订单明细/, row: 2 },
+  "guiyang-stock": { name: "工作表0", header: ["商品代码", "商品名称", "商品条码", "可用库存"], regex: /贵阳可用库存|工作表0/, row: 0 },
+  "guiyang-audit": { name: "日期审核淘汰", header: ["商品代码", "商品名称"], regex: /日期审核淘汰/, row: 0 },
+  "region-stock": { name: "库存查询", header: ["门店编号", "门店名称", "商品代码", "商品名称", "商品类别", "库存数量"], regex: /工作表0|库存查询/, row: 2 },
+  "ande-warning": { name: "Sheet1", header: ["货品69码"], regex: /PC库存|安得|工作表|Sheet1/, row: 0 }
+};
+for (const [key, exp] of Object.entries(shippers)) {
+  const c = getIngestConfig(key);
+  ck(`${key} 表名/表头行对齐解析器`, !!c && exp.regex.test(c.sheetName) && c.headerRow === exp.row,
+    `${c && c.sheetName}@${c && c.headerRow}`);
+}
+const forced = await runIngest({ payload: base({ module: "guiyang-audit", force: true, dryRun: true,
+  header: ["商品代码", "商品名称"], rows: [["P0001", "测试商品"]] }), warehouse: "tongren", deps });
+ck("暂缓模块 force + dryRun 只校验不切版本", forced.ok && forced.result === "dry-run", forced.error || "");
 
 /* ---------- 12. 路由层鉴权（直接调用真实 onRequest） ---------- */
 process.env.INGEST_TOKEN = "test-token-123";
