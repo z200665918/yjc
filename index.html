@@ -2359,6 +2359,9 @@ thead th{position:sticky;top:0;z-index:4!important}
 #panelLive th:first-child,#panelLive td:first-child,#panelLive th:nth-child(2),#panelLive td:nth-child(2){text-align:left}
 #panelLive tbody tr:hover{background:rgba(180,138,30,.06)}
 #panelLive .lvEmpty{padding:26px;text-align:center;color:var(--txt3);font-size:13px}
+#panelLive .lvMore{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border-top:1px solid var(--line2);font-size:11.5px;color:var(--txt3)}
+#panelLive .lvMoreBtn{font-family:inherit;font-size:11.5px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:#fff;color:var(--brand);cursor:pointer}
+#panelLive .lvMoreBtn:hover{background:var(--headBg)}
 #panelLive .lvErr{color:var(--danger);font-size:12px;padding:8px 12px;background:rgba(200,60,40,.06);border-radius:8px;margin-bottom:8px}
 #panelLive .lvNote{font-size:11.5px;color:var(--txt3);margin-top:8px;line-height:1.6}
 </style>
@@ -3235,7 +3238,6 @@ const pad = n => String(n).padStart(2,"0");
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const parseD = s => { const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); };
 const addD = (s,n) => { const d=parseD(s); d.setDate(d.getDate()+n); return ymd(d); };
-const daysBetween = (a,b) => Math.round((parseD(b)-parseD(a))/864e5);
 const WEEK = ["周日","周一","周二","周三","周四","周五","周六"];
 const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
 const beijingDate = (offsetDays=0) => new Date(Date.now() + 8*3600*1000 + offsetDays*864e5);
@@ -3552,10 +3554,6 @@ async function updateDaily(date, plan, act){
     method: "PUT",
     body: JSON.stringify({ plan, act })
   });
-}
-
-async function resetRemote(){
-  return api("/api/dashboard/reset", { method: "POST" });
 }
 
 async function boot(){
@@ -8058,6 +8056,8 @@ function agiEnsure(){
 
 /* ================= 实时经营看板（通道 C：乐檬 AGI 报表直取） ================= */
 let LIVE_BUNDLE = null, LIVE_ACTIVE = "all", LIVE_LOADING = false;
+let LIVE_CACHE_WH = "", LIVE_CURSOR = {};
+const LV_PAGE = 200;
 const lvFmt = (v, t) => {
   const n = Number(v) || 0;
   if(t === "money") return "¥" + fmt2(n);
@@ -8066,18 +8066,25 @@ const lvFmt = (v, t) => {
   if(t === "int") return fmt0(n);
   return esc(v);
 };
-function lvTable(cols, rows){
+function lvTable(cols, rows, capKey){
   if(!rows || !rows.length) return '<div class="lvEmpty">暂无数据</div>';
-  return '<div class="lvTable"><table><thead><tr>' + cols.map(c=>'<th>'+esc(c[0])+'</th>').join("") +
-    '</tr></thead><tbody>' + rows.map(r=>'<tr>' + cols.map(c=>'<td title="'+esc(r[c[1]])+'">'+lvFmt(r[c[1]], c[2])+'</td>').join("") +
-    '</tr>').join("") + '</tbody></table></div>';
+  const cap = capKey ? (LIVE_CURSOR[capKey] || LV_PAGE) : rows.length;
+  const shown = Math.min(rows.length, cap);
+  const slice = shown === rows.length ? rows : rows.slice(0, shown);
+  let html = '<div class="lvTable"><table><thead><tr>' + cols.map(c=>'<th>'+esc(c[0])+'</th>').join("") +
+    '</tr></thead><tbody>' + slice.map(r=>'<tr>' + cols.map(c=>'<td title="'+esc(r[c[1]])+'">'+lvFmt(r[c[1]], c[2])+'</td>').join("") +
+    '</tr>').join("") + '</tbody></table>';
+  if(capKey && shown < rows.length){
+    html += '<div class="lvMore"><button type="button" class="lvMoreBtn" data-lv-more="'+esc(capKey)+'">显示更多（'+shown+' / '+rows.length+' 行）</button><span>表格默认展示前 '+LV_PAGE+' 行，导出 CSV 包含全量数据</span></div>';
+  }
+  return html + '</div>';
 }
 function renderLiveBundle(b){
   LIVE_BUNDLE = b;
   const keys = Object.keys(b.sections || {});
   const meta = $("#lvMeta"), status = $("#lvStatus"), pills = $("#lvPills"), kpis = $("#lvKpis"), body = $("#lvBody");
   if(meta) meta.textContent = `数据 ${b.dataDate || "--"} · 更新 ${b.updatedAt || "--"} · 耗时 ${((b.durationMs||0)/1000).toFixed(1)}s`;
-  if(status) status.textContent = `${keys.length - (b.errors||[]).length}/${keys.length} 板块成功`;
+  if(status && !LIVE_LOADING) status.textContent = `${keys.length - (b.errors||[]).length}/${keys.length} 板块成功`;
   if(pills){
     pills.innerHTML = ['<button type="button" class="lvPill'+(LIVE_ACTIVE==="all"?" on":"")+'" data-lv="all">全部</button>']
       .concat(keys.map(k=>'<button type="button" class="lvPill'+(LIVE_ACTIVE===k?" on":"")+'" data-lv="'+esc(k)+'">'+esc(b.sections[k].title)+'</button>')).join("");
@@ -8101,16 +8108,22 @@ function renderLiveBundle(b){
     const sumHtml = Object.entries(s.summary||{}).map(([n,v])=>'<span>'+esc(n)+' <b>'+esc(v)+'</b></span>').join("");
     const errHtml = s.error ? '<div class="lvErr">'+esc(s.error)+'</div>' : "";
     const extraHtml = s.extraRows && s.extraRows.length
-      ? '<div style="margin-top:10px;font-size:12px;color:var(--txt2);font-weight:600">'+esc(s.extraTitle||"补充明细")+'</div>' + lvTable(s.extraColumns || s.columns, s.extraRows)
+      ? '<div style="margin-top:10px;font-size:12px;color:var(--txt2);font-weight:600">'+esc(s.extraTitle||"补充明细")+'</div>' + lvTable(s.extraColumns || s.columns, s.extraRows, k+":extra")
       : "";
     return '<section class="card lvSec"><div class="lvSecHead"><h3>'+esc(s.title)+'</h3><small>'+esc(s.desc||"")+' · '+esc(((s.ms||0)/1000).toFixed(1))+'s</small></div>' +
-      (sumHtml ? '<div class="lvSum">'+sumHtml+'</div>' : "") + errHtml + lvTable(s.columns||[], s.rows||[]) + extraHtml + '</section>';
+      (sumHtml ? '<div class="lvSum">'+sumHtml+'</div>' : "") + errHtml + lvTable(s.columns||[], s.rows||[], k+":rows") + extraHtml + '</section>';
   }).join("") || '<div class="card lvEmpty">暂无板块数据</div>';
 }
-async function loadLiveReports(){
+async function loadLiveReports(force){
+  /* 同一仓库内切标签直接复用已加载数据，避免重复发起 4s+ 的云端读取 */
+  if(!force && LIVE_BUNDLE && LIVE_CACHE_WH === CURRENT_WAREHOUSE){ renderLiveBundle(LIVE_BUNDLE); return; }
   try{
     const j = await api(`/api/live/reports?warehouse=${encodeURIComponent(CURRENT_WAREHOUSE)}`, { timeout: 30000 });
-    if(j && j.data && j.data.sections && Object.keys(j.data.sections).length){ renderLiveBundle(j.data); return; }
+    if(j && j.data && j.data.sections && Object.keys(j.data.sections).length){
+      LIVE_CACHE_WH = CURRENT_WAREHOUSE; LIVE_CURSOR = {};
+      renderLiveBundle(j.data); return;
+    }
+    LIVE_BUNDLE = null;
     const el = $("#lvBody");
     if(el) el.innerHTML = '<div class="card lvEmpty">尚未生成实时经营数据。管理员可点击上方「立即拉取」从乐檬 AGI 获取，或在服务端调用 POST /api/live/pull。</div>';
     const meta = $("#lvMeta"); if(meta) meta.textContent = "暂无实时报表";
@@ -8120,30 +8133,39 @@ async function loadLiveReports(){
   }
 }
 async function pullLiveReports(){
-  const btn = $("#lvRefreshBtn"); if(!btn || LIVE_LOADING) return;
+  const btn = $("#lvRefreshBtn"), st = $("#lvStatus");
+  if(!btn || LIVE_LOADING) return;
   LIVE_LOADING = true; btn.disabled = true; btn.textContent = "拉取中…";
+  let sec = 0;
+  const timer = setInterval(()=>{ sec++; if(st) st.textContent = `拉取中… 已等待 ${sec}s（通常 15~20s）`; }, 1000);
   try{
     const j = await api("/api/live/pull", { method:"POST", timeout: 180000,
       body: JSON.stringify({ warehouse: CURRENT_WAREHOUSE, days: 1 }) });
     if(!j.ok) throw new Error(j.error || "拉取失败");
-    await loadLiveReports();
-    const st = $("#lvStatus");
+    await loadLiveReports(true);
     if(st) st.textContent = `已刷新 · ${((j.durationMs||0)/1000).toFixed(1)}s` + (j.errors && j.errors.length ? ` · ${j.errors.length} 个板块失败` : " · 全部成功");
   }catch(e){
-    const st = $("#lvStatus"); if(st) st.textContent = "拉取失败：" + String(e.message||e).slice(0,120);
+    if(st) st.textContent = "拉取失败：" + String(e.message||e).slice(0,120);
   }finally{
+    clearInterval(timer);
     LIVE_LOADING = false; btn.disabled = false; btn.textContent = "立即拉取";
   }
 }
 function lvExportCsv(){
   const b = LIVE_BUNDLE; if(!b) return;
   const keys = LIVE_ACTIVE === "all" ? Object.keys(b.sections||{}) : [LIVE_ACTIVE];
+  const q = v => { const s = String(v===undefined||v===null?"":v); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
   const lines = keys.map(k=>{
     const s = b.sections[k]; if(!s) return "";
-    const q = v => { const s = String(v===undefined||v===null?"":v); return /[",\n]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
-    const head = (s.columns||[]).map(c=>q(c[0]));
-    const rows = (s.rows||[]).map(r=>(s.columns||[]).map(c=>q(r[c[1]])));
-    return [q(s.title), head.join(",")].concat(rows.map(r=>r.join(","))).join("\n");
+    const cols = s.columns||[];
+    const parts = [q(s.title), cols.map(c=>q(c[0])).join(",")]
+      .concat((s.rows||[]).map(r=>cols.map(c=>q(r[c[1]])).join(",")));
+    if(s.extraRows && s.extraRows.length){
+      const ec = s.extraColumns || cols;
+      parts.push("", q(s.extraTitle||"补充明细"), ec.map(c=>q(c[0])).join(","));
+      for(const r of s.extraRows) parts.push(ec.map(c=>q(r[c[1]])).join(","));
+    }
+    return parts.join("\n");
   }).filter(Boolean).join("\n\n");
   const blob = new Blob(["\ufeff" + lines], { type:"text/csv;charset=utf-8" });
   const a = document.createElement("a");
@@ -8156,6 +8178,13 @@ function lvExportCsv(){
     const b = e.target.closest("button[data-lv]"); if(!b) return;
     LIVE_ACTIVE = b.dataset.lv;
     if(LIVE_BUNDLE) renderLiveBundle(LIVE_BUNDLE);
+  });
+  const body = $("#lvBody");
+  if(body) body.addEventListener("click", e=>{
+    const b = e.target.closest("button[data-lv-more]"); if(!b || !LIVE_BUNDLE) return;
+    const key = b.dataset.lvMore;
+    LIVE_CURSOR[key] = (LIVE_CURSOR[key] || LV_PAGE) + LV_PAGE;
+    renderLiveBundle(LIVE_BUNDLE);
   });
   const rf = $("#lvRefreshBtn"); if(rf) rf.onclick = pullLiveReports;
   const cs = $("#lvCsvBtn"); if(cs) cs.onclick = lvExportCsv;

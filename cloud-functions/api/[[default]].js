@@ -197,16 +197,6 @@ const manifestCache = new Map();
 const TREE_TTL_MS = 10000;
 const treeCache = new Map();
 
-function ghHeaders() {
-  return {
-    "Authorization": `Bearer ${GH_TOKEN}`,
-    "Accept": "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "Content-Type": "application/json",
-    "User-Agent": "yjc-dashboard-online"
-  };
-}
-const sleep = ms => new Promise(res => setTimeout(res, ms));
 /* 兼容旧版分片路径：以 Blob 命名空间模拟最小 Git Blob 接口 */
 async function ghFetch(path, options = {}) {
   const store = await getDataStore();
